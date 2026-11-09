@@ -141,7 +141,7 @@ HELiOS selbst kann HiCAD *und* Inventor. Auch Autodesk Vault (stark bei Inventor
 
 > ⚠️ **Belegt:** HiCAD 2026 läuft auf .NET Framework 4.x, Inventor ab 2025 auf .NET 8 (installiert sind Inventor 2024 und 2025). Die Client-Core-Bibliothek braucht daher **Multi-Targeting `net48` + `net8.0-windows`**, oder sie wird als `netstandard2.0` gebaut und die WPF-Dialoge je Ziel getrennt.
 >
-> ⚠️ Auf dem Entwicklungsrechner ist bisher **kein .NET SDK und kein Visual Studio** installiert. Der Spike wurde mit dem Compiler des .NET Frameworks (nur C# 5) gebaut. Für die Produktentwicklung .NET SDK + Visual Studio/Rider installieren.
+> ✅ **Entwicklungsumgebung eingerichtet (09.11.2026):** .NET SDK 10.0.403, Visual Studio Community 2026, PostgreSQL 17.9. Multi-Targeting `net48` + `net8.0-windows` gegen die echten HiCAD- und Inventor-APIs geprüft. Details: [docs/Entwicklungsumgebung.md](docs/Entwicklungsumgebung.md).
 
 ---
 
