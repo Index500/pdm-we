@@ -15,7 +15,7 @@ namespace Pdm.Server.Tests;
 /// Echter PDM-Server im Speicher: eigene SQLite-Datei und eigener Tresor je Testklasse,
 /// Anmeldung ueber den Header "X-Test-User" statt Windows-Anmeldung.
 /// </summary>
-public sealed class PdmTestServer : WebApplicationFactory<Program>
+public sealed class PdmTestServer(IReadOnlyDictionary<string, string>? settings = null) : WebApplicationFactory<Program>
 {
     public string Root { get; } = Path.Combine(Path.GetTempPath(), "pdm-test-" + Guid.NewGuid().ToString("N"));
 
@@ -28,6 +28,7 @@ public sealed class PdmTestServer : WebApplicationFactory<Program>
         builder.UseSetting("ConnectionStrings:Pdm", "Data Source=" + Path.Combine(Root, "pdm.db"));
         builder.UseSetting("Pdm:Database:Provider", "Sqlite");
         builder.UseSetting("Pdm:Vault:Path", VaultPath);
+        foreach (var (key, value) in settings ?? new Dictionary<string, string>()) builder.UseSetting(key, value);
         builder.ConfigureLogging(l => l.SetMinimumLevel(LogLevel.Warning));
         builder.ConfigureTestServices(services =>
         {

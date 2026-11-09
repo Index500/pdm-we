@@ -45,6 +45,8 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.Property(x => x.Revision).HasMaxLength(8);
             e.Property(x => x.LockedBy).HasMaxLength(128);
             e.Property(x => x.CreatedBy).HasMaxLength(128);
+            e.Property(x => x.ReleasedBy).HasMaxLength(128);
+            e.HasIndex(x => x.State);
             e.HasMany(x => x.Versions).WithOne(v => v.Document!).HasForeignKey(v => v.DocumentId).OnDelete(DeleteBehavior.Restrict);
         });
 
@@ -58,6 +60,7 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.Property(x => x.BlobHash).HasMaxLength(64).IsRequired();
             e.Property(x => x.CreatedBy).HasMaxLength(128);
             e.Property(x => x.Comment).HasMaxLength(2000);
+            e.Property(x => x.ReleasedRevision).HasMaxLength(8);
             e.Property(x => x.Properties).HasConversion(props, propsComparer);
             e.HasMany(x => x.References).WithOne(r => r.ParentVersion!).HasForeignKey(r => r.ParentVersionId).OnDelete(DeleteBehavior.Restrict);
         });

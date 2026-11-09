@@ -33,6 +33,8 @@ builder.Services.AddSingleton<IBlobStore>(_ => new FileSystemBlobStore(vaultPath
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<NumberService>();
 builder.Services.AddScoped<CheckInService>();
+builder.Services.AddScoped<LifecycleService>();
+builder.Services.Configure<LifecycleOptions>(config.GetSection("Pdm:Lifecycle"));
 
 // ---- Anmeldung: Windows-Anmeldung (Kerberos/NTLM). Kein eigenes Passwortmanagement.
 // Negotiate laeuft nur auf Kestrel; die automatisierten Tests (Umgebung "Testing") registrieren ihr eigenes Schema.

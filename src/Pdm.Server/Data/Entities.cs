@@ -40,6 +40,10 @@ public sealed class Document
 
     public string CreatedBy { get; set; } = "";
 
+    public string? ReleasedBy { get; set; }
+
+    public DateTime? ReleasedAtUtc { get; set; }
+
     public List<DocumentVersion> Versions { get; set; } = new();
 
     public static string MakePathKey(string folderPath, string fileName) =>
@@ -74,6 +78,9 @@ public sealed class DocumentVersion
     public string? Comment { get; set; }
 
     public Guid CheckInId { get; set; }
+
+    /// <summary>Index, unter dem genau diese Version freigegeben wurde (null = nie freigegeben).</summary>
+    public string? ReleasedRevision { get; set; }
 
     /// <summary>Momentaufnahme der CAD-Eigenschaften (iProperties / HiCAD-Attribute) zum Zeitpunkt des Check-ins.</summary>
     public Dictionary<string, string> Properties { get; set; } = new();

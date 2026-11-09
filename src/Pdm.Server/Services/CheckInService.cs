@@ -7,7 +7,7 @@ namespace Pdm.Server.Services;
 
 /// <summary>
 /// Transaktionales Einchecken (Konzept §4.1 Punkt 2 und §6): Alle Dateien eines Check-ins werden in EINER
-/// Datenbanktransaktion uebernommen. Inhalte muessen vorher in den Tresor geladen sein. Unveraenderte
+/// Datenbanktransaktion uebernommen. Inhalte müssen vorher in den Tresor geladen sein. Unveraenderte
 /// Dateien (gleicher Hash wie die letzte Version) erzeugen keine neue Version.
 /// </summary>
 public sealed class CheckInService(PdmDbContext db, NumberService numbers, TimeProvider time, ILogger<CheckInService> log)
@@ -40,7 +40,7 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, TimeP
         var now = time.GetUtcNow().UtcDateTime;
         var checkInId = Guid.NewGuid();
 
-        // ---- 1. Alle Inhalte muessen im Tresor registriert sein (vorher per PUT /api/blobs hochgeladen)
+        // ---- 1. Alle Inhalte müssen im Tresor registriert sein (vorher per PUT /api/blobs hochgeladen)
         var hashes = request.Files.Select(f => f.BlobHash).Distinct().ToList();
         var blobs = await db.FileBlobs.Where(b => hashes.Contains(b.Hash)).ToDictionaryAsync(b => b.Hash, ct);
         var missing = hashes.Where(h => !blobs.ContainsKey(h)).ToList();
@@ -51,9 +51,9 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, TimeP
         }
         var sizeMismatch = request.Files.Where(f => blobs[f.BlobHash].Size != f.Size)
             .Select(f => $"{f.FileName}: gemeldet {f.Size} Bytes, im Tresor {blobs[f.BlobHash].Size} Bytes").ToList();
-        if (sizeMismatch.Count > 0) throw PdmException.BadRequest("Dateigroesse passt nicht zum Inhalt.", sizeMismatch);
+        if (sizeMismatch.Count > 0) throw PdmException.BadRequest("Dateigröße passt nicht zum Inhalt.", sizeMismatch);
 
-        // ---- 2. Vorhandene Dokumente laden, Sperren pruefen
+        // ---- 2. Vorhandene Dokumente laden, Sperren prüfen
         var keyOf = request.Files.ToDictionary(f => f.ClientId, f => Document.MakePathKey(f.FolderPath, f.FileName));
         var keys = keyOf.Values.ToList();
         var documents = await db.Documents.Where(d => keys.Contains(d.PathKey)).ToDictionaryAsync(d => d.PathKey, ct);
@@ -78,6 +78,7 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, TimeP
 
         // ---- 3. Dokumente und Versionen anlegen
         var resolved = new Dictionary<string, (Document Doc, DocumentVersion Version, bool Created, bool NewVersion)>(StringComparer.Ordinal);
+        var notEditable = new List<string>();
         foreach (var file in request.Files)
         {
             var key = keyOf[file.ClientId];
@@ -107,6 +108,13 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, TimeP
                 continue;
             }
 
+            if (doc.State != LifecycleState.InWork)
+            {
+                // Freigegebenes/zu Pruefendes ist schreibgeschuetzt: erst "Neuer Index" (Revise) bzw. "Zurueckweisen" (Reject)
+                notEditable.Add($"{doc.Number} {doc.FolderPath}/{doc.FileName} ist {Texts.State(doc.State)} (Index {doc.Revision})");
+                continue;
+            }
+
             var version = new DocumentVersion
             {
                 Id = Guid.NewGuid(),
@@ -129,7 +137,13 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, TimeP
             resolved[file.ClientId] = (doc, version, created, true);
         }
 
-        // ---- 4. Referenzen "wie gespeichert" fuer alle neuen Versionen
+        if (notEditable.Count > 0)
+        {
+            throw new PdmException(StatusCodes.Status409Conflict, PdmProblemCodes.NotEditable,
+                "Geänderte Dateien sind nicht in Arbeit. Fuer Änderungen an Freigegebenem zuerst einen neuen Index anlegen.", notEditable);
+        }
+
+        // ---- 4. Referenzen "wie gespeichert" für alle neuen Versionen
         foreach (var file in request.Files)
         {
             var parent = resolved[file.ClientId];
@@ -189,8 +203,8 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, TimeP
 
     private static void Validate(CheckInRequest request)
     {
-        if (request.Files is null || request.Files.Count == 0) throw PdmException.BadRequest("Der Check-in enthaelt keine Dateien.");
-        if (request.Files.Count > MaxFilesPerCheckIn) throw PdmException.BadRequest($"Hoechstens {MaxFilesPerCheckIn} Dateien je Check-in.");
+        if (request.Files is null || request.Files.Count == 0) throw PdmException.BadRequest("Der Check-in enthält keine Dateien.");
+        if (request.Files.Count > MaxFilesPerCheckIn) throw PdmException.BadRequest($"Höchstens {MaxFilesPerCheckIn} Dateien je Check-in.");
 
         var errors = new List<string>();
         var clientIds = new HashSet<string>(StringComparer.Ordinal);
@@ -201,10 +215,10 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, TimeP
         {
             if (string.IsNullOrWhiteSpace(f.ClientId)) { errors.Add("Datei ohne ClientId."); continue; }
             if (!clientIds.Add(f.ClientId)) errors.Add($"ClientId doppelt: {f.ClientId}");
-            if (string.IsNullOrWhiteSpace(f.FileName) || f.FileName.IndexOfAny(invalidChars) >= 0) errors.Add($"Ungueltiger Dateiname: '{f.FileName}'");
-            if (f.FolderPath is null || f.FolderPath.Contains("..")) errors.Add($"Ungueltiger Ordner bei {f.FileName}: '{f.FolderPath}'");
-            if (!BlobHash.IsValid(f.BlobHash)) errors.Add($"Ungueltiger Hash bei {f.FileName}: '{f.BlobHash}'");
-            if (f.Size < 0) errors.Add($"Negative Groesse bei {f.FileName}");
+            if (string.IsNullOrWhiteSpace(f.FileName) || f.FileName.IndexOfAny(invalidChars) >= 0) errors.Add($"Ungültiger Dateiname: '{f.FileName}'");
+            if (f.FolderPath is null || f.FolderPath.Contains("..")) errors.Add($"Ungültiger Ordner bei {f.FileName}: '{f.FolderPath}'");
+            if (!BlobHash.IsValid(f.BlobHash)) errors.Add($"Ungültiger Hash bei {f.FileName}: '{f.BlobHash}'");
+            if (f.Size < 0) errors.Add($"Negative Größe bei {f.FileName}");
             if (f.FileName is not null && f.FolderPath is not null && !pathKeys.Add(Document.MakePathKey(f.FolderPath, f.FileName)))
             {
                 errors.Add($"Datei doppelt im Check-in: {f.FolderPath}/{f.FileName}");
@@ -220,6 +234,6 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, TimeP
             }
         }
 
-        if (errors.Count > 0) throw PdmException.BadRequest("Der Check-in ist ungueltig.", errors);
+        if (errors.Count > 0) throw PdmException.BadRequest("Der Check-in ist ungültig.", errors);
     }
 }

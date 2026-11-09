@@ -113,6 +113,13 @@ namespace Pdm.Server.Data.Migrations
                         .HasMaxLength(800)
                         .HasColumnType("character varying(800)");
 
+                    b.Property<DateTime?>("ReleasedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ReleasedBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<string>("Revision")
                         .IsRequired()
                         .HasMaxLength(8)
@@ -130,6 +137,8 @@ namespace Pdm.Server.Data.Migrations
 
                     b.HasIndex("PathKey")
                         .IsUnique();
+
+                    b.HasIndex("State");
 
                     b.ToTable("documents", (string)null);
                 });
@@ -166,6 +175,10 @@ namespace Pdm.Server.Data.Migrations
                     b.Property<string>("Properties")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<string>("ReleasedRevision")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
 
                     b.Property<long>("Size")
                         .HasColumnType("bigint");

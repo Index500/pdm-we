@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Pdm.Client.Core/Pdm.Client.Core.csproj" />
     <Project Path="src/Pdm.Contracts/Pdm.Contracts.csproj" />
+    <Project Path="src/Pdm.Explorer/Pdm.Explorer.csproj" />
     <Project Path="src/Pdm.Server/Pdm.Server.csproj" />
   </Folder>
   <Folder Name="/tests/">

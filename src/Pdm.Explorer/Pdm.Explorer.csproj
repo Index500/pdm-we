@@ -1,0 +1,20 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- PDM-Explorer: Suche, Dokumentdetails, Versionen, Referenzen, Verwendungsnachweis, Freigabe -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Pdm.Explorer</RootNamespace>
+    <AssemblyName>PdmExplorer</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Pdm.Client.Core\Pdm.Client.Core.csproj" />
+  </ItemGroup>
+
+</Project>

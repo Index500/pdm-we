@@ -97,6 +97,9 @@ public sealed class PdmClient(HttpClient http)
         return await ReadAsync<DocumentSummary>(response).ConfigureAwait(false);
     }
 
+    public Task<IReadOnlyList<DocumentSummary>> ChangeStateAsync(LifecycleAction action, IEnumerable<Guid> documentIds, string? comment = null, CancellationToken ct = default) =>
+        PostAsync<IReadOnlyList<DocumentSummary>>("api/documents/lifecycle", new LifecycleRequest(documentIds.ToList(), action, comment), ct);
+
     public async Task<string> NextNumberAsync(string key, CancellationToken ct = default) =>
         (await PostAsync<NextNumberResponse>("api/numbers/" + Uri.EscapeDataString(key) + "/next", null, ct).ConfigureAwait(false)).Number;
 

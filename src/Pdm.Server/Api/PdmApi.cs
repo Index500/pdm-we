@@ -30,7 +30,7 @@ public static class PdmApi
         {
             var hashes = req.Hashes.Distinct().ToList();
             var invalid = hashes.Where(h => !BlobHash.IsValid(h)).ToList();
-            if (invalid.Count > 0) throw PdmException.BadRequest("Ungueltige Hashes.", invalid);
+            if (invalid.Count > 0) throw PdmException.BadRequest("Ungültige Hashes.", invalid);
             var known = await db.FileBlobs.AsNoTracking().Where(b => hashes.Contains(b.Hash)).Select(b => b.Hash).ToListAsync(ct);
             return new MissingBlobsResponse(hashes.Except(known).ToList());
         });
@@ -67,7 +67,8 @@ public static class PdmApi
             var versions = doc.Versions.OrderByDescending(v => v.VersionNumber).Select(v => new DocumentVersionInfo(
                 v.VersionNumber, v.BlobHash, v.Size, v.CreatedBy, v.CreatedAtUtc, v.Comment, v.Properties,
                 v.References.Select(r => new ReferenceInfo(r.ChildVersion!.DocumentId, r.ChildVersion.Document!.FolderPath,
-                    r.ChildVersion.Document.FileName, r.ChildVersion.VersionNumber)).OrderBy(r => r.FileName).ToList())).ToList();
+                    r.ChildVersion.Document.FileName, r.ChildVersion.VersionNumber)).OrderBy(r => r.FileName).ToList(),
+                v.ReleasedRevision)).ToList();
             return new DocumentDetail(ToSummary(doc), versions);
         });
 
@@ -95,6 +96,11 @@ public static class PdmApi
             {
                 throw new PdmException(StatusCodes.Status409Conflict, PdmProblemCodes.Locked, $"Bereits ausgecheckt von {doc.LockedBy}.");
             }
+            if (doc.State != LifecycleState.InWork)
+            {
+                throw new PdmException(StatusCodes.Status409Conflict, PdmProblemCodes.NotEditable,
+                    $"{doc.Number} ist {Texts.State(doc.State)} (Index {doc.Revision}). Zum Ändern zuerst einen neuen Index anlegen.");
+            }
             doc.LockedBy = user;
             doc.LockedAtUtc = time.GetUtcNow().UtcDateTime;
             db.AuditEntries.Add(new AuditEntry { TimestampUtc = doc.LockedAtUtc.Value, User = user, Action = "Lock", DocumentId = doc.Id, Details = doc.Number });
@@ -118,6 +124,10 @@ public static class PdmApi
             return ToSummary(doc);
         });
 
+        // ---------------------------------------------------------------- Freigabe- und Änderungswesen
+        api.MapPost("/documents/lifecycle", async (LifecycleRequest req, LifecycleService svc, ClaimsPrincipal user, CancellationToken ct) =>
+            (await svc.ApplyAsync(req, UserName(user), ct)).Select(ToSummary).ToList());
+
         // ---------------------------------------------------------------- Nummernkreise, Protokoll
         api.MapPost("/numbers/{key}/next", async (string key, NumberService numbers, CancellationToken ct) =>
             new NextNumberResponse(key.ToUpperInvariant(), await numbers.NextAsync(key, ct)));
@@ -133,9 +143,9 @@ public static class PdmApi
 
     private static async Task<IResult> UploadBlobAsync(string hash, HttpContext ctx, IBlobStore store, PdmDbContext db, TimeProvider time, CancellationToken ct)
     {
-        if (!BlobHash.IsValid(hash)) throw PdmException.BadRequest("Ungueltiger Hash (erwartet: SHA-256, 64 Kleinbuchstaben-Hex).");
+        if (!BlobHash.IsValid(hash)) throw PdmException.BadRequest("Ungültiger Hash (erwartet: SHA-256, 64 Kleinbuchstaben-Hex).");
 
-        // CAD-Dateien koennen gross sein (Baugruppen > 40 MB): Groessenlimit fuer diesen Endpunkt aufheben
+        // CAD-Dateien können gross sein (Baugruppen > 40 MB): Größenlimit für diesen Endpunkt aufheben
         var sizeFeature = ctx.Features.Get<IHttpMaxRequestBodySizeFeature>();
         if (sizeFeature is { IsReadOnly: false }) sizeFeature.MaxRequestBodySize = null;
 

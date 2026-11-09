@@ -12,6 +12,16 @@ public enum DocumentKind { Other, Part, Assembly, Drawing, Scene, Derived }
 /// <summary>Lebenszyklus-Status (siehe Konzept §5.4).</summary>
 public enum LifecycleState { InWork, InReview, Released, Obsolete }
 
+/// <summary>
+/// Statusuebergaenge: Submit (In Arbeit -> In Pruefung), Reject (In Pruefung -> In Arbeit),
+/// Release (In Pruefung -> Freigegeben, vergibt den naechsten Index), Revise (Freigegeben -> In Arbeit fuer einen neuen Index),
+/// Obsolete (Freigegeben -> Ungueltig).
+/// </summary>
+public enum LifecycleAction { Submit, Reject, Release, Revise, Obsolete }
+
+/// <summary>Statuswechsel fuer ein oder mehrere Dokumente in EINER Transaktion (z. B. Baugruppe mit Teilen freigeben).</summary>
+public sealed record LifecycleRequest(IReadOnlyList<Guid> DocumentIds, LifecycleAction Action, string? Comment = null);
+
 // ------------------------------------------------------------------ Einchecken
 
 /// <summary>
@@ -66,7 +76,8 @@ public sealed record DocumentVersionInfo(
     DateTime CreatedAtUtc,
     string? Comment,
     IReadOnlyDictionary<string, string> Properties,
-    IReadOnlyList<ReferenceInfo> References);
+    IReadOnlyList<ReferenceInfo> References,
+    string? ReleasedRevision = null);
 
 public sealed record DocumentDetail(DocumentSummary Summary, IReadOnlyList<DocumentVersionInfo> Versions);
 
@@ -86,6 +97,10 @@ public static class PdmProblemCodes
     public const string Locked = "locked";
     public const string HashMismatch = "hash-mismatch";
     public const string NotFound = "not-found";
+    public const string NotEditable = "not-editable";
+    public const string InvalidTransition = "invalid-transition";
+    public const string ChildrenNotReleased = "children-not-released";
+    public const string FourEyes = "four-eyes";
 }
 
 /// <summary>Gemeinsame JSON-Einstellungen fuer Server und Clients.</summary>

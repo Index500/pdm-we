@@ -10,7 +10,7 @@ namespace Pdm.Server.Services;
 /// </summary>
 public sealed class NumberService(PdmDbContext db)
 {
-    /// <summary>Nummernkreis fuer Dokumentnummern (D000001, D000002 ...).</summary>
+    /// <summary>Nummernkreis für Dokumentnummern (D000001, D000002 ...).</summary>
     public const string DocumentKey = "DOC";
 
     /// <summary>
@@ -66,7 +66,7 @@ public sealed class NumberService(PdmDbContext db)
         key = key.Trim();
         if (key.Length is 0 or > 64 || key.Any(c => !(char.IsLetterOrDigit(c) || c is '-' or '_')))
         {
-            throw PdmException.BadRequest("Ungueltiger Nummernkreis: nur Buchstaben, Ziffern, '-' und '_' (max. 64 Zeichen).");
+            throw PdmException.BadRequest("Ungültiger Nummernkreis: nur Buchstaben, Ziffern, '-' und '_' (max. 64 Zeichen).");
         }
         return key.ToUpperInvariant();
     }

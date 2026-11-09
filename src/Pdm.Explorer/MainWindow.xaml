@@ -1,0 +1,144 @@
+﻿<Window x:Class="Pdm.Explorer.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:Pdm.Explorer"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance local:MainViewModel}"
+        Title="PDM W+E – Explorer" Height="760" Width="1400" MinHeight="500" MinWidth="900"
+        FontFamily="Segoe UI" FontSize="13" Background="#F4F5F7">
+    <DockPanel>
+        <!-- Kopfzeile -->
+        <Border DockPanel.Dock="Top" Background="#1F2A3A" Padding="14,10">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding ServerText}" Foreground="#AEB8C6" VerticalAlignment="Center" />
+                <TextBlock Text="PDM W+E" Foreground="White" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
+
+        <!-- Statuszeile -->
+        <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#D0D0D0" BorderThickness="0,1,0,0" Padding="10,5">
+            <DockPanel>
+                <ProgressBar DockPanel.Dock="Right" Width="120" Height="10" IsIndeterminate="True"
+                             Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Border>
+
+        <!-- Suche und Aktionen -->
+        <Border DockPanel.Dock="Top" Background="White" BorderBrush="#D0D0D0" BorderThickness="0,0,0,1" Padding="10">
+            <StackPanel>
+                <DockPanel Margin="0,0,0,8">
+                    <Button DockPanel.Dock="Right" Content="Suchen" Command="{Binding SearchCommand}" IsDefault="True" Margin="6,0,0,0" />
+                    <TextBox x:Name="SearchBox" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" Padding="6,4"
+                             ToolTip="Dokumentnummer, Dateiname oder Ordner (z. B. 25031 oder Blech)" />
+                </DockPanel>
+                <WrapPanel>
+                    <Button Content="Auschecken" Command="{Binding LockCommand}" ToolTip="Zum Bearbeiten sperren" />
+                    <Button Content="Sperre aufheben" Command="{Binding UnlockCommand}" />
+                    <Separator Margin="4,0,10,0" />
+                    <Button Content="Zur Prüfung" Command="{Binding SubmitCommand}" />
+                    <Button Content="Zurückweisen" Command="{Binding RejectCommand}" />
+                    <Button Content="Freigeben" Command="{Binding ReleaseCommand}" FontWeight="SemiBold"
+                            ToolTip="Vergibt den nächsten Index. Baugruppen nur mit freigegebenen Teilen (Teile mit auswählen)." />
+                    <Button Content="Neuer Index" Command="{Binding ReviseCommand}" ToolTip="Freigegebenes wieder in Arbeit nehmen" />
+                    <Button Content="Ungültig" Command="{Binding ObsoleteCommand}" />
+                    <Separator Margin="4,0,10,0" />
+                    <Button Content="Herunterladen …" Command="{Binding DownloadCommand}" />
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+
+        <Grid Margin="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="3*" MinWidth="400" />
+                <ColumnDefinition Width="6" />
+                <ColumnDefinition Width="2*" MinWidth="320" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Trefferliste -->
+            <DataGrid x:Name="DocumentsGrid" ItemsSource="{Binding Documents}" SelectedItem="{Binding Selected}"
+                      SelectionMode="Extended" SelectionChanged="DocumentsGrid_SelectionChanged">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Nummer" Binding="{Binding Number}" Width="80" />
+                    <DataGridTextColumn Header="Datei" Binding="{Binding FileName}" Width="2*" />
+                    <DataGridTextColumn Header="Ordner" Binding="{Binding FolderPath}" Width="1.5*" />
+                    <DataGridTextColumn Header="CAD" Binding="{Binding CadSystem}" Width="65" />
+                    <DataGridTextColumn Header="Art" Binding="{Binding Kind}" Width="75" />
+                    <DataGridTemplateColumn Header="Status" Width="95" SortMemberPath="State">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding State, Converter={StaticResource StateText}}"
+                                           Foreground="{Binding State, Converter={StaticResource StateBrush}}" FontWeight="SemiBold" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Index" Binding="{Binding Revision}" Width="50" />
+                    <DataGridTextColumn Header="Vers." Binding="{Binding LatestVersion}" Width="45" />
+                    <DataGridTextColumn Header="Ausgecheckt von" Binding="{Binding LockedBy}" Width="1.2*" />
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" Background="Transparent" />
+
+            <!-- Details -->
+            <DockPanel Grid.Column="2">
+                <TextBlock DockPanel.Dock="Top" Text="{Binding DetailTitle}" FontSize="14" FontWeight="SemiBold" Margin="2,0,0,8"
+                           TextWrapping="Wrap" />
+                <TabControl>
+                    <TabItem Header="Eigenschaften">
+                        <DataGrid ItemsSource="{Binding Properties}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Eigenschaft" Binding="{Binding Name}" Width="*" />
+                                <DataGridTextColumn Header="Wert" Binding="{Binding Value}" Width="2*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </TabItem>
+                    <TabItem Header="Versionen">
+                        <DataGrid ItemsSource="{Binding Versions}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Vers." Binding="{Binding Version}" Width="45" />
+                                <DataGridTextColumn Header="Index" Binding="{Binding ReleasedRevision}" Width="45" />
+                                <DataGridTextColumn Header="Datum" Binding="{Binding CreatedAtUtc, Converter={StaticResource LocalTime}}" Width="110" />
+                                <DataGridTextColumn Header="Von" Binding="{Binding CreatedBy}" Width="*" />
+                                <DataGridTextColumn Header="Größe" Binding="{Binding Size, Converter={StaticResource Size}}" Width="70" />
+                                <DataGridTextColumn Header="Kommentar" Binding="{Binding Comment}" Width="1.5*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </TabItem>
+                    <TabItem Header="Referenzen">
+                        <DataGrid ItemsSource="{Binding References}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Datei" Binding="{Binding FileName}" Width="2*" />
+                                <DataGridTextColumn Header="Ordner" Binding="{Binding FolderPath}" Width="1.5*" />
+                                <DataGridTextColumn Header="Vers." Binding="{Binding Version}" Width="45" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </TabItem>
+                    <TabItem Header="Verwendet in">
+                        <DataGrid ItemsSource="{Binding WhereUsed}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Nummer" Binding="{Binding Number}" Width="80" />
+                                <DataGridTextColumn Header="Datei" Binding="{Binding FileName}" Width="2*" />
+                                <DataGridTextColumn Header="Ordner" Binding="{Binding FolderPath}" Width="1.5*" />
+                                <DataGridTextColumn Header="Vers. Eltern" Binding="{Binding ParentVersion}" Width="75" />
+                                <DataGridTextColumn Header="Vers. Teil" Binding="{Binding ChildVersion}" Width="65" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </TabItem>
+                    <TabItem Header="Protokoll">
+                        <DataGrid ItemsSource="{Binding Audit}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Zeit" Binding="{Binding TimestampUtc, Converter={StaticResource LocalTime}}" Width="110" />
+                                <DataGridTextColumn Header="Aktion" Binding="{Binding Action, Converter={StaticResource AuditAction}}" Width="110" />
+                                <DataGridTextColumn Header="Benutzer" Binding="{Binding User}" Width="*" />
+                                <DataGridTextColumn Header="Details" Binding="{Binding Details}" Width="3*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </TabItem>
+                </TabControl>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</Window>
