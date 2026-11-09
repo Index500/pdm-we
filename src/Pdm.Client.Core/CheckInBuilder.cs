@@ -1,0 +1,132 @@
+using System.Security.Cryptography;
+using Pdm.Contracts;
+
+namespace Pdm.Client;
+
+/// <summary>SHA-256 von Dateien, so wie der Tresor sie adressiert (64 Kleinbuchstaben-Hex).</summary>
+public static class FileHash
+{
+    public static string Sha256(string path)
+    {
+        using var sha = SHA256.Create();
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+        var hash = sha.ComputeHash(stream);
+        var sb = new System.Text.StringBuilder(64);
+        foreach (var b in hash) sb.Append(b.ToString("x2"));
+        return sb.ToString();
+    }
+}
+
+/// <summary>
+/// Stellt einen Check-in aus lokalen Dateien zusammen und fuehrt ihn aus (Konzept §6):
+/// Hashes berechnen -> fehlende Inhalte hochladen -> EIN transaktionaler Check-in.
+/// Die CAD-Add-ins liefern Dateien, Eigenschaften und Referenzen; alles Weitere passiert hier.
+/// </summary>
+public sealed class CheckInBuilder
+{
+    private readonly List<Entry> _entries = new();
+    private readonly Dictionary<string, Entry> _byPath = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Lokaler Arbeitsbereich; Tresorordner werden relativ dazu gebildet.</summary>
+    public string WorkspaceRoot { get; }
+
+    public CheckInBuilder(string workspaceRoot)
+    {
+        WorkspaceRoot = Path.GetFullPath(workspaceRoot).TrimEnd('\\', '/');
+    }
+
+    /// <summary>Fuegt eine Datei hinzu (mehrfaches Hinzufuegen derselben Datei ist erlaubt und wird zusammengefasst).</summary>
+    public CheckInBuilder AddFile(string localPath, CadSystem cadSystem, DocumentKind kind, IReadOnlyDictionary<string, string>? properties = null)
+    {
+        var full = Path.GetFullPath(localPath);
+        if (!full.StartsWith(WorkspaceRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException($"Datei liegt ausserhalb des Arbeitsbereichs {WorkspaceRoot}: {full}", nameof(localPath));
+        }
+        if (!File.Exists(full)) throw new FileNotFoundException("Datei nicht gefunden.", full);
+
+        if (!_byPath.TryGetValue(full, out var entry))
+        {
+            entry = new Entry(full, cadSystem, kind);
+            _entries.Add(entry);
+            _byPath[full] = entry;
+        }
+        if (properties is not null) entry.Properties = properties;
+        return this;
+    }
+
+    /// <summary>Haelt fest, dass <paramref name="parentPath"/> die Datei <paramref name="childPath"/> referenziert (beide muessen hinzugefuegt sein).</summary>
+    public CheckInBuilder AddReference(string parentPath, string childPath)
+    {
+        var parent = Get(parentPath);
+        var child = Get(childPath);
+        if (!parent.References.Contains(child.FullPath)) parent.References.Add(child.FullPath);
+        return this;
+    }
+
+    public int Count => _entries.Count;
+
+    /// <summary>Berechnet Hashes und baut den Request (ohne Serverkontakt).</summary>
+    public CheckInRequest BuildRequest(string? comment = null, bool keepLocked = false)
+    {
+        var files = new List<CheckInFile>(_entries.Count);
+        foreach (var e in _entries)
+        {
+            e.Hash ??= FileHash.Sha256(e.FullPath);
+            var relative = e.FullPath.Substring(WorkspaceRoot.Length + 1);
+            var folder = Path.GetDirectoryName(relative)?.Replace('\\', '/') ?? "";
+            files.Add(new CheckInFile(
+                ClientId: e.FullPath,
+                FolderPath: folder,
+                FileName: Path.GetFileName(e.FullPath),
+                CadSystem: e.CadSystem,
+                Kind: e.Kind,
+                BlobHash: e.Hash,
+                Size: new FileInfo(e.FullPath).Length,
+                Properties: e.Properties,
+                References: e.References.Count == 0 ? null : e.References.ToList()));
+        }
+        return new CheckInRequest(files, comment, keepLocked);
+    }
+
+    /// <summary>Kompletter Ablauf: Request bauen, fehlende Inhalte hochladen, einchecken.</summary>
+    public async Task<CheckInSummary> ExecuteAsync(PdmClient client, string? comment = null, bool keepLocked = false,
+        IProgress<string>? progress = null, CancellationToken ct = default)
+    {
+        var request = BuildRequest(comment, keepLocked);
+        var missing = new HashSet<string>(await client.GetMissingBlobsAsync(request.Files.Select(f => f.BlobHash), ct).ConfigureAwait(false));
+        var uploaded = 0;
+        long uploadedBytes = 0;
+        foreach (var file in request.Files.Where(f => missing.Remove(f.BlobHash)))
+        {
+            progress?.Report($"Lade hoch: {file.FileName}");
+            await client.UploadBlobAsync(file.BlobHash, file.ClientId, ct).ConfigureAwait(false);
+            uploaded++;
+            uploadedBytes += file.Size;
+        }
+        progress?.Report($"Checke {request.Files.Count} Dateien ein ...");
+        var result = await client.CheckInAsync(request, ct).ConfigureAwait(false);
+        return new CheckInSummary(result, uploaded, uploadedBytes);
+    }
+
+    private Entry Get(string path) =>
+        _byPath.TryGetValue(Path.GetFullPath(path), out var e)
+            ? e
+            : throw new ArgumentException("Datei ist nicht im Check-in enthalten: " + path, nameof(path));
+
+    private sealed class Entry(string fullPath, CadSystem cadSystem, DocumentKind kind)
+    {
+        public string FullPath { get; } = fullPath;
+        public CadSystem CadSystem { get; } = cadSystem;
+        public DocumentKind Kind { get; } = kind;
+        public IReadOnlyDictionary<string, string>? Properties { get; set; }
+        public List<string> References { get; } = new();
+        public string? Hash { get; set; }
+    }
+}
+
+/// <summary>Ergebnis eines Check-ins inkl. Uebertragungsstatistik.</summary>
+public sealed record CheckInSummary(CheckInResult Result, int UploadedFiles, long UploadedBytes)
+{
+    public int NewVersions => Result.Files.Count(f => f.NewVersion);
+}

@@ -1,0 +1,12 @@
+<Project>
+  <!-- Gemeinsame Einstellungen fuer alle .NET-Projekte der Solution (nicht fuer die Spikes, die ohne SDK gebaut werden) -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Company>W+E</Company>
+    <Product>PDM W+E</Product>
+    <Deterministic>true</Deterministic>
+    <NeutralLanguage>de-DE</NeutralLanguage>
+  </PropertyGroup>
+</Project>

@@ -7,25 +7,46 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 | Pfad | Inhalt |
 |---|---|
 | [PDM-Konzept.md](PDM-Konzept.md) | Konzept & Entwicklungsplan: Qualitätskriterien, Architektur, Datenmodell, CAD-Integration, Roadmap, Risiken |
-| [src/HiCad.PdmSpike](src/HiCad.PdmSpike/README.md) | Technischer Spike HiCAD 2026: .NET-Plugin (Ereignisse, Struktur/Attribute lesen und schreiben) inkl. Prüfprotokoll |
-| [src/Inventor.PdmSpike](src/Inventor.PdmSpike/README.md) | Technischer Spike Inventor 2025: Apprentice offline (lesen/schreiben), COM-Ereignis-Beobachter, automatisierter Live-Test inkl. Prüfprotokoll |
+| [docs/Entwicklungsumgebung.md](docs/Entwicklungsumgebung.md) | Werkzeuge, Einrichtung, Multi-Targeting HiCAD/Inventor, Datenbank |
+| `PdmWE.slnx` | Solution des Produkts (Phase 1) |
+| `src/Pdm.Contracts` | Datenverträge Server ↔ Clients (`netstandard2.0`) |
+| `src/Pdm.Server` | PDM-Server: ASP.NET Core (.NET 10), EF Core (PostgreSQL / SQLite), Dateitresor, Windows-Anmeldung |
+| `src/Pdm.Client.Core` | Client-Bibliothek für Add-ins und Explorer (`net48` für HiCAD, `net8.0` für Inventor) |
+| `tests/Pdm.Server.Tests` | End-to-End-Tests: echte Client-Bibliothek gegen echten Server |
+| [src/HiCad.PdmSpike](src/HiCad.PdmSpike/README.md) | Technischer Spike HiCAD 2026 inkl. Prüfprotokoll |
+| [src/Inventor.PdmSpike](src/Inventor.PdmSpike/README.md) | Technischer Spike Inventor 2025 inkl. Prüfprotokoll |
 
 ## Stand (09.11.2026)
 
-- Konzept v0.3
-- **Beide CAD-Anbindungen technisch nachgewiesen** (HiCAD-Plugin, Inventor über Apprentice + COM-Ereignisse)
-- Nächste Schritte: siehe [PDM-Konzept.md §11](PDM-Konzept.md)
+- Konzept v0.3, beide CAD-Anbindungen technisch nachgewiesen
+- **Phase 1 (Kern & Tresor) begonnen:** Server mit Datenmodell, inhaltsadressiertem Tresor, transaktionalem Check-in, Versionen, Referenzen „wie gespeichert“, Verwendungsnachweis, Sperren, Nummernkreisen und Protokoll. 12 End-to-End-Tests grün. Rauchtest mit Windows-Anmeldung und echten Inventor-Dateien bestanden.
 
-## Bauen
-
-Die Spikes nutzen bewusst nur den C#-Compiler des .NET Frameworks (kein SDK nötig):
+## Bauen, testen, starten
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File src\HiCad.PdmSpike\build.ps1
-powershell -ExecutionPolicy Bypass -File src\Inventor.PdmSpike\build-watcher.ps1
+dotnet build PdmWE.slnx
+dotnet test PdmWE.slnx
+dotnet run --project src/Pdm.Server --launch-profile http
 ```
 
-Voraussetzungen: HiCAD 2026 unter `C:\HiCAD`, Inventor 2025 unter `C:\Program Files\Autodesk\Inventor 2025`.
-Build-Ausgaben (`bin/`) und CAD-Dateien sind per `.gitignore` ausgeschlossen.
+Der Server läuft dann unter `http://localhost:5189`. Im Entwicklungsmodus nutzt er SQLite und einen Tresor unter
+`%LOCALAPPDATA%\PdmWE\dev`, also ohne Datenbankserver. Für PostgreSQL siehe [docs/Entwicklungsumgebung.md](docs/Entwicklungsumgebung.md).
+
+Die Spikes werden separat mit dem Compiler des .NET Frameworks gebaut (`build.ps1`, `build-watcher.ps1`).
+
+## API (Auszug)
+
+| Methode | Pfad | Zweck |
+|---|---|---|
+| `POST` | `/api/blobs/missing` | Welche Inhalte fehlen im Tresor? |
+| `PUT` | `/api/blobs/{sha256}` | Inhalt hochladen (Hash wird geprüft, Deduplizierung) |
+| `GET` | `/api/blobs/{sha256}` | Inhalt herunterladen |
+| `POST` | `/api/checkin` | Transaktionaler Check-in mehrerer Dateien inkl. Referenzen |
+| `GET` | `/api/documents?q=&folder=` | Suche |
+| `GET` | `/api/documents/{id}` | Dokument mit allen Versionen und Referenzen |
+| `GET` | `/api/documents/{id}/where-used` | Verwendungsnachweis |
+| `POST`/`DELETE` | `/api/documents/{id}/lock` | Aus-/Einchecken (Sperre) |
+| `POST` | `/api/numbers/{key}/next` | Nummernkreis (z. B. `25031` → `25031_01`) |
+| `GET` | `/api/audit` | Protokoll |
 
 > Hinweis: Konzept und Prüfprotokolle enthalten Auftragsnummern, Kundennamen und lokale Pfade. Vor dem Hochladen auf einen öffentlichen Server prüfen.

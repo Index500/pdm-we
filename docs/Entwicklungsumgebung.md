@@ -44,6 +44,17 @@ Eine Bibliothek, zwei Ziele. Mit SDK 10 baut sie fehlerfrei gegen die echten CAD
 - **`ISD.Plugin.IPlugin` erbt von `IDisposable`.** Jedes HiCAD-Plugin braucht `Dispose()`.
 - Die .NET-Framework-Referenzassemblies kommen automatisch per NuGet (`Microsoft.NETFramework.ReferenceAssemblies`), kein Developer Pack nötig. Voraussetzung ist eine funktionierende NuGet-Quelle (s. o.).
 
+## Server lokal starten
+
+```powershell
+dotnet run --project src/Pdm.Server --launch-profile http     # http://localhost:5189
+```
+
+- **Entwicklungsmodus** (`appsettings.Development.json`): SQLite-Datei und Tresor unter `%LOCALAPPDATA%\PdmWE\dev`. Kein Datenbankserver nötig. Zum Zurücksetzen den Ordner löschen.
+- **Anmeldung:** Windows-Anmeldung (Negotiate). Clients senden die Anmeldung des aktuellen Benutzers mit (`UseDefaultCredentials`, `PdmClient.CreateWithWindowsLogin`). Ohne Anmeldung antwortet der Server mit 401.
+- **Tests:** `dotnet test PdmWE.slnx`. Jede Testklasse startet den Server im Speicher mit eigener SQLite-Datei, eigenem Tresor und Test-Anmeldung über den Header `X-Test-User`. Negotiate funktioniert nur auf Kestrel, deshalb gilt in der Umgebung `Testing` das Test-Schema.
+- **Migrationen (PostgreSQL):** `dotnet ef migrations add <Name> --project src/Pdm.Server --output-dir Data/Migrations` (Tool per `dotnet tool restore`). Im Betrieb migriert der Server beim Start (`Pdm:Database:MigrateOnStartup`).
+
 ## Datenbank für das PDM anlegen (macht der Administrator mit eigenem Passwort)
 
 ```sql
