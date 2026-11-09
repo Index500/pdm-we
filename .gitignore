@@ -1,0 +1,32 @@
+# Build-Ausgaben (werden mit build*.ps1 bzw. dotnet build erzeugt)
+bin/
+obj/
+*.pdb
+*.dll
+*.exe
+
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+*.user
+*.suo
+.vscode/
+
+# Laufzeitdaten, Exporte, Protokolle (liegen ohnehin unter %LOCALAPPDATA%\PdmWE)
+*.log
+exports/
+live/
+
+# CAD-Dateien gehoeren in den PDM-Tresor, nicht ins Quellcode-Repository
+*.iam
+*.ipt
+*.idw
+*.ipj
+*.sza
+*.kra
+*.SZA
+*.KRA
+
+# Windows
+Thumbs.db
+desktop.ini
