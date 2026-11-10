@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "Pdm.Explorer (Entwicklung)": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "PDM_SERVER": "http://localhost:5190/"
+      }
+    }
+  }
+}

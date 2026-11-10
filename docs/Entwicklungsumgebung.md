@@ -47,7 +47,7 @@ Eine Bibliothek, zwei Ziele. Mit SDK 10 baut sie fehlerfrei gegen die echten CAD
 ## Server lokal starten
 
 ```powershell
-dotnet run --project src/Pdm.Server --launch-profile http     # http://localhost:5189
+dotnet run --project src/Pdm.Server --launch-profile http     # http://localhost:5190 (5189 = installierter Dienst)
 ```
 
 - **Entwicklungsmodus** (`appsettings.Development.json`): SQLite-Datei und Tresor unter `%LOCALAPPDATA%\PdmWE\dev`. Kein Datenbankserver nötig. Zum Zurücksetzen den Ordner löschen.

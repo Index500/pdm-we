@@ -50,7 +50,7 @@ powershell -ExecutionPolicy Bypass -File build\Build-Setup.ps1
 
 Explorer starten (Server muss laufen): `dotnet run --project src/Pdm.Explorer`. Andere Serveradresse: `--server=http://…` oder Umgebungsvariable `PDM_SERVER`.
 
-Der Server läuft dann unter `http://localhost:5189`. Im Entwicklungsmodus nutzt er SQLite und einen Tresor unter
+Der Entwicklungsserver läuft dann unter `http://localhost:5190` (Port 5189 gehört dem installierten Dienst `PdmWE`; `dotnet run --project src/Pdm.Explorer` verbindet sich über `Properties/launchSettings.json` mit 5190). Im Entwicklungsmodus nutzt er SQLite und einen Tresor unter
 `%LOCALAPPDATA%\PdmWE\dev`, also ohne Datenbankserver. Für PostgreSQL siehe [docs/Entwicklungsumgebung.md](docs/Entwicklungsumgebung.md).
 
 Die Spikes werden separat mit dem Compiler des .NET Frameworks gebaut (`build.ps1`, `build-watcher.ps1`).
