@@ -156,6 +156,35 @@ namespace Pdm.Server.Data.Migrations
                     b.ToTable("documents", (string)null);
                 });
 
+            modelBuilder.Entity("Pdm.Server.Data.DocumentSheet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Attributes")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("DocumentVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<int>("SheetIndex")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentVersionId", "SheetIndex")
+                        .IsUnique();
+
+                    b.ToTable("document_sheets", (string)null);
+                });
+
             modelBuilder.Entity("Pdm.Server.Data.DocumentVersion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -460,6 +489,15 @@ namespace Pdm.Server.Data.Migrations
                     b.Navigation("Project");
                 });
 
+            modelBuilder.Entity("Pdm.Server.Data.DocumentSheet", b =>
+                {
+                    b.HasOne("Pdm.Server.Data.DocumentVersion", null)
+                        .WithMany("Sheets")
+                        .HasForeignKey("DocumentVersionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Pdm.Server.Data.DocumentVersion", b =>
                 {
                     b.HasOne("Pdm.Server.Data.Document", "Document")
@@ -498,6 +536,8 @@ namespace Pdm.Server.Data.Migrations
             modelBuilder.Entity("Pdm.Server.Data.DocumentVersion", b =>
                 {
                     b.Navigation("References");
+
+                    b.Navigation("Sheets");
                 });
 #pragma warning restore 612, 618
         }

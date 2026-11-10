@@ -103,4 +103,22 @@ public sealed class WindowsClientTests : IDisposable
         Assert.Equal(DocumentKind.Derived, request.Files.Single(f => f.FileName.EndsWith(".pdf")).Kind);
         Assert.Contains(plan.Warnings, w => w.Contains("außerhalb des Arbeitsbereichs") && w.Contains("fremd.sza"));
     }
+
+    [Theory]
+    [InlineData(420, 297, "A3")]
+    [InlineData(297, 420, "A3")]
+    [InlineData(1189, 841, "A0")]
+    [InlineData(297.4, 210, "A4")]
+    [InlineData(500, 300, null)]
+    public void Blattformat_wird_aus_den_Abmessungen_erkannt(double width, double height, string? expected) =>
+        Assert.Equal(expected, InventorFileReader.SheetFormat(width, height));
+
+    [Theory]
+    [InlineData(0.1, "1:10")]
+    [InlineData(0.04, "1:25")]
+    [InlineData(1, "1:1")]
+    [InlineData(2, "2:1")]
+    [InlineData(0, null)]
+    public void Massstab_wird_als_Text_dargestellt(double scale, string? expected) =>
+        Assert.Equal(expected, InventorFileReader.ScaleText(scale));
 }

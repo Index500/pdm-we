@@ -115,6 +115,14 @@ public sealed class PdmClient(HttpClient http)
     public Task<DocumentDetail> GetDocumentAsync(Guid id, CancellationToken ct = default) =>
         GetAsync<DocumentDetail>("api/documents/" + id, ct);
 
+    /// <summary>Zeichnungen eines Modells bzw. Modelle einer Zeichnung (mit Hinweis, ob die Zeichnung aktuell ist).</summary>
+    public Task<IReadOnlyList<DrawingRelation>> GetDrawingsAsync(Guid id, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<DrawingRelation>>($"api/documents/{id}/drawings", ct);
+
+    /// <summary>Blaetter einer Zeichnung (neueste oder bestimmte Version).</summary>
+    public Task<IReadOnlyList<SheetInfo>> GetSheetsAsync(Guid id, int? version = null, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<SheetInfo>>($"api/documents/{id}/sheets" + (version is null ? "" : $"?version={version}"), ct);
+
     public Task<IReadOnlyList<WhereUsedEntry>> GetWhereUsedAsync(Guid id, bool allVersions = false, CancellationToken ct = default) =>
         GetAsync<IReadOnlyList<WhereUsedEntry>>("api/documents/" + id + "/where-used?allVersions=" + (allVersions ? "true" : "false"), ct);
 

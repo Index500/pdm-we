@@ -116,6 +116,11 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, Proje
                     latest.PreviewHash = file.PreviewHash;
                     doc.LatestPreviewHash = file.PreviewHash;
                 }
+                // Blaetter ebenso (z. B. Zeichnung vor E3 eingecheckt)
+                if (file.Sheets is { Count: > 0 } && !await db.DocumentSheets.AnyAsync(s => s.DocumentVersionId == latest.Id, ct))
+                {
+                    AddSheets(latest.Id, file.Sheets);
+                }
                 resolved[file.ClientId] = (doc, latest, false, false);
                 continue;
             }
@@ -148,6 +153,7 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, Proje
             doc.CadSystem = file.CadSystem;
             doc.Kind = file.Kind;
             db.DocumentVersions.Add(version);
+            if (file.Sheets is { Count: > 0 }) AddSheets(version.Id, file.Sheets);
             resolved[file.ClientId] = (doc, version, created, true);
         }
 
@@ -215,6 +221,21 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, Proje
             .ToList());
     }
 
+    private void AddSheets(Guid versionId, IReadOnlyList<SheetInfo> sheets)
+    {
+        foreach (var s in sheets)
+        {
+            db.DocumentSheets.Add(new DocumentSheet
+            {
+                Id = Guid.NewGuid(),
+                DocumentVersionId = versionId,
+                SheetIndex = s.Index,
+                Name = s.Name.Trim(),
+                Attributes = s.Attributes is null ? new() : s.Attributes.ToDictionary(a => a.Key, a => a.Value),
+            });
+        }
+    }
+
     private static void Validate(CheckInRequest request)
     {
         if (request.Files is null || request.Files.Count == 0) throw PdmException.BadRequest("Der Check-in enthält keine Dateien.");
@@ -234,6 +255,11 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, Proje
             if (!BlobHash.IsValid(f.BlobHash)) errors.Add($"Ungültiger Hash bei {f.FileName}: '{f.BlobHash}'");
             if (f.PreviewHash is not null && !BlobHash.IsValid(f.PreviewHash)) errors.Add($"Ungültiger Vorschau-Hash bei {f.FileName}");
             if (f.Size < 0) errors.Add($"Negative Größe bei {f.FileName}");
+            if (f.Sheets is not null)
+            {
+                if (f.Sheets.Any(s => s is null || string.IsNullOrWhiteSpace(s.Name) || s.Index < 1)) errors.Add($"Ungültiges Blatt bei {f.FileName}");
+                else if (f.Sheets.Select(s => s.Index).Distinct().Count() != f.Sheets.Count) errors.Add($"Blattnummer doppelt bei {f.FileName}");
+            }
             if (f.FileName is not null && f.FolderPath is not null && !pathKeys.Add(Document.MakePathKey(f.FolderPath, f.FileName)))
             {
                 errors.Add($"Datei doppelt im Check-in: {f.FolderPath}/{f.FileName}");

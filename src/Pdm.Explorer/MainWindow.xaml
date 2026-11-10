@@ -209,6 +209,33 @@
                             </DataGrid.Columns>
                         </DataGrid>
                     </TabItem>
+                    <TabItem Header="{Binding DrawingsHeader}">
+                        <DataGrid ItemsSource="{Binding Drawings}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Nummer" Binding="{Binding Relation.Number}" Width="80" />
+                                <DataGridTextColumn Header="Datei" Binding="{Binding Relation.FileName}" Width="2*" />
+                                <DataGridTextColumn Header="Status" Binding="{Binding Relation.State, Converter={StaticResource StateText}}" Width="85" />
+                                <DataGridTextColumn Header="Index" Binding="{Binding Relation.Revision}" Width="45" />
+                                <DataGridTextColumn Header="Modellstand" Binding="{Binding Hint}" Width="2*" />
+                                <DataGridTextColumn Header="Ordner" Binding="{Binding Relation.FolderPath}" Width="1.5*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </TabItem>
+                    <TabItem Header="Blätter">
+                        <Grid>
+                            <DataGrid ItemsSource="{Binding Sheets}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Nr." Binding="{Binding Sheet.Index}" Width="35" />
+                                    <DataGridTextColumn Header="Blatt" Binding="{Binding Sheet.Name}" Width="1.5*" />
+                                    <DataGridTextColumn Header="Format" Binding="{Binding Format}" Width="90" />
+                                    <DataGridTextColumn Header="Lage" Binding="{Binding Orientation}" Width="50" />
+                                    <DataGridTextColumn Header="Maßstab" Binding="{Binding Scale}" Width="65" />
+                                    <DataGridTextColumn Header="Ansichten" Binding="{Binding Views}" Width="65" />
+                                    <DataGridTextColumn Header="Weitere" Binding="{Binding Other}" Width="2*" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </TabItem>
                     <TabItem Header="Protokoll">
                         <DataGrid ItemsSource="{Binding Audit}">
                             <DataGrid.Columns>

@@ -38,7 +38,14 @@ public sealed record CheckInFile(
     long Size,
     IReadOnlyDictionary<string, string>? Properties = null,
     IReadOnlyList<string>? References = null,
-    string? PreviewHash = null);
+    string? PreviewHash = null,
+    IReadOnlyList<SheetInfo>? Sheets = null);
+
+/// <summary>
+/// Blatt einer Zeichnung (Inventor-Blatt bzw. HiCAD-Blatt). <see cref="Index"/> ist die Reihenfolge ab 1,
+/// <see cref="Name"/> der Name im CAD ("Blatt:1"), <see cref="Attributes"/> blattspezifische Werte (Format, Massstab ...).
+/// </summary>
+public sealed record SheetInfo(int Index, string Name, IReadOnlyDictionary<string, string>? Attributes = null);
 
 /// <summary>Ein Check-in: alle Dateien werden in EINER Transaktion uebernommen - alles oder nichts.</summary>
 public sealed record CheckInRequest(IReadOnlyList<CheckInFile> Files, string? Comment = null, bool KeepLocked = false);
@@ -155,6 +162,28 @@ public sealed record DocumentFieldInfo(
 /// <summary>Manuelle Feldwerte eines Dokuments setzen (leerer Wert = loeschen).</summary>
 public sealed record SetFieldsRequest(IReadOnlyDictionary<string, string?> Values);
 
+/// <summary>
+/// Beziehung Modell &lt;-&gt; Zeichnung (aus den Referenzen der neuesten Zeichnungsversion).
+/// Je nach Abfrage ist <see cref="DocumentId"/> die Zeichnung (fuer ein Modell) oder das Modell (fuer eine Zeichnung).
+/// <see cref="ModelVersion"/> ist die Modellversion, die die Zeichnung zeigt; weicht sie von
+/// <see cref="ModelLatestVersion"/> ab, ist die Zeichnung veraltet. <see cref="Primary"/> = false: Das Modell steckt nur
+/// ueber ein anderes Modell der Zeichnung mit drin (Blech in der Baugruppenzeichnung); fuer die Freigaberegel zaehlt es nicht.
+/// </summary>
+public sealed record DrawingRelation(
+    Guid DocumentId,
+    string Number,
+    string FolderPath,
+    string FileName,
+    DocumentKind Kind,
+    LifecycleState State,
+    string Revision,
+    int ModelVersion,
+    int ModelLatestVersion,
+    bool Primary = true)
+{
+    public bool UpToDate => ModelVersion == ModelLatestVersion;
+}
+
 public sealed record DocumentDetail(DocumentSummary Summary, IReadOnlyList<DocumentVersionInfo> Versions);
 
 public sealed record WhereUsedEntry(Guid DocumentId, string Number, string FolderPath, string FileName, int ParentVersion, int ChildVersion);
@@ -178,6 +207,7 @@ public static class PdmProblemCodes
     public const string ChildrenNotReleased = "children-not-released";
     public const string FourEyes = "four-eyes";
     public const string Duplicate = "duplicate";
+    public const string DrawingsNotReleased = "drawings-not-released";
 }
 
 /// <summary>Gemeinsame JSON-Einstellungen fuer Server und Clients.</summary>

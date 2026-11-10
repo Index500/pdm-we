@@ -27,7 +27,7 @@ public sealed class Document
 
     public LifecycleState State { get; set; } = LifecycleState.InWork;
 
-    /// <summary>Fachlicher Index (A, B, C ...). "-" solange nie freigegeben.</summary>
+    /// <summary>Fachlicher Index (Standard 001, 002 ...; siehe LifecycleOptions). "-" solange nie freigegeben.</summary>
     public string Revision { get; set; } = "-";
 
     public int LatestVersion { get; set; }
@@ -99,6 +99,24 @@ public sealed class DocumentVersion
     public Dictionary<string, string> Properties { get; set; } = new();
 
     public List<VersionReference> References { get; set; } = new();
+
+    /// <summary>Blaetter (nur Zeichnungen), wie beim Check-in gemeldet.</summary>
+    public List<DocumentSheet> Sheets { get; set; } = new();
+}
+
+/// <summary>Blatt einer Zeichnungsversion (Unterobjekt, z. B. fuer blattspezifische Felder und Ableitungen je Blatt).</summary>
+public sealed class DocumentSheet
+{
+    public Guid Id { get; set; }
+
+    public Guid DocumentVersionId { get; set; }
+
+    /// <summary>Reihenfolge ab 1.</summary>
+    public int SheetIndex { get; set; }
+
+    public string Name { get; set; } = "";
+
+    public Dictionary<string, string> Attributes { get; set; } = new();
 }
 
 /// <summary>

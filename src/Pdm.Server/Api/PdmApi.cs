@@ -83,6 +83,52 @@ public static class PdmApi
             return hash is not null && store.Exists(hash) ? Results.Stream(store.OpenRead(hash), "image/png") : Results.NotFound();
         });
 
+        // Blaetter einer Zeichnung (neueste oder bestimmte Version)
+        api.MapGet("/documents/{id:guid}/sheets", async (Guid id, int? version, PdmDbContext db, CancellationToken ct) =>
+        {
+            var doc = await db.Documents.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw PdmException.NotFound("Dokument nicht gefunden.");
+            var number = version ?? doc.LatestVersion;
+            var sheets = await db.DocumentVersions.Where(v => v.DocumentId == id && v.VersionNumber == number)
+                .SelectMany(v => v.Sheets).OrderBy(s => s.SheetIndex).ToListAsync(ct);
+            return sheets.Select(s => new SheetInfo(s.SheetIndex, s.Name, s.Attributes)).ToList();
+        });
+
+        // Zeichnungen eines Modells bzw. Modelle einer Zeichnung
+        api.MapGet("/documents/{id:guid}/drawings", async (Guid id, PdmDbContext db, CancellationToken ct) =>
+        {
+            var doc = await db.Documents.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw PdmException.NotFound("Dokument nicht gefunden.");
+            if (doc.Kind == DocumentKind.Drawing)
+            {
+                // Modelle, die die neueste Zeichnungsversion zeigt
+                var latest = doc.LatestVersion;
+                var models = await (
+                    from pv in db.DocumentVersions
+                    where pv.DocumentId == id && pv.VersionNumber == latest
+                    join r in db.VersionReferences on pv.Id equals r.ParentVersionId
+                    join cv in db.DocumentVersions on r.ChildVersionId equals cv.Id
+                    join md in db.Documents on cv.DocumentId equals md.Id
+                    select new { md, ShownVersion = cv.VersionNumber, ShownVersionId = cv.Id })
+                    .ToListAsync(ct);
+                // Hauptmodell = nicht Kind eines anderen gezeigten Modells
+                var shownIds = models.Select(m => m.ShownVersionId).ToList();
+                var nested = (await db.VersionReferences.Where(r => shownIds.Contains(r.ParentVersionId) && shownIds.Contains(r.ChildVersionId))
+                    .Select(r => r.ChildVersionId).ToListAsync(ct)).ToHashSet();
+                return models
+                    .Select(x => new DrawingRelation(x.md.Id, x.md.Number, x.md.FolderPath, x.md.FileName, x.md.Kind, x.md.State, x.md.Revision, x.ShownVersion, x.md.LatestVersion,
+                        !nested.Contains(x.ShownVersionId)))
+                    .OrderByDescending(r => r.Primary)
+                    .ThenBy(r => r.FolderPath).ThenBy(r => r.FileName).ToList();
+            }
+            var links = await LifecycleService.DrawingLinksAsync(db, [id], ct);
+            var drawingIds = links.Select(l => l.DrawingId).Distinct().ToList();
+            var drawings = await db.Documents.AsNoTracking().Where(d => drawingIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, ct);
+            return links
+                .Select(l => (Drawing: drawings[l.DrawingId], Link: l))
+                .Select(x => new DrawingRelation(x.Drawing.Id, x.Drawing.Number, x.Drawing.FolderPath, x.Drawing.FileName, x.Drawing.Kind, x.Drawing.State, x.Drawing.Revision, x.Link.ModelVersion, x.Link.ModelLatest, x.Link.Primary))
+                .OrderByDescending(r => r.Primary).ThenBy(r => r.FolderPath).ThenBy(r => r.FileName)
+                .ToList();
+        });
+
         // Felder (fest definierte Spalten) eines Dokuments
         api.MapGet("/documents/{id:guid}/fields", (Guid id, FieldService fields, CancellationToken ct) => fields.GetAsync(id, ct));
 

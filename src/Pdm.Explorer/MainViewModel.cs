@@ -34,6 +34,11 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<FieldRow> Fields { get; } = new();
     public ObservableCollection<ReferenceInfo> References { get; } = new();
     public ObservableCollection<WhereUsedEntry> WhereUsed { get; } = new();
+    public ObservableCollection<DrawingRow> Drawings { get; } = new();
+    public ObservableCollection<SheetRow> Sheets { get; } = new();
+
+    /// <summary>Kopf der Zeichnungsspalte: bei einer Zeichnung sind es die Modelle.</summary>
+    [ObservableProperty] private string _drawingsHeader = "Zeichnungen";
     public ObservableCollection<AuditEntryInfo> Audit { get; } = new();
 
     [ObservableProperty] private string _query = "";
@@ -280,11 +285,15 @@ public sealed partial class MainViewModel : ObservableObject
             var auditTask = _client.GetAuditAsync(doc.Id);
             var fieldsTask = _client.GetFieldsAsync(doc.Id);
             var previewTask = LoadImageAsync(doc.Id, doc.PreviewHash);
+            var drawingsTask = _client.GetDrawingsAsync(doc.Id);
+            var sheetsTask = doc.Kind == DocumentKind.Drawing ? _client.GetSheetsAsync(doc.Id) : Task.FromResult<IReadOnlyList<SheetInfo>>([]);
             var detail = await detailTask;
             var whereUsed = await whereUsedTask;
             var audit = await auditTask;
             var fields = await fieldsTask;
             var preview = await previewTask;
+            var drawings = await drawingsTask;
+            var sheets = await sheetsTask;
             if (token != _loadToken) return;   // inzwischen neuer Ladevorgang gestartet
 
             ClearDetails();
@@ -299,6 +308,9 @@ public sealed partial class MainViewModel : ObservableObject
             }
             ShowFields(fields);
             foreach (var w in whereUsed) WhereUsed.Add(w);
+            DrawingsHeader = doc.Kind == DocumentKind.Drawing ? $"Modelle ({drawings.Count})" : $"Zeichnungen ({drawings.Count})";
+            foreach (var d in drawings) Drawings.Add(new DrawingRow(d));
+            foreach (var s in sheets) Sheets.Add(new SheetRow(s));
             foreach (var a in audit) Audit.Add(a);
         }
         catch (Exception ex)
@@ -310,6 +322,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void ClearDetails()
     {
         Versions.Clear(); Properties.Clear(); Fields.Clear(); References.Clear(); WhereUsed.Clear(); Audit.Clear();
+        Drawings.Clear(); Sheets.Clear();
     }
 
     private async Task<ImageSource?> LoadImageAsync(Guid documentId, string? hash)

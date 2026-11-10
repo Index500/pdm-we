@@ -14,6 +14,8 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
 
     public DbSet<VersionReference> VersionReferences => Set<VersionReference>();
 
+    public DbSet<DocumentSheet> DocumentSheets => Set<DocumentSheet>();
+
     public DbSet<FileBlob> FileBlobs => Set<FileBlob>();
 
     public DbSet<NumberSequence> NumberSequences => Set<NumberSequence>();
@@ -92,6 +94,16 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.Property(x => x.PreviewHash).HasMaxLength(64);
             e.Property(x => x.Properties).HasConversion(props, propsComparer);
             e.HasMany(x => x.References).WithOne(r => r.ParentVersion!).HasForeignKey(r => r.ParentVersionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Sheets).WithOne().HasForeignKey(s => s.DocumentVersionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<DocumentSheet>(e =>
+        {
+            e.ToTable("document_sheets");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.DocumentVersionId, x.SheetIndex }).IsUnique();
+            e.Property(x => x.Name).HasMaxLength(256).IsRequired();
+            e.Property(x => x.Attributes).HasConversion(props, propsComparer);
         });
 
         b.Entity<VersionReference>(e =>

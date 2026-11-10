@@ -68,14 +68,14 @@
 | Merkmal | Inhalt |
 |---|---|
 | Quelle | Dokument + **exakte Version** + **Index**, aus dem sie erzeugt wurde |
-| Format, Datei | z. B. `25031_rev.A.pdf` (Namensschema einstellbar, Standard angelehnt an heute: `<Datei>_rev.<Index>.<Format>`) |
+| Format, Datei | z. B. `25031_rev.001.pdf` (Namensschema einstellbar, Standard wie heute: `<Datei>_rev.<Index>.<Format>`) |
 | Erzeugt | wann, von wem, wie (manuell / automatisch bei Freigabe), mit welcher Inventor-/HiCAD-Version |
 | **Gültigkeit** | **aktuell**, solange die Quelle keine neuere freigegebene Version hat. Sonst automatisch **veraltet** |
-| Stempel im PDF | Kopf- oder Fußzeile wird beim Erzeugen eingebrannt: *„PDM W+E · D000001 · Index A · freigegeben 09.11.2026 von M. Wagner“*. Bei Ableitungen aus nicht freigegebenen Versionen: *„ENTWURF – nicht für die Fertigung“* |
+| Stempel im PDF | Fußzeile wird beim Erzeugen eingebrannt: *„PDM W+E · D000001 · Index 001 · freigegeben 09.11.2026 von mwagn“*. Bei Ableitungen aus nicht freigegebenen Versionen zusätzlich das Wasserzeichen *„ENTWURF – nicht für die Fertigung“* (entschieden 10.11.2026) |
 
 **Erzeugen aus dem PDM:**
 - Explorer → Dokument(e) markieren → **„Ableiten → PDF / DWG / STEP“** → Auftrag an den Job-Server (§4.3) → Status sichtbar (wartet / läuft / fertig / Fehler).
-- **Automatisch bei Freigabe** (einstellbar je Dokumentart): Zeichnung → PDF + DWG, Modell → STEP.
+- **Automatisch bei Freigabe** (entschieden 10.11.2026): Zeichnung → PDF + DWG, Modell → STEP, Blechteil → DXF-Abwicklung. Zusätzlich als Kopie in den Auftragsordner.
 
 **Umlauf-Vermerk („was ist im Umlauf?“):**
 - **Ausgabe** = Vermerk, dass eine Ableitung **herausgegeben** wurde: an wen (Fertigung, Kunde, Lieferant, frei), wann, von wem, wie (Download, E-Mail, Druck), Zweck.
@@ -195,8 +195,12 @@ Reihenfolge nach Nutzen und Risiko: zuerst sichtbarer Nutzen mit geringem Risiko
 |---|---|
 | **E1 Projekte + Feldmapping** | ✅ **10.11.2026**: Projektstamm (Nummer, Bezeichnung, Kunde, Status), automatische Zuordnung über den Auftragsordner („25031 - …“ → 25031, auch nachträglich für vorhandene Dokumente), 9 Standardfelder mit Inventor-/HiCAD-Ziel, Reiter „PDM-Felder“ mit Herkunft, Dateiwert und Abgleich (✓ stimmt / ≠ abweichend / fehlt in Datei), manuelle Felder editierbar (nur in Arbeit). Zurückschreiben in die Dateien = E6/E7. |
 | **E2 Vorschau** | ✅ **10.11.2026**: PNG je Version im Tresor, Miniaturen in der Liste, Vorschaubereich im Explorer, Nachreichen für unveränderte Dateien. Dazu **„Einchecken …“ im Explorer** (Übergang bis zu den Add-ins): Inventor-Referenzen per Apprentice, z. B. nur `25031.idw` gewählt → Baugruppe + 2 Bleche automatisch mit eingecheckt. |
+| **Index numerisch** | ✅ **10.11.2026** (Entscheidung 1): Freigabe vergibt `001`, `002`, … Einstellbar über `Pdm:Lifecycle:RevisionScheme` (`Numeric`/`Alpha`) und `RevisionDigits` (Standard 3). |
+| **E3 Zeichnungen** | ✅ **10.11.2026** (Inventor): Modellbezug aus den Referenzen der neuesten Zeichnungsversion, `GET /api/documents/{id}/drawings` (am Modell die Zeichnungen, an der Zeichnung die Modelle, je mit „aktuell / zeigt Modellversion n“). **Freigaberegel:** Hauptmodell nur mit freigegebener oder mitfreigegebener Zeichnung, und die Zeichnung muss die aktuelle Modellversion zeigen (Code `drawings-not-released`, abschaltbar über `Pdm:Lifecycle:RequireDrawingsWithModel`). Dabei behoben: Eine veraltete Referenz fiel bisher nicht auf, wenn das Kind mitfreigegeben wurde. **Blätter** als Unterobjekte je Version (`document_sheets`, `GET /api/documents/{id}/sheets?version=`): Name, Format, Lage, Maßstab, Anzahl Ansichten; Nachreichen für unveränderte Dateien. Explorer-Reiter „Zeichnungen“/„Modelle“ und „Blätter“. **Praxistest 25031:** nur `25031.idw` gewählt → 4 Dateien, Zeichnung zeigt 3 Modelle, Blatt:1 und Blatt:2 je A3 quer 1:5 (6 bzw. 3 Ansichten). Freigabe nur der Modelle abgelehnt, mit der Zeichnung alle 4 auf Index `001`. Auftragsdateien unverändert (20 Prüfsummen). HiCAD-Blätter folgen mit S1/E7. |
 
 **Befunde aus der Umsetzung:**
+- **Apprentice und Zeichnungen:** Blätter, Blattgröße und Ansichten sind lesbar. Der Ansichtsmaßstab `ScaleString` ist in Apprentice nicht umgesetzt (`E_NOTIMPL`), `Scale` liefert ihn. Der Reader liest deshalb jeden Blattwert einzeln: Ein fehlender Wert bricht das Einlesen nicht mehr ab. Vorher fiel dadurch die ganze Datei auf „nicht lesbar“, und die Referenzen fehlten.
+- **Inventor-Zeichnung referenziert direkt Baugruppe und Teile** (25031.idw → iam + 2 ipt). Die Freigaberegel gilt deshalb nur für das **Hauptmodell** einer Zeichnung, also ein Modell, das nicht schon über ein anderes Modell der Zeichnung enthalten ist (hier nur die iam). Ein Blech darf also vor der Baugruppenzeichnung freigegeben werden. Im Explorer steht am Blech „über Baugruppe enthalten“.
 - **OneDrive:** Der Inventor-Vorschau-Handler liefert für Dateien in OneDrive-Ordnern kein Bild (0x8004B205). Aus einer temporären Kopie klappt es (≈ 130 ms). Ist so umgesetzt. .NET meldet das OneDrive-Attribut „Reparse Point“ nicht zuverlässig, deshalb greift der Ausweg anhand des Dateityps.
 - **HiCAD:** Der HiCAD-Vorschau-Handler liefert für Szenen ohne eingebettetes Bild ein **HiCAD-Werbebild**. HiCAD-Dateien bekommen deshalb keine Windows-Vorschau. Die Vorschau kommt per `SnapShot` aus dem Plugin (noch offen).
 - **Konstrukteur/Freigegeben von:** werden ohne Windows-Domäne geführt (`mwagn` statt `WAGNER\mwagn`), passend zum Inventor-iProperty `Designer`.
@@ -219,13 +223,20 @@ Reihenfolge nach Nutzen und Risiko: zuerst sichtbarer Nutzen mit geringem Risiko
 
 ---
 
-## 7. Entscheidungen, die du treffen musst
+## 7. Entscheidungen
 
-1. **Index-Format:** Das PDM vergibt A, B, C. Eure Vorlagen nutzen `CAK_INDEX = 001`. → A/B/C, **numerisch 001/002**, oder beides (intern A, im Schriftkopf 001)?
-2. **Woher kommen Projekte?** Im PDM anlegen, oder aus eurem **ERP** übernehmen (läuft auf derselben PostgreSQL)?
+### Entschieden am 10.11.2026
+
+| # | Frage | Entscheidung | Folge für die Umsetzung |
+|---|---|---|---|
+| 1 | **Index-Format** | **Numerisch `001`, `002`, …** wie heute in `CAK_INDEX` und in den PDF-Namen (`25031_rev.001.pdf`) | Die Freigabe vergibt `001` statt `A` (umgesetzt 10.11.2026, Buchstaben bleiben als Einstellung möglich). Schriftkopf und PDF-Namen bleiben wie gewohnt. |
+| 4 | **Automatische Ableitungen bei Freigabe** | **Zeichnung → PDF**, **Zeichnung → DWG**, **Modell → STEP**, **Blechteil → DXF-Abwicklung** | Der Job-Server (E4) braucht vier Ausgabeformate. Die DXF-Abwicklung kommt neu dazu (Inventor-Abwicklung, für Laser-/Kantteile). Manuell ist jedes Format jederzeit möglich. |
+| 5 | **Ablage** | **Im PDM und zusätzlich als Kopie im Auftragsordner** | Die Ableitung liegt im Tresor (mit Umlauf-Vermerk) und wird in den Auftragsordner geschrieben, dort wo ihr heute sucht. Standard: neben der Quelldatei wie `25031_rev.001.pdf`, der Zielordner ist einstellbar. Veraltete Kopien werden umbenannt bzw. verschoben, damit im Ordner nur der gültige Stand liegt. |
+| 6 | **PDF-Stempel** | **Fußzeile + „ENTWURF“** | Fußzeile „PDM W+E · Nummer · Index · freigegeben am/von“. Nicht freigegebene Stände erhalten zusätzlich das Wasserzeichen „ENTWURF – nicht für die Fertigung“. |
+
+### Noch offen (blockieren E3/E4 nicht)
+
+2. **Woher kommen Projekte?** Im PDM anlegen (so umgesetzt), oder später aus eurem **ERP** übernehmen (läuft auf derselben PostgreSQL)?
 3. **Fest definierte Felder:** Ist die Vorschlagstabelle in §3.5 richtig? Welche weiteren Felder (Werkstoff, Oberfläche, Toleranzklasse …)?
-4. **Automatische Ableitungen bei Freigabe:** welche Formate je Dokumentart (Vorschlag: Zeichnung → PDF + DWG, Modell → STEP)?
-5. **Ablage der Ableitungen:** nur im PDM, oder zusätzlich als Kopie in einen Ordner für Fertigung/Kunde (z. B. `Aufträge\…\04_Zeichnungen`)?
-6. **PDF-Stempel:** Inhalt und Position (Kopf- oder Fußzeile, Rand) und ob „ENTWURF“ bei nicht freigegebenen Ständen.
-7. **Empfänger für den Umlauf-Vermerk:** feste Liste (Fertigung, Kunde, Lieferant …) oder frei?
-8. **Worker-Standort:** auf deinem CAD-Rechner (sofort, ohne Zusatzlizenz) oder eigener Rechner?
+7. **Empfänger für den Umlauf-Vermerk:** feste Liste (Fertigung, Kunde, Lieferant …) oder frei? Nötig für E5.
+8. **Worker-Standort:** Annahme bis auf Weiteres: **auf dem CAD-Rechner** (sofort, ohne Zusatzlizenz).

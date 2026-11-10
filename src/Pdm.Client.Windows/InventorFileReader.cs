@@ -9,13 +9,14 @@ public sealed record InventorFileInfo(
     string Path,
     DocumentKind Kind,
     IReadOnlyDictionary<string, string> Properties,
-    IReadOnlyList<InventorReference> References);
+    IReadOnlyList<InventorReference> References,
+    IReadOnlyList<SheetInfo>? Sheets = null);
 
 public sealed record InventorReference(string Path, bool Missing);
 
 /// <summary>
 /// Liest Inventor-Dateien OHNE laufendes Inventor ueber den Apprentice Server (im Spike belegt):
-/// Dokumenttyp, PDM-relevante iProperties (inkl. benutzerdefinierter) und direkte Referenzen.
+/// Dokumenttyp, PDM-relevante iProperties (inkl. benutzerdefinierter), direkte Referenzen und bei Zeichnungen die Blaetter.
 /// Rein lesend - es wird nichts gespeichert.
 /// </summary>
 public sealed class InventorFileReader : IDisposable
@@ -80,12 +81,75 @@ public sealed class InventorFileReader : IDisposable
                 dynamic fd = descriptors.Item(i);
                 refs.Add(new InventorReference((string)fd.FullFileName, (bool)fd.ReferenceMissing));
             }
-            return new InventorFileInfo(path, kind, props, refs);
+            return new InventorFileInfo(path, kind, props, refs, kind == DocumentKind.Drawing ? ReadSheets(doc) : null);
         }
         finally
         {
             try { doc.Close(); } catch (COMException) { }
         }
+    }
+
+    /// <summary>Blaetter einer Zeichnung: Name ("Blatt:1"), Format aus der Groesse, Ausrichtung, Massstab der ersten Ansicht.</summary>
+    private static List<SheetInfo> ReadSheets(dynamic doc)
+    {
+        // Blaetter sind Zusatzinformation: Apprentice setzt nicht alles um (z. B. Ansichtsmassstab -> E_NOTIMPL,
+        // in .NET NotImplementedException). Jeder Wert einzeln, ein Fehler darf das Einchecken nie verhindern.
+        var result = new List<SheetInfo>();
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        int count;
+        dynamic sheets;
+        try { sheets = doc.Sheets; count = (int)sheets.Count; } catch (Exception) { return result; }
+        for (var i = 1; i <= count; i++)
+        {
+            dynamic sheet;
+            try { sheet = sheets.Item(i); } catch (Exception) { continue; }
+            var attrs = new Dictionary<string, string>(StringComparer.Ordinal);
+            var size = Try<(double W, double H)?>(() => ((double)sheet.Width * 10, (double)sheet.Height * 10));   // Inventor-Laengen in cm
+            if (size is { } s)
+            {
+                attrs["Breite"] = Math.Round(s.W).ToString(inv);
+                attrs["Hoehe"] = Math.Round(s.H).ToString(inv);
+                attrs["Ausrichtung"] = s.W >= s.H ? "Quer" : "Hoch";
+                if (SheetFormat(s.W, s.H) is { } format) attrs["Format"] = format;
+            }
+            var views = Try<int?>(() => (int)sheet.DrawingViews.Count);
+            if (views > 0)
+            {
+                attrs["Ansichten"] = views.Value.ToString(inv);
+                string? scale = Try<string>(() => FormatValue((object?)sheet.DrawingViews.Item(1).ScaleString))
+                            ?? Try<string>(() => ScaleText((double)sheet.DrawingViews.Item(1).Scale));
+                if (scale is not null) attrs["Massstab"] = scale;
+            }
+            string name = Try<string>(() => FormatValue((object?)sheet.Name)) ?? $"Blatt:{i}";
+            result.Add(new SheetInfo(i, name, attrs));
+        }
+        return result;
+    }
+
+    private static T? Try<T>(Func<T?> read)
+    {
+        try { return read(); }
+        catch (Exception) { return default; }
+    }
+
+    /// <summary>Massstab als Text: 0.1 -> "1:10", 2 -> "2:1".</summary>
+    public static string? ScaleText(double scale)
+    {
+        if (scale <= 0 || double.IsNaN(scale)) return null;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        return scale >= 1 ? $"{Math.Round(scale, 2).ToString(inv)}:1" : $"1:{Math.Round(1 / scale, 2).ToString(inv)}";
+    }
+
+    /// <summary>DIN-Format aus den Abmessungen in mm (+/- 2 mm), sonst null.</summary>
+    public static string? SheetFormat(double widthMm, double heightMm)
+    {
+        var (a, b) = widthMm >= heightMm ? (widthMm, heightMm) : (heightMm, widthMm);
+        (string Name, double Long, double Short)[] formats = [("A0", 1189, 841), ("A1", 841, 594), ("A2", 594, 420), ("A3", 420, 297), ("A4", 297, 210)];
+        foreach (var f in formats)
+        {
+            if (Math.Abs(a - f.Long) <= 2 && Math.Abs(b - f.Short) <= 2) return f.Name;
+        }
+        return null;
     }
 
     private static string? FormatValue(object? value) => value switch

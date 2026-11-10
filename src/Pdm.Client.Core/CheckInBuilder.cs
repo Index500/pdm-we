@@ -59,7 +59,7 @@ public sealed class CheckInBuilder
 
     /// <summary>Fuegt eine Datei hinzu (mehrfaches Hinzufuegen derselben Datei ist erlaubt und wird zusammengefasst).</summary>
     public CheckInBuilder AddFile(string localPath, CadSystem cadSystem, DocumentKind kind, IReadOnlyDictionary<string, string>? properties = null,
-        byte[]? previewPng = null)
+        byte[]? previewPng = null, IReadOnlyList<SheetInfo>? sheets = null)
     {
         var full = Path.GetFullPath(localPath);
         if (!full.StartsWith(WorkspaceRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
@@ -76,6 +76,7 @@ public sealed class CheckInBuilder
         }
         if (properties is not null) entry.Properties = properties;
         if (previewPng is not null) entry.Preview = previewPng;
+        if (sheets is not null) entry.Sheets = sheets;
         return this;
     }
 
@@ -118,7 +119,8 @@ public sealed class CheckInBuilder
                 Size: new FileInfo(e.FullPath).Length,
                 Properties: e.Properties,
                 References: e.References.Count == 0 ? null : e.References.ToList(),
-                PreviewHash: e.PreviewHash));
+                PreviewHash: e.PreviewHash,
+                Sheets: e.Sheets is { Count: > 0 } ? e.Sheets : null));
         }
         return new CheckInRequest(files, comment, keepLocked);
     }
@@ -164,6 +166,7 @@ public sealed class CheckInBuilder
         public byte[]? Preview { get; set; }
         public bool PreviewTried { get; set; }
         public string? PreviewHash { get; set; }
+        public IReadOnlyList<SheetInfo>? Sheets { get; set; }
     }
 }
 

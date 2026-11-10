@@ -32,17 +32,39 @@ public sealed class LifecycleTests
     }
 
     [Theory]
+    [InlineData("-", "001")]
+    [InlineData("001", "002")]
+    [InlineData("009", "010")]
+    [InlineData("099", "100")]
+    [InlineData("999", "1000")]
+    [InlineData("A", "001")]        // Altbestand mit Buchstaben: numerische Zaehlung beginnt neu
+    public void Index_numerisch_wird_korrekt_hochgezaehlt(string current, string expected) =>
+        Assert.Equal(expected, LifecycleService.NextRevision(current));
+
+    [Theory]
     [InlineData("-", "A")]
     [InlineData("A", "B")]
     [InlineData("Y", "Z")]
     [InlineData("Z", "AA")]
     [InlineData("AZ", "BA")]
     [InlineData("ZZ", "AAA")]
-    public void Index_wird_korrekt_hochgezaehlt(string current, string expected) =>
-        Assert.Equal(expected, LifecycleService.NextRevision(current));
+    public void Index_mit_Buchstaben_wird_korrekt_hochgezaehlt(string current, string expected) =>
+        Assert.Equal(expected, LifecycleService.NextRevision(current, RevisionScheme.Alpha));
 
     [Fact]
-    public async Task Baugruppe_mit_Teilen_pruefen_und_freigeben_vergibt_Index_A()
+    public async Task Index_Schema_ist_konfigurierbar()
+    {
+        using var server = new PdmTestServer(new Dictionary<string, string> { ["Pdm:Lifecycle:RevisionScheme"] = "Alpha" });
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var (_, p1, _) = await CheckInAsync(client, ws);
+        await client.ChangeStateAsync(LifecycleAction.Submit, [p1]);
+
+        Assert.Equal("A", (await client.ChangeStateAsync(LifecycleAction.Release, [p1])).Single().Revision);
+    }
+
+    [Fact]
+    public async Task Baugruppe_mit_Teilen_pruefen_und_freigeben_vergibt_Index_001()
     {
         using var server = new PdmTestServer();
         using var ws = new TestWorkspace();
@@ -53,12 +75,12 @@ public sealed class LifecycleTests
         Assert.All(inReview, d => Assert.Equal(LifecycleState.InReview, d.State));
 
         var released = await client.ChangeStateAsync(LifecycleAction.Release, [asm, p1, p2], "Erstfreigabe");
-        Assert.All(released, d => { Assert.Equal(LifecycleState.Released, d.State); Assert.Equal("A", d.Revision); });
+        Assert.All(released, d => { Assert.Equal(LifecycleState.Released, d.State); Assert.Equal("001", d.Revision); });
 
         var detail = await client.GetDocumentAsync(asm);
-        Assert.Equal("A", detail.Versions.Single().ReleasedRevision);
+        Assert.Equal("001", detail.Versions.Single().ReleasedRevision);
         var audit = await client.GetAuditAsync(asm);
-        Assert.Contains(audit, a => a.Action == "Release" && a.Details!.Contains("Index A") && a.Details.Contains("Erstfreigabe"));
+        Assert.Contains(audit, a => a.Action == "Release" && a.Details!.Contains("Index 001") && a.Details.Contains("Erstfreigabe"));
     }
 
     [Fact]
@@ -93,21 +115,21 @@ public sealed class LifecycleTests
         // Aenderung an einem freigegebenen Teil wird abgelehnt, Auschecken ebenso
         var changed = await Assert.ThrowsAsync<PdmClientException>(() => Assembly(ws, part1: "PART1 v2").ExecuteAsync(client));
         Assert.Equal(PdmProblemCodes.NotEditable, changed.Problem.Code);
-        Assert.Contains(changed.Problem.Details!, d => d.Contains("Blech_1000.ipt") && d.Contains("Index A"));
+        Assert.Contains(changed.Problem.Details!, d => d.Contains("Blech_1000.ipt") && d.Contains("Index 001"));
         var lockEx = await Assert.ThrowsAsync<PdmClientException>(() => client.LockAsync(p1));
         Assert.Equal(PdmProblemCodes.NotEditable, lockEx.Problem.Code);
 
-        // Neuer Index: Teil wieder in Arbeit, Aenderung moeglich, Freigabe ergibt Index B
+        // Neuer Index: Teil wieder in Arbeit, Aenderung moeglich, Freigabe ergibt Index 002
         await client.ChangeStateAsync(LifecycleAction.Revise, [p1]);
         var v2 = (await Assembly(ws, part1: "PART1 v2").ExecuteAsync(client)).Result.Files.Single(f => f.DocumentId == p1);
         Assert.Equal(2, v2.Version);
         await client.ChangeStateAsync(LifecycleAction.Submit, [p1]);
         var b = (await client.ChangeStateAsync(LifecycleAction.Release, [p1])).Single();
-        Assert.Equal("B", b.Revision);
+        Assert.Equal("002", b.Revision);
 
         var versions = (await client.GetDocumentAsync(p1)).Versions;
-        Assert.Equal("B", versions.Single(v => v.Version == 2).ReleasedRevision);
-        Assert.Equal("A", versions.Single(v => v.Version == 1).ReleasedRevision);   // Index A bleibt nachvollziehbar
+        Assert.Equal("002", versions.Single(v => v.Version == 2).ReleasedRevision);
+        Assert.Equal("001", versions.Single(v => v.Version == 1).ReleasedRevision);   // Index 001 bleibt nachvollziehbar
     }
 
     [Fact]
@@ -161,6 +183,6 @@ public sealed class LifecycleTests
         Assert.Equal(PdmProblemCodes.FourEyes, own.Problem.Code);
 
         var released = (await bob.ChangeStateAsync(LifecycleAction.Release, [p1])).Single();
-        Assert.Equal("A", released.Revision);
+        Assert.Equal("001", released.Revision);
     }
 }

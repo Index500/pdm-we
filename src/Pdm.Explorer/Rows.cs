@@ -8,6 +8,35 @@ namespace Pdm.Explorer;
 
 public sealed record PropertyRow(string Name, string Value);
 
+/// <summary>Zeile im Reiter "Zeichnungen": bei Modellen die Zeichnungen, bei Zeichnungen die gezeigten Modelle.</summary>
+public sealed record DrawingRow(DrawingRelation Relation)
+{
+    public string Hint => (Relation.UpToDate
+        ? "✓ aktuell"
+        : $"⚠ zeigt Modellversion {Relation.ModelVersion}, aktuell {Relation.ModelLatestVersion}")
+        + (Relation.Primary ? "" : "  · über Baugruppe enthalten");
+}
+
+/// <summary>Zeile im Reiter "Blätter".</summary>
+public sealed record SheetRow(SheetInfo Sheet)
+{
+    private static readonly string[] Known = ["Format", "Ausrichtung", "Massstab", "Ansichten", "Breite", "Hoehe"];
+
+    public string? Format => Get("Format") ?? (Get("Breite") is { } w && Get("Hoehe") is { } h ? $"{w} × {h} mm" : null);
+
+    public string? Orientation => Get("Ausrichtung");
+
+    public string? Scale => Get("Massstab");
+
+    public string? Views => Get("Ansichten");
+
+    public string Other => Sheet.Attributes is null
+        ? ""
+        : string.Join(", ", Sheet.Attributes.Where(a => !Known.Contains(a.Key)).Select(a => $"{a.Key}={a.Value}"));
+
+    private string? Get(string key) => Sheet.Attributes is not null && Sheet.Attributes.TryGetValue(key, out var v) ? v : null;
+}
+
 /// <summary>Zeile der Trefferliste. Der Inhalt (<see cref="Summary"/>) wird nach Aktionen ersetzt, die Zeile bleibt - so bleibt die Auswahl erhalten.</summary>
 public sealed partial class DocumentRow(DocumentSummary summary) : ObservableObject
 {

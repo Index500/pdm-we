@@ -72,7 +72,7 @@ public static partial class WorkspaceCheckIn
                     builder.AddFile(path, CadSystem.Inventor, KindFromExtension(ext));
                     continue;
                 }
-                builder.AddFile(path, CadSystem.Inventor, info.Kind, info.Properties);
+                builder.AddFile(path, CadSystem.Inventor, info.Kind, info.Properties, sheets: info.Sheets);
                 foreach (var r in info.References)
                 {
                     if (r.Missing) { warnings.Add($"{Path.GetFileName(path)}: Referenz fehlt: {r.Path}"); continue; }

@@ -119,7 +119,7 @@ public sealed class ProjectAndPreviewTests
         await client.ChangeStateAsync(LifecycleAction.Submit, [id]);
         await client.ChangeStateAsync(LifecycleAction.Release, [id]);
         var released = (await client.GetFieldsAsync(id)).ToDictionary(f => f.Key);
-        Assert.Equal("A", released["index"].Value);
+        Assert.Equal("001", released["index"].Value);
         Assert.Equal("alice", released["freigegebenvon"].Value);
         Assert.False(released["benennung"].Editable);
         var locked = await Assert.ThrowsAsync<PdmClientException>(() => client.SetFieldsAsync(id, new Dictionary<string, string?> { ["benennung"] = "neu" }));
