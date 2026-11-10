@@ -1,6 +1,6 @@
 # Erweiterungsplan: Zeichnungen, Ableitungen, Vorschau, Eigenschaften, Projekte
 
-**Stand:** 09.11.2026 · **Status:** Plan zur Abstimmung · Bezug: [PDM-Konzept.md](../PDM-Konzept.md), Phase 1 (Server, Tresor, Check-in, Freigabe, Explorer) ist umgesetzt.
+**Stand:** 10.11.2026 · **Status:** Plan zur Abstimmung · Bezug: [PDM-Konzept.md](../PDM-Konzept.md), Phase 1 (Server, Tresor, Check-in, Freigabe, Explorer) ist umgesetzt. Neu: [§8 Abgleich mit HELiOS Desktop](#8-abgleich-mit-helios-desktop) mit den Etappen E8–E13 und [§9 Installation als Windows-Programm](#9-auslieferung-installation-als-windows-programm) mit Etappe I1.
 
 ---
 
@@ -188,6 +188,8 @@ Reihenfolge nach Nutzen und Risiko: zuerst sichtbarer Nutzen mit geringem Risiko
 | **E5 Umlauf-Vermerk** | Ausgaben erfassen (Download/E-Mail/manuell), aktuell/veraltet, „überholte Ausgaben“, Zeichnungsliste je Projekt | 1–1,5 Wochen | Nach Freigabe Index B zeigt das PDM: „Fertigung hat noch Index A“ |
 | **E6 Eigenschaften Inventor** | Editierbare Eigenschaften, Übertragung per Job (Apprentice) in Modell **und** Zeichnung, Übertragungsstatus | 2 Wochen | `BENENNUNG2` im PDM ändern → neue Version von `.iam` und `.idw` mit neuem Wert, Schriftkopf im PDF stimmt |
 | **E7 Parameter HiCAD blattspezifisch** | Blatt-Felder im Explorer, Übertragung über das Plugin (Weg B), Schriftkopf je Blatt | 2–3 Wochen | Blatt 1000/1001 von 26001 bekommen unterschiedliche Werte, Schriftkopf aktualisiert, nach Speichern im PDM als neue Version |
+| **I1 Installationspaket** | Setup-`.exe` für Windows: Server als Windows-Dienst (vorerst auf dem CAD-Rechner), Explorer, später Worker und Add-ins. Siehe **[§9](#9-auslieferung-installation-als-windows-programm)** | 2 Wochen | Frischer Windows-Rechner: Setup → Explorer → 25031 einchecken |
+| **E8–E13** | Artikelstamm, Modell-/Produktstruktur, Beziehungen, Klassen/Masken/Ansichten, Workflow/ToDo/Rollen, Arbeitsbereich: siehe **[§8.4](#84-neue-etappen-e8e13)** (aus dem Abgleich mit HELiOS) | 13–17 Wochen | |
 
 ### Umsetzungsstand
 
@@ -206,7 +208,7 @@ Reihenfolge nach Nutzen und Risiko: zuerst sichtbarer Nutzen mit geringem Risiko
 - **Konstrukteur/Freigegeben von:** werden ohne Windows-Domäne geführt (`mwagn` statt `WAGNER\mwagn`), passend zum Inventor-iProperty `Designer`.
 - **Echte Daten 25031:** `Project` (Projektnummer) ist in den Dateien leer, Kunde und Projektbezeichnung (`BENENNUNG1/2`) stimmen bereits mit dem Projekt überein. Die Übertragung (E6) füllt die Lücken.
 
-\* Aufwand für eine Person mit dem bestehenden Code als Basis. Gesamt **ca. 13–17 Wochen**. E1 und E2 sind unabhängig voneinander und können sofort starten. E4 ist die Voraussetzung für E5 und E6.
+\* Aufwand für eine Person mit dem bestehenden Code als Basis. Gesamt E1–E7 **ca. 13–17 Wochen**, mit E8–E13 (§8.4) und I1 (§9.5) **ca. 28–36 Wochen**. E1 und E2 sind unabhängig voneinander und können sofort starten. E4 ist die Voraussetzung für E5 und E6.
 
 ---
 
@@ -233,10 +235,192 @@ Reihenfolge nach Nutzen und Risiko: zuerst sichtbarer Nutzen mit geringem Risiko
 | 4 | **Automatische Ableitungen bei Freigabe** | **Zeichnung → PDF**, **Zeichnung → DWG**, **Modell → STEP**, **Blechteil → DXF-Abwicklung** | Der Job-Server (E4) braucht vier Ausgabeformate. Die DXF-Abwicklung kommt neu dazu (Inventor-Abwicklung, für Laser-/Kantteile). Manuell ist jedes Format jederzeit möglich. |
 | 5 | **Ablage** | **Im PDM und zusätzlich als Kopie im Auftragsordner** | Die Ableitung liegt im Tresor (mit Umlauf-Vermerk) und wird in den Auftragsordner geschrieben, dort wo ihr heute sucht. Standard: neben der Quelldatei wie `25031_rev.001.pdf`, der Zielordner ist einstellbar. Veraltete Kopien werden umbenannt bzw. verschoben, damit im Ordner nur der gültige Stand liegt. |
 | 6 | **PDF-Stempel** | **Fußzeile + „ENTWURF“** | Fußzeile „PDM W+E · Nummer · Index · freigegeben am/von“. Nicht freigegebene Stände erhalten zusätzlich das Wasserzeichen „ENTWURF – nicht für die Fertigung“. |
+| 11 | **Server-Rechner** | **Vorerst auf dem CAD-Rechner, später ein eigener Server** | Erste Installation mit „Alles auf diesem Rechner“ auf dem CAD-Rechner (PostgreSQL läuft dort bereits). Der Umzug auf einen eigenen Server wird von Anfang an mitgeplant (§9.6): Arbeitsplätze sprechen den Server über einen festen Namen an, Daten liegen getrennt von den Programmen, Umzug per Sicherung und Wiederherstellung. |
+| 12 | **Code-Signatur** | **Vorerst ohne Signatur, keine zusätzlichen Kosten** | Das Setup wird unsigniert gebaut und im eigenen Netz verteilt. Windows zeigt beim Installieren „Unbekannter Herausgeber“, das wird einmal bestätigt. Der Build ist für eine spätere Signatur vorbereitet (ein Schalter, abgeschaltet). Wege und Kosten für später: §9.4. |
 
-### Noch offen (blockieren E3/E4 nicht)
+### Noch offen (blockieren E4 nicht)
 
 2. **Woher kommen Projekte?** Im PDM anlegen (so umgesetzt), oder später aus eurem **ERP** übernehmen (läuft auf derselben PostgreSQL)?
 3. **Fest definierte Felder:** Ist die Vorschlagstabelle in §3.5 richtig? Welche weiteren Felder (Werkstoff, Oberfläche, Toleranzklasse …)?
 7. **Empfänger für den Umlauf-Vermerk:** feste Liste (Fertigung, Kunde, Lieferant …) oder frei? Nötig für E5.
 8. **Worker-Standort:** Annahme bis auf Weiteres: **auf dem CAD-Rechner** (sofort, ohne Zusatzlizenz).
+9. **Artikelnummer:** eigener Nummernkreis wie in HELiOS (`SN-000001`, Normteile `TN-…`) **oder** die heutige Sachnummer bzw. `Part Number` (z. B. `Blech_1000`)? Nötig für E8. Vorschlag: eigener Kreis, die heutige Sachnummer bleibt als Feld erhalten.
+10. **Normteile:** Sollen Normteile (DIN/ISO aus dem Inhaltscenter bzw. HiCAD-Katalog) eigene Artikel bekommen (wie HELiOS `TN-…`) oder nur als Stücklistenzeile mit Normbezeichnung erscheinen? Nötig für E9.
+13. **Fester Servername:** Lässt sich im Netz (Router bzw. DNS) ein Name wie `pdm-server` anlegen, der vorerst auf den CAD-Rechner zeigt? Sonst trägt das Setup den Rechnernamen ein, und beim Umzug wird er an jedem Arbeitsplatz einmal geändert (§9.6).
+
+---
+
+## 8. Abgleich mit HELiOS Desktop
+
+Grundlage sind zwei Bildschirmfotos von HELiOS Desktop 2026 (Projekt „Modellstruktur“, Beispieldaten von ISD, Stand 30.10.2025): das Hauptfenster und das Dokumentfenster von `DN-000001` mit Modellstruktur. Ziel ist, den **Aufbau** zu verstehen. Übernommen wird nicht das Aussehen, sondern was sich davon bewährt hat.
+
+### 8.1 Aufbau von HELiOS (was die Bilder zeigen)
+
+**Hauptfenster**
+
+| Bereich | Inhalt |
+|---|---|
+| **Menüband** | Suche · Eingabe · Extras (Benutzer wechseln, **Arbeitsbereich anzeigen**, **Jobübersicht** = „HELiOS Spooler“, Optionen) · Admin-Tools. Die Titelleiste zeigt Projekt, Mappe, Benutzer und **Gruppe** („PDM-Administratoren“) |
+| **Explorer links** (Reiter) | **Projektexplorer** · **Mappenexplorer** · **Produktexplorer** · **Artikelklassenexplorer** · **Dokumentklassenexplorer** · **ToDo**. Im Projektbaum hängen unter einem Projekt nicht nur Daten, sondern auch **Konvertierungsoptionen** (Einstellungen für Ableitungen) und gespeicherte Abfragen wie **Volltextsuche** |
+| **Links unten** | Eigenschaften · Grafik (Vorschau des gewählten Objekts) |
+| **Mitte oben: Artikel** | Artikelnummer (`SN-000001` …), Index, Status (Ampel), Workflow-Symbol, Benennung, **Teiletyp** (Product, Assembly, Part, Others), Bezeichnung, **Normbezeichnung**, Erstelldatum, Ersteller. Reiter „Artikel / Dokumente (**Kombi**)“. **Ansicht** „Standard“ mit Filter |
+| **Mitte unten: Dokumente** | Dokumentnummer (`DN-000001` …), Hinweissymbol ⚠, Index, Status, Workflow, Benennung (Entwurf, 3D-Modell, Montagezeichnung, Fertigungszeichnung), **Dokumenttyp** (HiCAD Drawing, HiCAD Part/Variant), Erstelldatum, Ersteller, Datei geändert am, Gesperrt von |
+| **Rechts oben: Detail** | Kopf „DN-000001 (Dokument), **Projektkontext**: Modellstruktur“. Reiter **Maske** · **Erweiterte Maske** · **Grafik** (Unterreiter Konstruktion / Ansicht, mit Drucken). Unter dem Bild steht die Beziehung: „DN-000001 (**Ziel über ‚Bauteil-Konstruktion‘**); SN-000001“ |
+| **Rechts unten: Beziehungen** | **Ziele** · **Quellen** · **Modellstruktur** · **Blattstruktur** · **Verwendete Artikel** |
+
+**Dokumentfenster** (eigenes Fenster je Objekt)
+
+| Bereich | Inhalt |
+|---|---|
+| **Menüband „Allgemein“** | Stammdaten bearbeiten · **Vormerken** (Merkliste) · **Öffnen zum Bearbeiten** · Replikation anfordern (mehrere Standorte) · **Workflowstatus bearbeiten** · **Rollen** · Attributwerte · **Notizdokumente** · **Markup** (Rotstift) · Löschen. Weitere Menübänder: Zuordnungen · Eingabe · Ausgabe |
+| **Reiter** | Erweiterte Maske · Grafik · Verwendete Artikel · **Verwendung** · **Modellstruktur** |
+| **Modellstruktur** | Baum **Dokument → Artikel → Unterartikel**, z. B. `DN-000001` (HiCAD-Szene) → `SN-000001` Aufsteckgetriebe → `SN-000005` Ritzelbaugruppe → `DIN 625 - 6005` Rillenkugellager. Spalten: Anzahl, Dokumentnummer, Artikelnummer, Status, Workflow, Benennung, Bezeichnung, Normbezeichnung, **Stücklistenrelevanz** |
+
+**Was die Modellstruktur über HELiOS zeigt:**
+- **Eine HiCAD-Szene ist ein Dokument, ihre Teile sind Artikel.** Nur **referenzierte Teile** (Symbol Ⓡ) haben ein eigenes Dokument (`SN-000009` → `DN-000014`). Baugruppen innerhalb der Szene sind Artikel ohne eigenes Dokument. Das entspricht Stufe 1 aus Konzept §7.3.
+- **Normteile sind eigene Artikel** mit eigenem Nummernkreis (`TN-28016`) und Normbezeichnung (`DIN 625 - 6005`), ohne Dokument. Sie sind direkt freigegeben (Haken statt Kreis im Workflow-Symbol).
+- **Gruppierungen aus dem CAD** erscheinen als Strukturknoten ohne Artikel („VERSCHRAUBUNG“, „Schraubverbindung“). Die Mengen stehen an den Positionen (Anzahl 2, 4).
+- **Stücklistenrelevanz** ist ein Merkmal der Position, nicht des Artikels.
+- **Hinweissymbol ⚠** an Dokumenten und Strukturknoten. Die genaue Bedeutung lässt sich aus dem Bild nicht ablesen (vermutlich ein abweichender oder veralteter Stand). Bitte in HELiOS nachschlagen, bevor wir eigene Hinweise festlegen.
+- **Vorlagen für neue Dokumente:** Die HiCAD-Installation enthält `C:\HiCAD\HeliosMusterdateien` (HiCAD-Konstruktion, Excel, Word, Text), also „Neues Dokument aus Vorlage“.
+
+### 8.2 Abgleich mit PDM W+E
+
+| HELiOS | PDM W+E heute | Bewertung |
+|---|---|---|
+| Projektexplorer, Projektkontext | ✅ Projekte, automatische Zuordnung über den Auftragsordner | Bei uns **besser**: keine Handarbeit. Es fehlen Unterobjekte am Projekt (Einstellungen, gespeicherte Suchen) |
+| Dokumente mit Nummer, Index, Status, Gesperrt von | ✅ `D000001`, Index `001`, Status, Sperre | Entspricht. Es fehlen **Dokumenttyp** als eigene Klasse (heute nur Art + CAD-System) und „Datei geändert am“ |
+| **Artikel** (`SN-`, `TN-`), Teiletyp, Normbezeichnung | ❌ nur das Feld „Sachnummer“ am Dokument | **Größte Lücke.** Ohne Artikel gibt es keine Stückliste, keinen ERP-Abgleich und keinen gemeinsamen Artikel für HiCAD und Inventor. Im Konzept (§5.1) vorgesehen, noch nicht gebaut → **E8** |
+| Artikel / Dokumente **Kombi** | ❌ | Kommt mit E8 |
+| **Modellstruktur**, Verwendete Artikel, Produktexplorer | Teilweise: Referenzen und „Verwendet in“ auf **Dateiebene** | Strukturbaum mit Mengen und Stücklistenrelevanz fehlt → **E9** |
+| **Ziele / Quellen** (typisierte Beziehungen, z. B. „Bauteil-Konstruktion“) | Einzelne Reiter: Referenzen, Verwendet in, Zeichnungen/Modelle | Fachlich ähnlich, aber nicht verallgemeinert. Ableitungen (E4) und Artikel (E8) brauchen dieselbe Mechanik → **E10** |
+| **Blattstruktur** | ✅ Reiter „Blätter“ (seit E3) | Entspricht |
+| **Grafik** (Vorschau), Drucken | ✅ Vorschau, Miniaturen | Drucken und Markup fehlen → später |
+| **Maske / Erweiterte Maske** | Reiter „PDM-Felder“, „Eigenschaften (Datei)“ | Feste Oberfläche. Konfigurierbare Masken je Klasse fehlen → **E11** |
+| **Artikel- und Dokumentklassen** | ❌ | → **E11** |
+| **Ansichten** („Standard“) mit Filter | ❌ feste Spalten | Gespeicherte Spalten- und Filtersätze → **E11** |
+| **Mappen** (Mappenexplorer) | ❌ | Freie Sammlungen quer zu Projekten (z. B. „Angebot Kunde X“, „Wiederholteile“) → **E11** |
+| **Workflow-Symbol, Workflowstatus, ToDo** | Status und Aktionen (Prüfen, Freigeben …), kein Aufgabeneingang | Aufgaben je Person bzw. Rolle fehlen → **E12** |
+| Benutzer, **Gruppe, Rollen** | Windows-Anmeldung, Vier-Augen-Prinzip | Rechte je Rolle × Status fehlen (Konzept §5.5) → **E12** |
+| **Jobübersicht** (Spooler), **Konvertierungsoptionen** | Geplant in E4 | E4 um Jobübersicht und Ableitungs-Einstellungen je Projekt ergänzen |
+| **Arbeitsbereich anzeigen** | Einchecken aus dem Arbeitsordner, aber keine Übersicht | Lokal vs. Tresor (neu, geändert, veraltet, nicht eingecheckt) → **E13** |
+| **Vormerken**, Notizdokumente, Markup, Replikation | ❌ | Vormerken → E13. Notizen und Markup später. Replikation ist nicht nötig (ein Standort) |
+| Vorlagen (`HeliosMusterdateien`) | ❌ | „Neu aus Vorlage“ mit Nummer → E13 |
+| — | ✅ **Abgleich PDM-Feld ↔ Dateiwert**, ✅ Zeichnung „aktuell / veraltet“, geplant: **Umlauf-Vermerk** (E5) | In den Bildern von HELiOS so nicht zu sehen. Beibehalten |
+
+### 8.3 Leitlinien für die Übernahme
+
+1. **Artikel und Dokument trennen** wie in HELiOS (Konzept §1 Punkt 5). Die Datei bleibt das Dokument, der Artikel ist das, was gefertigt oder gekauft wird. Beide sind über eine typisierte Beziehung verbunden („Bauteil-Konstruktion“ = Hauptdokument).
+2. **Automatisch statt von Hand:** Artikel und Struktur entstehen beim Einchecken aus dem CAD (Inventor: Teile und Stückliste, HiCAD: Teilestruktur der Szene). Niemand legt Artikel doppelt an.
+3. **Eine Beziehungsmechanik für alles:** Referenz, Zeichnung → Modell, Ableitung → Quelle, Dokument → Artikel, Artikel → Unterartikel. Die Reiter (Ziele, Quellen, Struktur, Verwendung) sind nur Sichten darauf.
+4. **Konfigurieren statt programmieren** nur dort, wo es sich lohnt: Klassen, Masken und Ansichten ja. Eine freie Workflow-Modellierung vorerst nicht, der feste Ablauf In Arbeit → In Prüfung → Freigegeben reicht für einen kleinen Betrieb.
+5. **Oberfläche nach dem bewährten Muster** (Explorer links, Listen in der Mitte, Detail und Beziehungen rechts), aber schlanker: ohne Replikation und ohne Admin-Menüband für normale Nutzer.
+
+Zielbild des Explorers nach E8–E13:
+
+```
+┌ Projekte | Mappen | Produkte | Klassen | ToDo (3) ┐┌ Artikel ──────────────────────────────┐┌ Detail ─────────────────────┐
+│ ▾ 25031 Günster                                  ││ SN-000101 25031 Baugruppe  001 ● frei ││ Maske | Grafik | Ableitungen│
+│     Konvertierungsoptionen                       ││ SN-000102 Blech_1000       001 ● frei ││ [ Vorschau ]                │
+│     Gespeicherte Suchen                          │├ Dokumente ────────────────────────────┤├ Ziele | Quellen | Struktur  │
+│ ▸ 25033 EWM                                      ││ D000001 25031.idw  Inventor-Zeichnung ││ | Blätter | Verwendung      │
+└──────────────────────────────────────────────────┘└───────────────────────────────────────┘└─────────────────────────────┘
+ Ansicht: [Standard ▾] [Filter]      Statusleiste: 2 Jobs laufen · Arbeitsbereich: 3 Dateien nicht eingecheckt
+```
+
+### 8.4 Neue Etappen E8–E13
+
+| Etappe | Inhalt | Aufwand* | Abnahme (Beispiele) |
+|---|---|---|---|
+| **E8 Artikelstamm** | Artikel mit Nummernkreis (`SN-`, Entscheidung 9), Index, Status, Benennung, Teiletyp (Produkt/Baugruppe/Teil/Normteil/Kaufteil), Normbezeichnung. Beziehung Dokument ↔ Artikel mit Hauptdokument. Beim Einchecken automatisch: Inventor-Teil/-Baugruppe → Artikel (`Part Number` als Sachnummer), HiCAD-Szene → Artikel je Teil (Spike-Code). Die Freigabe des Artikels folgt seinem Hauptdokument. Explorer: Artikelliste, Kombi-Ansicht | 3 Wochen | 25031 einchecken → Artikel für Baugruppe und beide Bleche, je mit Hauptdokument; der Artikel `Blech_1000` zeigt Modell und Zeichnung |
+| **E9 Modell- und Produktstruktur** | Struktur aus dem CAD je Version: Positionen mit Menge, Pos.-Nr., Stücklistenrelevanz, Gruppenknoten. Normteile als Artikel (`TN-`, Entscheidung 10). Reiter „Modellstruktur“, „Verwendete Artikel“, „Verwendung“, Produktexplorer. Stücklistenexport CSV/Excel | 2–3 Wochen | Struktur von 25031 und 26001 im PDM wie im CAD, Mengen stimmen; der Export ergibt die Stückliste ohne Abtippen |
+| **E10 Beziehungen (Ziele/Quellen)** | Allgemeine, typisierte Beziehungstabelle (Referenz, Zeichnung, Ableitung, Bauteil-Konstruktion, frei: Datenblatt, Prüfbericht). Bestehende Reiter darauf umstellen, neue Reiter „Ziele“ und „Quellen“ | 1–1,5 Wochen | Ein Datenblatt-PDF frei an einen Artikel hängen; eine Ableitung erscheint unter „Ziele“ der Zeichnung |
+| **E11 Klassen, Masken, Ansichten, Mappen** | Dokument- und Artikelklassen mit eigenen Feldern (aufbauend auf den Felddefinitionen aus E1), Maske je Klasse, gespeicherte Ansichten (Spalten + Filter, persönlich und für alle), Mappen als freie Sammlungen, gespeicherte Suchen am Projekt | 3–4 Wochen | Klasse „Blechteil“ mit Material, Dicke, Oberfläche; Ansicht „Offene Freigaben“; Mappe „Wiederholteile“ |
+| **E12 Workflow-Aufgaben, ToDo, Rollen** | Aufgaben beim Statuswechsel (Prüfen, Freigeben) an Rolle oder Person, ToDo-Liste mit Zähler, Benachrichtigung; Rollen (Konstrukteur, Prüfer, Admin) × Status × Objekttyp; Gruppe in der Titelleiste | 2–3 Wochen | „Zur Prüfung“ erzeugt eine Aufgabe beim Prüfer; ohne Prüferrolle ist Freigeben nicht möglich |
+| **E13 Arbeitsbereich, Hinweise, Vorlagen** | Ansicht „Arbeitsbereich“ (lokal neuer / geändert / veraltet / nicht im PDM), Hinweissymbole in den Listen (Zeichnung veraltet, Ableitung veraltet, Feld weicht ab), Vormerken (Merkliste), „Neu aus Vorlage“ mit Nummer | 1,5–2 Wochen | Eine geänderte, nicht eingecheckte Datei von 25031 wird gelistet; ⚠ an `25031.idw`, wenn die Baugruppe neuer ist |
+
+**E4 wird ergänzt um** eine **Jobübersicht** (Warteschlange, laufend, Fehler, erneut starten) und **Konvertierungsoptionen je Projekt** (Formate, Zielordner, Stempel), wie im HELiOS-Projektbaum.
+
+**Empfohlene Reihenfolge** (ergänzt um I1, siehe §9.5): **I1** → E4 (Ableitungen, wie geplant) → **E8 Artikel** → **E9 Struktur** → E10 → E5 → E6 → E12 → E11 → E13 → E7. Begründung: Artikel und Struktur verändern das Datenmodell. Je früher sie kommen, desto weniger muss später umgebaut werden, und E6 (Eigenschaften übertragen) sowie die ERP-Schnittstelle bauen auf dem Artikel auf. E4 bleibt vorn, weil die Ableitungen sofort im Alltag helfen und keinen Artikel brauchen.
+
+**Gesamtaufwand:** E8–E13 zusätzlich ca. **13–17 Wochen**, zusammen mit E1–E7 ca. **26–34 Wochen** für eine Person.
+
+---
+
+## 9. Auslieferung: Installation als Windows-Programm
+
+**Vorgabe (10.11.2026):** PDM W+E wird als **Programm mit Setup (`.exe`) auf einem Windows-Rechner installiert**. Es braucht keinen Linux-Server, kein Docker, keinen IIS und keine Cloud, und es muss kein .NET vorinstalliert sein.
+
+### 9.1 Was installiert wird
+
+Es gibt **ein Setup** `PDM-WE-Setup-<Version>.exe` mit drei wählbaren Bausteinen:
+
+| Baustein | Programm | Läuft als | Wo |
+|---|---|---|---|
+| **Server** | `PdmServer.exe` | **Windows-Dienst** „PDM W+E Server“ (startet mit Windows, ohne Anmeldung) | auf **einem** Rechner im Netz (Server-PC oder ein dauerhaft laufender Arbeitsplatz) |
+| **Arbeitsplatz** | `PdmExplorer.exe` + Inventor-Add-in + HiCAD-Plugin | Programm im Startmenü; die Add-ins werden in Inventor und HiCAD eingetragen | auf **jedem** CAD-Arbeitsplatz |
+| **Job-Worker** (ab E4) | `PdmWorker.exe` | Programm in der Benutzersitzung (Inventor braucht eine Sitzung), Autostart | auf einem Rechner mit Inventor bzw. HiCAD (Entscheidung 8: vorerst der CAD-Rechner) |
+
+**Installationsarten** im Setup:
+- **Alles auf diesem Rechner** (Standard für den Start, **Entscheidung 11: auf dem CAD-Rechner**): Server + Arbeitsplatz + Worker auf einem PC. Für ein kleines Team reicht das.
+- **Nur Arbeitsplatz**: für weitere Rechner. Das Setup fragt nach der Serveradresse (z. B. `http://cad-pc01:5189`) und prüft die Verbindung.
+- **Nur Server**: für einen eigenen Server-PC.
+
+### 9.2 Was das Setup einrichtet
+
+| Punkt | Umsetzung |
+|---|---|
+| **Programme** | .NET **self-contained** veröffentlicht (Laufzeit eingebaut), nach `C:\Program Files\PDM W+E\` |
+| **Einstellungen, Protokolle** | `C:\ProgramData\PDM W+E\` (`appsettings.json`, `logs\`). Updates überschreiben das nicht |
+| **Datenbank** | Auswahl im Setup: **vorhandene PostgreSQL** (hier vorhanden, Dienst `postgresql-x64-17`) oder **Einzelplatz mit SQLite** zum Ausprobieren. Bei PostgreSQL legt das Setup Datenbank `pdm_we` und Rolle `pdm_app` an. Das Admin-Passwort tippt der Anwender im Setup-Dialog selbst ein, es wird nicht gespeichert. Das Schema legt der Server beim ersten Start an (Migrationen laufen schon heute beim Start: `Pdm:Database:MigrateOnStartup`) |
+| **Dateitresor** | Ordner frei wählbar, Standard `C:\PDM\Tresor` (besser eine eigene Platte oder ein NAS-Pfad). Schreibrechte nur für das Dienstkonto, alle anderen kommen nur über den Server an die Dateien |
+| **Netzwerk** | Port wählbar (Standard 5189), Windows-Firewall-Regel nur für das lokale Netz. HTTPS optional mit Firmenzertifikat. Arbeitsplätze verwenden einen **festen Servernamen** (Frage 13), nicht den Rechnernamen des CAD-PCs |
+| **Server auf dem CAD-Rechner** | Das Setup prüft die Energieeinstellungen (kein Ruhezustand, solange der Dienst läuft) und weist darauf hin, dass der Rechner für die anderen eingeschaltet bleiben muss. Die Sicherung geht auf ein zweites Ziel (NAS oder externe Platte), weil ein Arbeitsplatz-PC kein ausfallsicherer Server ist |
+| **Anmeldung** | Windows-Anmeldung wie bisher (Negotiate), keine eigenen Passwörter. Der erste Benutzer, der das Setup ausführt, wird PDM-Administrator |
+| **CAD-Anbindung** | Inventor: `.addin`-Datei in `C:\ProgramData\Autodesk\Inventor 2025\Addins\`. HiCAD: Eintrag in `C:\HiCAD\exe\Plugins\Plugins.config` (wie beim Spike-Plugin). Nur wenn das jeweilige CAD gefunden wird. Vorher wird eine Sicherung der Datei angelegt |
+| **Sicherung** | Option „Tägliche Sicherung“: Aufgabe in der Windows-Aufgabenplanung (Datenbank-Dump + Tresor-Abgleich auf ein Ziel nach Wahl), mit Prüfbericht im Explorer |
+| **Startmenü** | „PDM W+E Explorer“, „PDM W+E Server-Status“ (öffnet die Statusseite), „Protokolle öffnen“ |
+
+### 9.3 Updates und Deinstallation
+
+- **Update = neues Setup ausführen.** Es erkennt die vorhandene Installation, stoppt den Dienst, tauscht die Programme, startet den Dienst. Datenbank-Migrationen laufen beim Start automatisch. Vorher legt das Setup eine Sicherung der Datenbank an.
+- **Versionsprüfung:** Explorer, Add-ins und Worker melden ihre Version an den Server. Passt sie nicht, kommt der Hinweis „Bitte Arbeitsplatz aktualisieren“ statt eines unklaren Fehlers.
+- **Deinstallation** entfernt Programme, Dienst, Firewall-Regel und die Add-in-Einträge. **Datenbank, Tresor und Einstellungen bleiben erhalten**. Sie werden nur nach ausdrücklicher Rückfrage gelöscht.
+
+### 9.4 Technik
+
+| Thema | Wahl | Begründung |
+|---|---|---|
+| Installationspaket | **WiX Toolset** (MSI, dazu `Setup.exe` als Bundle) | Wird mit `dotnet build` in der Solution gebaut, legt Windows-Dienste und Firewall-Regeln selbst an, sauberes Update und Entfernen. Das MSI lässt sich später auch per Gruppenrichtlinie verteilen. Alternative: Inno Setup (einfacher, aber kein MSI) |
+| Server als Dienst | `Microsoft.Extensions.Hosting.WindowsServices` (`UseWindowsService()`) | Gleicher Code wie heute. Zum Testen weiter als Konsolenprogramm startbar |
+| Ein Programm je Rolle | `PdmServer.exe`, `PdmExplorer.exe`, `PdmWorker.exe`, je self-contained, x64 | Keine .NET-Installation nötig. HiCAD-Plugin bleibt `net48` (HiCAD bringt .NET Framework mit) |
+| Code-Signatur | **Vorerst keine** (Entscheidung 12). Signierschritt im Build vorbereitet, standardmäßig aus | Keine zusätzlichen Kosten. Statt Signatur: SHA-256-Prüfsummen jeder Version, im Setup-Ordner und im Explorer („Über“) sichtbar |
+| Build | Skript `build\Build-Setup.ps1`: Tests → Veröffentlichen → MSI/Setup bauen → Prüfsummen. Mit `-Sign` später zusätzlich: Programme signieren → MSI und Setup signieren → Signaturen prüfen | Jede Version ist reproduzierbar und lässt sich wieder herstellen |
+
+**Code-Signatur (Entscheidung 12: vorerst nicht)**
+
+- **Folge ohne Signatur:** Beim Ausführen des Setups zeigt Windows „Unbekannter Herausgeber“, bei Dateien aus dem Internet zusätzlich die SmartScreen-Warnung („Weitere Informationen“ → „Trotzdem ausführen“). Bei Installation von eurer Netzwerkfreigabe tritt SmartScreen in der Regel nicht auf. Für ein internes Werkzeug auf wenigen Rechnern ist das vertretbar.
+- **Echtheit trotzdem prüfbar:** Zu jeder Version gibt es eine Prüfsummen-Datei. Das Setup liegt nur an einer Stelle (Freigabe auf dem Server bzw. CAD-Rechner) mit Schreibrecht nur für Administratoren.
+- **Später nachrüstbar, ohne Umbau:** Der Build hat den Schalter `-Sign` schon. Seit Juni 2023 muss der Signaturschlüssel in Hardware liegen (Token oder HSM), deshalb kommen dann nur diese Wege in Frage:
+  - **Azure Artifact Signing** (früher „Trusted Signing“, seit Januar 2026 auch in Europa verfügbar): Schlüssel in der Cloud, signiert automatisch im Build, laut Microsoft ca. 9,99 US$ pro Monat im Basic-Tarif.
+  - **OV-Zertifikat einer Zertifizierungsstelle** (z. B. Certum, Sectigo, DigiCert) auf USB-Token, jährliche Kosten.
+- **Wann es sich lohnt:** wenn das Setup an Kunden oder Partner geht, aus dem Internet geladen wird oder die IT signierte Software verlangt.
+
+### 9.5 Etappe I1 Installationspaket
+
+| Etappe | Inhalt | Aufwand* | Abnahme |
+|---|---|---|---|
+| **I1 Setup Server + Explorer** | Server als Windows-Dienst, Einstellungen unter `ProgramData`, WiX-Setup mit den Arten „Alles auf diesem Rechner“ und „Nur Arbeitsplatz“, PostgreSQL oder SQLite, Tresor-Ordner, Firewall, Startmenü, Update und Deinstallation, Versionsprüfung, Prüfsummen je Version, **Sichern/Wiederherstellen für den späteren Umzug** | 2 Wochen | Auf einem frischen Windows-Rechner (ohne .NET, ohne Visual Studio): Setup ausführen (Hinweis „Unbekannter Herausgeber“ bestätigen) → Explorer starten → 25031 einchecken. Update auf die nächste Version behält alle Daten. Deinstallation lässt Tresor und Datenbank stehen. Probe-Umzug auf einen zweiten Rechner: Arbeitsplatz findet nach Änderung des Servernamens alle Daten wieder |
+| I1 wächst mit | Worker (mit E4), Inventor-Add-in (Phase 2), HiCAD-Plugin (Phase 3), Sicherung | je 1–3 Tage | Jeder neue Baustein ist im selben Setup wählbar |
+
+**Einordnung:** I1 kommt **vor E4**. Danach wird jede Etappe als installiertes Programm getestet statt aus Visual Studio, und ein Pilotbetrieb mit echten Aufträgen kann früh beginnen. Neue Reihenfolge: **I1** → E4 → E8 → E9 → E10 → E5 → E6 → E12 → E11 → E13 → E7.
+
+### 9.6 Späterer Umzug auf einen eigenen Server (Entscheidung 11)
+
+Vorbereitet ab I1, damit der Umzug später ein Nachmittag ist und kein Projekt:
+
+1. **Fester Servername von Anfang an** (Frage 13): Arbeitsplätze kennen nur `pdm-server`, nicht den CAD-Rechner. Beim Umzug wird nur der Name im Netz umgestellt.
+2. **Daten getrennt von den Programmen:** Datenbank, Tresor (`C:\PDM\Tresor` oder besser eine eigene Platte) und Einstellungen (`C:\ProgramData\PDM W+E`). Programme lassen sich jederzeit neu installieren.
+3. **Umzug in vier Schritten:** im Explorer bzw. Startmenü „Sicherung erstellen“ (Datenbank-Dump + Tresor + Einstellungen, mit Prüfsummen) → auf dem neuen Server Setup „Nur Server“ mit „Aus Sicherung wiederherstellen“ → Servernamen umstellen → auf dem CAD-Rechner den Baustein Server abwählen (Arbeitsplatz und Worker bleiben).
+4. **Prüfung nach dem Umzug:** Der neue Server vergleicht alle Tresor-Prüfsummen mit der Datenbank und meldet Abweichungen, bevor er Check-ins annimmt.
+5. **Worker:** bleibt zunächst auf dem CAD-Rechner (Entscheidung 8), weil Inventor eine Benutzersitzung braucht. Ob er mit auf den Server zieht, hängt von der Lizenzfrage ab (Risiko R1).

@@ -8,7 +8,7 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 |---|---|
 | [PDM-Konzept.md](PDM-Konzept.md) | Konzept & Entwicklungsplan: Qualitätskriterien, Architektur, Datenmodell, CAD-Integration, Roadmap, Risiken |
 | [docs/Entwicklungsumgebung.md](docs/Entwicklungsumgebung.md) | Werkzeuge, Einrichtung, Multi-Targeting HiCAD/Inventor, Datenbank |
-| [docs/Plan-Erweiterung-…](docs/Plan-Erweiterung-Zeichnungen-Ableitungen-Attribute.md) | Plan: Zeichnungen, PDF/DWG/STEP mit Umlauf-Vermerk, Vorschau, Eigenschaften/Parameter, Projekte |
+| [docs/Plan-Erweiterung-…](docs/Plan-Erweiterung-Zeichnungen-Ableitungen-Attribute.md) | Plan: Zeichnungen, PDF/DWG/STEP mit Umlauf-Vermerk, Vorschau, Eigenschaften/Parameter, Projekte, Abgleich mit HELiOS, Installation als Windows-Programm (Setup-`.exe`) |
 | `PdmWE.slnx` | Solution des Produkts (Phase 1) |
 | `src/Pdm.Contracts` | Datenverträge Server ↔ Clients (`netstandard2.0`) |
 | `src/Pdm.Server` | PDM-Server: ASP.NET Core (.NET 10), EF Core (PostgreSQL / SQLite), Dateitresor, Windows-Anmeldung |

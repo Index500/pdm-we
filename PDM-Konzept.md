@@ -121,6 +121,7 @@ HELiOS selbst kann HiCAD *und* Inventor. Auch Autodesk Vault (stark bei Inventor
 4. **Dateiname = Dokumentnummer** (z. B. `100234.ipt`): Umbenennungen, der häufigste Grund für kaputte Referenzen, werden überflüssig. Die sprechende Benennung lebt als Attribut im PDM.
 5. **Gemeinsame Client-Bibliothek:** Check-in-Logik, Arbeitsbereichsverwaltung und Dialoge werden **einmal** gebaut und von beiden CAD-Add-ins sowie dem Explorer genutzt. Die CAD-spezifischen Add-ins sind nur dünne Adapter.
 6. **CAD-Adapter-Schnittstelle:** Intern gibt es ein Interface wie `ICadAdapter` (Referenzen lesen, Attribute lesen/schreiben, Stückliste lesen, Dokument speichern/schließen). Ein drittes CAD-System bedeutet dann nur einen weiteren Adapter.
+7. **Auslieferung als Windows-Programm:** Ein Setup (`.exe`) installiert Server (als Windows-Dienst), Explorer, Job-Worker und CAD-Add-ins auf Windows-Rechnern, ohne Linux, Docker oder vorinstalliertes .NET. Für ein kleines Team läuft alles auf einem Rechner. Details: [Erweiterungsplan §9](docs/Plan-Erweiterung-Zeichnungen-Ableitungen-Attribute.md#9-auslieferung-installation-als-windows-programm).
 
 ### 4.2 Technologie-Stack (Vorschlag)
 
@@ -137,6 +138,7 @@ HELiOS selbst kann HiCAD *und* Inventor. Auch Autodesk Vault (stark bei Inventor
 | HiCAD-Add-in | C#, HiCAD API, **.NET Framework 4.x (x64)** | im Spike belegt |
 | Web-Client (später) | Blazor oder React | Fertigung, Einkauf, Vertrieb |
 | Logging/Monitoring | Serilog + OpenTelemetry | Fehleranalyse beim Anwender |
+| Installation | Setup-`.exe` (WiX Toolset, MSI), Programme .NET self-contained, Server als Windows-Dienst | Installation auf jedem Windows-Rechner ohne Vorarbeiten, sauberes Update |
 | Tests/CI | xUnit, Testdatensätze mit echten CAD-Dateien, CI-Pipeline | Referenzintegrität automatisiert prüfen |
 
 > ⚠️ **Belegt:** HiCAD 2026 läuft auf .NET Framework 4.x, Inventor ab 2025 auf .NET 8 (installiert sind Inventor 2024 und 2025). Die Client-Core-Bibliothek braucht daher **Multi-Targeting `net48` + `net8.0-windows`**, oder sie wird als `netstandard2.0` gebaut und die WPF-Dialoge je Ziel getrennt.
