@@ -10,11 +10,30 @@ public static class FileHash
     {
         using var sha = SHA256.Create();
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
-        var hash = sha.ComputeHash(stream);
+        return Hex(sha.ComputeHash(stream));
+    }
+
+    public static string Sha256(byte[] content)
+    {
+        using var sha = SHA256.Create();
+        return Hex(sha.ComputeHash(content));
+    }
+
+    private static string Hex(byte[] hash)
+    {
         var sb = new System.Text.StringBuilder(64);
         foreach (var b in hash) sb.Append(b.ToString("x2"));
         return sb.ToString();
     }
+}
+
+/// <summary>
+/// Erzeugt ein Vorschaubild (PNG) fuer eine Datei. Windows-Vorschaubild im Explorer (Inventor),
+/// HiCAD liefert es per SnapShot direkt (AddFile mit previewPng). null = keine Vorschau verfuegbar.
+/// </summary>
+public interface IPreviewProvider
+{
+    byte[]? TryCreatePng(string filePath);
 }
 
 /// <summary>
@@ -30,13 +49,17 @@ public sealed class CheckInBuilder
     /// <summary>Lokaler Arbeitsbereich; Tresorordner werden relativ dazu gebildet.</summary>
     public string WorkspaceRoot { get; }
 
+    /// <summary>Optional: erzeugt Vorschaubilder fuer Dateien ohne mitgeliefertes Bild.</summary>
+    public IPreviewProvider? PreviewProvider { get; set; }
+
     public CheckInBuilder(string workspaceRoot)
     {
         WorkspaceRoot = Path.GetFullPath(workspaceRoot).TrimEnd('\\', '/');
     }
 
     /// <summary>Fuegt eine Datei hinzu (mehrfaches Hinzufuegen derselben Datei ist erlaubt und wird zusammengefasst).</summary>
-    public CheckInBuilder AddFile(string localPath, CadSystem cadSystem, DocumentKind kind, IReadOnlyDictionary<string, string>? properties = null)
+    public CheckInBuilder AddFile(string localPath, CadSystem cadSystem, DocumentKind kind, IReadOnlyDictionary<string, string>? properties = null,
+        byte[]? previewPng = null)
     {
         var full = Path.GetFullPath(localPath);
         if (!full.StartsWith(WorkspaceRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
@@ -52,8 +75,12 @@ public sealed class CheckInBuilder
             _byPath[full] = entry;
         }
         if (properties is not null) entry.Properties = properties;
+        if (previewPng is not null) entry.Preview = previewPng;
         return this;
     }
+
+    /// <summary>Ist die Datei bereits im Check-in enthalten?</summary>
+    public bool Contains(string localPath) => _byPath.ContainsKey(Path.GetFullPath(localPath));
 
     /// <summary>Haelt fest, dass <paramref name="parentPath"/> die Datei <paramref name="childPath"/> referenziert (beide muessen hinzugefuegt sein).</summary>
     public CheckInBuilder AddReference(string parentPath, string childPath)
@@ -73,6 +100,12 @@ public sealed class CheckInBuilder
         foreach (var e in _entries)
         {
             e.Hash ??= FileHash.Sha256(e.FullPath);
+            if (e.Preview is null && !e.PreviewTried && PreviewProvider is not null)
+            {
+                e.PreviewTried = true;
+                try { e.Preview = PreviewProvider.TryCreatePng(e.FullPath); } catch { /* Vorschau ist optional */ }
+            }
+            if (e.Preview is not null) e.PreviewHash ??= FileHash.Sha256(e.Preview);
             var relative = e.FullPath.Substring(WorkspaceRoot.Length + 1);
             var folder = Path.GetDirectoryName(relative)?.Replace('\\', '/') ?? "";
             files.Add(new CheckInFile(
@@ -84,7 +117,8 @@ public sealed class CheckInBuilder
                 BlobHash: e.Hash,
                 Size: new FileInfo(e.FullPath).Length,
                 Properties: e.Properties,
-                References: e.References.Count == 0 ? null : e.References.ToList()));
+                References: e.References.Count == 0 ? null : e.References.ToList(),
+                PreviewHash: e.PreviewHash));
         }
         return new CheckInRequest(files, comment, keepLocked);
     }
@@ -94,7 +128,8 @@ public sealed class CheckInBuilder
         IProgress<string>? progress = null, CancellationToken ct = default)
     {
         var request = BuildRequest(comment, keepLocked);
-        var missing = new HashSet<string>(await client.GetMissingBlobsAsync(request.Files.Select(f => f.BlobHash), ct).ConfigureAwait(false));
+        var allHashes = request.Files.Select(f => f.BlobHash).Concat(request.Files.Where(f => f.PreviewHash is not null).Select(f => f.PreviewHash!));
+        var missing = new HashSet<string>(await client.GetMissingBlobsAsync(allHashes, ct).ConfigureAwait(false));
         var uploaded = 0;
         long uploadedBytes = 0;
         foreach (var file in request.Files.Where(f => missing.Remove(f.BlobHash)))
@@ -103,6 +138,10 @@ public sealed class CheckInBuilder
             await client.UploadBlobAsync(file.BlobHash, file.ClientId, ct).ConfigureAwait(false);
             uploaded++;
             uploadedBytes += file.Size;
+        }
+        foreach (var e in _entries.Where(e => e.PreviewHash is not null && missing.Remove(e.PreviewHash)))
+        {
+            await client.UploadBlobAsync(e.PreviewHash!, e.Preview!, ct).ConfigureAwait(false);
         }
         progress?.Report($"Checke {request.Files.Count} Dateien ein ...");
         var result = await client.CheckInAsync(request, ct).ConfigureAwait(false);
@@ -122,6 +161,9 @@ public sealed class CheckInBuilder
         public IReadOnlyDictionary<string, string>? Properties { get; set; }
         public List<string> References { get; } = new();
         public string? Hash { get; set; }
+        public byte[]? Preview { get; set; }
+        public bool PreviewTried { get; set; }
+        public string? PreviewHash { get; set; }
     }
 }
 

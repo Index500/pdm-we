@@ -78,6 +78,10 @@ namespace Pdm.Server.Data.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
+                    b.Property<string>("Fields")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<string>("FileName")
                         .IsRequired()
                         .HasMaxLength(260)
@@ -92,6 +96,10 @@ namespace Pdm.Server.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
+
+                    b.Property<string>("LatestPreviewHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<int>("LatestVersion")
                         .HasColumnType("integer");
@@ -112,6 +120,9 @@ namespace Pdm.Server.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(800)
                         .HasColumnType("character varying(800)");
+
+                    b.Property<Guid?>("ProjectId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTime?>("ReleasedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -137,6 +148,8 @@ namespace Pdm.Server.Data.Migrations
 
                     b.HasIndex("PathKey")
                         .IsUnique();
+
+                    b.HasIndex("ProjectId");
 
                     b.HasIndex("State");
 
@@ -172,6 +185,10 @@ namespace Pdm.Server.Data.Migrations
                     b.Property<Guid>("DocumentId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("PreviewHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("Properties")
                         .IsRequired()
                         .HasColumnType("text");
@@ -196,6 +213,139 @@ namespace Pdm.Server.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("document_versions", (string)null);
+                });
+
+            modelBuilder.Entity("Pdm.Server.Data.FieldDefinition", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("HiCadTarget")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("InventorTarget")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Level")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("SourceField")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("field_definitions", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Key = "projektnummer",
+                            InventorTarget = "Design Tracking Properties|Project",
+                            Label = "Projektnummer",
+                            Level = "Project",
+                            SortOrder = 10,
+                            Source = "Project",
+                            SourceField = "Number"
+                        },
+                        new
+                        {
+                            Key = "kunde",
+                            InventorTarget = "Inventor User Defined Properties|BENENNUNG1",
+                            Label = "Kunde",
+                            Level = "Project",
+                            SortOrder = 20,
+                            Source = "Project",
+                            SourceField = "Customer"
+                        },
+                        new
+                        {
+                            Key = "projektbezeichnung",
+                            InventorTarget = "Inventor User Defined Properties|BENENNUNG2",
+                            Label = "Projektbezeichnung",
+                            Level = "Project",
+                            SortOrder = 30,
+                            Source = "Project",
+                            SourceField = "Name"
+                        },
+                        new
+                        {
+                            Key = "benennung",
+                            HiCadTarget = "Teil:$BB",
+                            InventorTarget = "Inventor User Defined Properties|BENENNUNG3",
+                            Label = "Inhalt / Benennung",
+                            Level = "Document",
+                            SortOrder = 40,
+                            Source = "Manual"
+                        },
+                        new
+                        {
+                            Key = "sachnummer",
+                            HiCadTarget = "Teil:$PDM_SACHNR",
+                            InventorTarget = "Design Tracking Properties|Part Number",
+                            Label = "Sachnummer",
+                            Level = "Document",
+                            SortOrder = 50,
+                            Source = "Manual"
+                        },
+                        new
+                        {
+                            Key = "index",
+                            InventorTarget = "Inventor User Defined Properties|CAK_INDEX",
+                            Label = "Index",
+                            Level = "Document",
+                            SortOrder = 60,
+                            Source = "Pdm",
+                            SourceField = "Revision"
+                        },
+                        new
+                        {
+                            Key = "freigabedatum",
+                            InventorTarget = "Design Tracking Properties|Engr Date Approved",
+                            Label = "Freigabedatum",
+                            Level = "Document",
+                            SortOrder = 70,
+                            Source = "Pdm",
+                            SourceField = "ReleasedAt"
+                        },
+                        new
+                        {
+                            Key = "freigegebenvon",
+                            InventorTarget = "Design Tracking Properties|Engr Approved By",
+                            Label = "Freigegeben von",
+                            Level = "Document",
+                            SortOrder = 80,
+                            Source = "Pdm",
+                            SourceField = "ReleasedBy"
+                        },
+                        new
+                        {
+                            Key = "konstrukteur",
+                            InventorTarget = "Design Tracking Properties|Designer",
+                            Label = "Konstrukteur",
+                            Level = "Document",
+                            SortOrder = 90,
+                            Source = "Pdm",
+                            SourceField = "CreatedBy"
+                        });
                 });
 
             modelBuilder.Entity("Pdm.Server.Data.FileBlob", b =>
@@ -233,6 +383,51 @@ namespace Pdm.Server.Data.Migrations
                     b.ToTable("number_sequences", (string)null);
                 });
 
+            modelBuilder.Entity("Pdm.Server.Data.Project", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Attributes")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Customer")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.ToTable("projects", (string)null);
+                });
+
             modelBuilder.Entity("Pdm.Server.Data.VersionReference", b =>
                 {
                     b.Property<Guid>("Id")
@@ -253,6 +448,16 @@ namespace Pdm.Server.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("version_references", (string)null);
+                });
+
+            modelBuilder.Entity("Pdm.Server.Data.Document", b =>
+                {
+                    b.HasOne("Pdm.Server.Data.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Project");
                 });
 
             modelBuilder.Entity("Pdm.Server.Data.DocumentVersion", b =>

@@ -76,11 +76,41 @@ public sealed class PdmClient(HttpClient http)
     public Task<CheckInResult> CheckInAsync(CheckInRequest request, CancellationToken ct = default) =>
         PostAsync<CheckInResult>("api/checkin", request, ct);
 
-    public Task<IReadOnlyList<DocumentSummary>> SearchAsync(string? query = null, string? folder = null, CancellationToken ct = default)
+    public Task<IReadOnlyList<DocumentSummary>> SearchAsync(string? query = null, string? folder = null, Guid? projectId = null, CancellationToken ct = default)
     {
-        var url = "api/documents?q=" + Uri.EscapeDataString(query ?? "") + "&folder=" + Uri.EscapeDataString(folder ?? "");
+        var url = "api/documents?q=" + Uri.EscapeDataString(query ?? "") + "&folder=" + Uri.EscapeDataString(folder ?? "")
+                  + (projectId is null ? "" : "&projectId=" + projectId);
         return GetAsync<IReadOnlyList<DocumentSummary>>(url, ct);
     }
+
+    /// <summary>Vorschaubild (PNG) der neuesten oder einer bestimmten Version; null, wenn keines vorhanden ist.</summary>
+    public async Task<byte[]?> GetPreviewAsync(Guid documentId, int? version = null, CancellationToken ct = default)
+    {
+        using var response = await http.GetAsync("api/documents/" + documentId + "/preview" + (version is null ? "" : "?version=" + version), ct).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        await EnsureSuccessAsync(response).ConfigureAwait(false);
+        return await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+    }
+
+    // ------------------------------------------------------------------ Projekte und Felder
+
+    public Task<IReadOnlyList<ProjectInfo>> GetProjectsAsync(string? query = null, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<ProjectInfo>>("api/projects?q=" + Uri.EscapeDataString(query ?? ""), ct);
+
+    public Task<ProjectInfo> CreateProjectAsync(ProjectSaveRequest request, CancellationToken ct = default) =>
+        PostAsync<ProjectInfo>("api/projects", request, ct);
+
+    public Task<ProjectInfo> UpdateProjectAsync(Guid id, ProjectSaveRequest request, CancellationToken ct = default) =>
+        SendAsync<ProjectInfo>(HttpMethod.Put, "api/projects/" + id, request, ct);
+
+    public Task<IReadOnlyList<FieldDefinitionInfo>> GetFieldDefinitionsAsync(CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<FieldDefinitionInfo>>("api/fields", ct);
+
+    public Task<IReadOnlyList<DocumentFieldInfo>> GetFieldsAsync(Guid documentId, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<DocumentFieldInfo>>("api/documents/" + documentId + "/fields", ct);
+
+    public Task<IReadOnlyList<DocumentFieldInfo>> SetFieldsAsync(Guid documentId, IReadOnlyDictionary<string, string?> values, CancellationToken ct = default) =>
+        SendAsync<IReadOnlyList<DocumentFieldInfo>>(HttpMethod.Put, "api/documents/" + documentId + "/fields", new SetFieldsRequest(values), ct);
 
     public Task<DocumentDetail> GetDocumentAsync(Guid id, CancellationToken ct = default) =>
         GetAsync<DocumentDetail>("api/documents/" + id, ct);
@@ -114,11 +144,25 @@ public sealed class PdmClient(HttpClient http)
         return await ReadAsync<T>(response).ConfigureAwait(false);
     }
 
-    private async Task<T> PostAsync<T>(string url, object? body, CancellationToken ct)
+    private Task<T> PostAsync<T>(string url, object? body, CancellationToken ct) => SendAsync<T>(HttpMethod.Post, url, body, ct);
+
+    private async Task<T> SendAsync<T>(HttpMethod method, string url, object? body, CancellationToken ct)
     {
-        using var content = new StringContent(body is null ? "{}" : JsonSerializer.Serialize(body, PdmJson.Options), Encoding.UTF8, "application/json");
-        using var response = await http.PostAsync(url, content, ct).ConfigureAwait(false);
+        using var request = new HttpRequestMessage(method, url)
+        {
+            Content = new StringContent(body is null ? "{}" : JsonSerializer.Serialize(body, PdmJson.Options), Encoding.UTF8, "application/json"),
+        };
+        using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
         return await ReadAsync<T>(response).ConfigureAwait(false);
+    }
+
+    /// <summary>Kleine Inhalte (z. B. Vorschaubilder) direkt aus dem Speicher hochladen.</summary>
+    public async Task UploadBlobAsync(string hash, byte[] content, CancellationToken ct = default)
+    {
+        using var body = new ByteArrayContent(content);
+        body.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        using var response = await http.PutAsync("api/blobs/" + hash, body, ct).ConfigureAwait(false);
+        await EnsureSuccessAsync(response).ConfigureAwait(false);
     }
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response)

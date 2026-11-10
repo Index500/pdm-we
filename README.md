@@ -8,11 +8,14 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 |---|---|
 | [PDM-Konzept.md](PDM-Konzept.md) | Konzept & Entwicklungsplan: Qualitätskriterien, Architektur, Datenmodell, CAD-Integration, Roadmap, Risiken |
 | [docs/Entwicklungsumgebung.md](docs/Entwicklungsumgebung.md) | Werkzeuge, Einrichtung, Multi-Targeting HiCAD/Inventor, Datenbank |
+| [docs/Plan-Erweiterung-…](docs/Plan-Erweiterung-Zeichnungen-Ableitungen-Attribute.md) | Plan: Zeichnungen, PDF/DWG/STEP mit Umlauf-Vermerk, Vorschau, Eigenschaften/Parameter, Projekte |
 | `PdmWE.slnx` | Solution des Produkts (Phase 1) |
 | `src/Pdm.Contracts` | Datenverträge Server ↔ Clients (`netstandard2.0`) |
 | `src/Pdm.Server` | PDM-Server: ASP.NET Core (.NET 10), EF Core (PostgreSQL / SQLite), Dateitresor, Windows-Anmeldung |
 | `src/Pdm.Client.Core` | Client-Bibliothek für Add-ins und Explorer (`net48` für HiCAD, `net8.0` für Inventor) |
-| `src/Pdm.Explorer` | PDM-Explorer (WPF): Suche, Eigenschaften, Versionen, Referenzen, Verwendungsnachweis, Protokoll, Aus-/Einchecken, Freigabe |
+| `src/Pdm.Client.Windows` | Windows-Bausteine: Vorschaubilder (Windows-Shell), Inventor-Dateien über Apprentice, Einchecken aus dem Arbeitsordner |
+| `src/Pdm.Explorer` | PDM-Explorer (WPF): Projekte, Suche mit Miniaturen, Vorschau, PDM-Felder, Versionen, Referenzen, Verwendungsnachweis, Protokoll, Einchecken, Aus-/Einchecken, Freigabe |
+| `tests/Pdm.Client.Windows.Tests` | Tests der Windows-Bausteine (Vorschau, Arbeitsbereich, Check-in-Vorbereitung) |
 | `tests/Pdm.Server.Tests` | End-to-End-Tests: echte Client-Bibliothek gegen echten Server |
 | [src/HiCad.PdmSpike](src/HiCad.PdmSpike/README.md) | Technischer Spike HiCAD 2026 inkl. Prüfprotokoll |
 | [src/Inventor.PdmSpike](src/Inventor.PdmSpike/README.md) | Technischer Spike Inventor 2025 inkl. Prüfprotokoll |
@@ -23,7 +26,8 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 - **Phase 1 (Kern & Tresor) begonnen:** Server mit Datenmodell, inhaltsadressiertem Tresor, transaktionalem Check-in, Versionen, Referenzen „wie gespeichert“, Verwendungsnachweis, Sperren, Nummernkreisen und Protokoll. Rauchtest mit Windows-Anmeldung und echten Inventor-Dateien bestanden.
 - **Freigabe- und Änderungswesen:** In Arbeit → In Prüfung → Freigegeben (Index A, B, … Z, AA) → Neuer Index / Ungültig. Freigegebenes ist schreibgeschützt (kein Check-in, kein Auschecken). Baugruppen nur mit freigegebenen Teilen in der referenzierten Version. Vier-Augen-Prinzip optional (`Pdm:Lifecycle:FourEyes`).
 - **Explorer** als erste Oberfläche, am laufenden Server mit echten Inventor-Dateien bedient.
-- **24 End-to-End-Tests grün**, Build ohne Warnungen.
+- **Projekte + Feld-Mapping (E1) und Vorschau (E2)** aus dem [Erweiterungsplan](docs/Plan-Erweiterung-Zeichnungen-Ableitungen-Attribute.md): Projektnummer, Kunde, Bezeichnung einmal eingeben, Dokumente werden über den Auftragsordner zugeordnet, Felder zeigen Abgleich mit der Datei; Miniaturen und Vorschau; „Einchecken …“ mit automatischen Inventor-Referenzen.
+- **44 Tests grün** (37 Server-E2E, 7 Windows-Client), Build ohne Warnungen.
 
 ## Bauen, testen, starten
 
@@ -53,6 +57,10 @@ Die Spikes werden separat mit dem Compiler des .NET Frameworks gebaut (`build.ps
 | `GET` | `/api/documents/{id}/where-used` | Verwendungsnachweis |
 | `POST`/`DELETE` | `/api/documents/{id}/lock` | Aus-/Einchecken (Sperre) |
 | `POST` | `/api/documents/lifecycle` | Statuswechsel (Submit, Reject, Release, Revise, Obsolete) für ein oder mehrere Dokumente |
+| `GET` | `/api/documents/{id}/preview?version=` | Vorschaubild (PNG) |
+| `GET`/`PUT` | `/api/documents/{id}/fields` | PDM-Felder mit Herkunft und Abgleich / manuelle Felder setzen |
+| `GET`/`POST`/`PUT` | `/api/projects` | Projekte (Zuordnung über den Auftragsordner) |
+| `GET` | `/api/fields` | Felddefinitionen mit Inventor-/HiCAD-Ziel |
 | `POST` | `/api/numbers/{key}/next` | Nummernkreis (z. B. `25031` → `25031_01`) |
 | `GET` | `/api/audit` | Protokoll |
 

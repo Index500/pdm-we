@@ -23,6 +23,6 @@ public partial class App : Application
         var viewModel = new MainViewModel(PdmClient.CreateWithWindowsLogin(server), server);
         var window = new MainWindow { DataContext = viewModel };
         window.Show();
-        viewModel.SearchCommand.Execute(null);
+        viewModel.StartCommand.Execute(null);
     }
 }

@@ -34,6 +34,8 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<NumberService>();
 builder.Services.AddScoped<CheckInService>();
 builder.Services.AddScoped<LifecycleService>();
+builder.Services.AddScoped<ProjectService>();
+builder.Services.AddScoped<FieldService>();
 builder.Services.Configure<LifecycleOptions>(config.GetSection("Pdm:Lifecycle"));
 
 // ---- Anmeldung: Windows-Anmeldung (Kerberos/NTLM). Kein eigenes Passwortmanagement.

@@ -323,6 +323,8 @@ Phase 2 und 3 können bei 3 Entwickler:innen **parallel** laufen, weil die gemei
 
 **→ Produktiver Pilot nach ca. 12–18 Monaten.** Danach dauerhaft mind. 1–1,5 Stellen für Wartung, CAD-Jahresupdates und Weiterentwicklung einplanen.
 
+**Erweiterung (Plan vom 09.11.2026):** Zeichnungen, Ableitungen PDF/DWG/STEP mit Umlauf-Vermerk, Vorschau, Eigenschaften/Parameter im PDM (Inventor, HiCAD blattspezifisch), Projekte mit Feld-Mapping. Details, Etappen und offene Entscheidungen: [docs/Plan-Erweiterung-Zeichnungen-Ableitungen-Attribute.md](docs/Plan-Erweiterung-Zeichnungen-Ableitungen-Attribute.md).
+
 ### MVP-Definition („produktiv nutzbar“)
 
 Sicher speichern · versionieren · sperren · finden · Referenzen intakt halten · freigeben mit Index · Stückliste exportieren, und das **in beiden CAD-Systemen ohne Umweg über das Dateisystem**. Alles andere ist Ausbau.

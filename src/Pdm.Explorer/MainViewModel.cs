@@ -1,20 +1,22 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Net.Http;
 using System.Windows;
+using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Win32;
 using Pdm.Client;
+using Pdm.Client.Windows;
 using Pdm.Contracts;
 
 namespace Pdm.Explorer;
-
-public sealed record PropertyRow(string Name, string Value);
 
 /// <summary>Logik des Explorers. Alle Serverzugriffe ueber <see cref="PdmClient"/> (gemeinsame Client-Bibliothek).</summary>
 public sealed partial class MainViewModel : ObservableObject
 {
     private readonly PdmClient _client;
+    private readonly Dictionary<string, ImageSource?> _imageCache = new(StringComparer.Ordinal);
     private IReadOnlyList<DocumentSummary> _selection = Array.Empty<DocumentSummary>();
 
     public MainViewModel(PdmClient client, Uri server)
@@ -25,9 +27,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     public string ServerText { get; }
 
-    public ObservableCollection<DocumentSummary> Documents { get; } = new();
+    public ObservableCollection<ProjectItem> Projects { get; } = new();
+    public ObservableCollection<DocumentRow> Documents { get; } = new();
     public ObservableCollection<DocumentVersionInfo> Versions { get; } = new();
     public ObservableCollection<PropertyRow> Properties { get; } = new();
+    public ObservableCollection<FieldRow> Fields { get; } = new();
     public ObservableCollection<ReferenceInfo> References { get; } = new();
     public ObservableCollection<WhereUsedEntry> WhereUsed { get; } = new();
     public ObservableCollection<AuditEntryInfo> Audit { get; } = new();
@@ -35,30 +39,140 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _query = "";
     [ObservableProperty] private string _status = "Bereit.";
     [ObservableProperty] private bool _isBusy;
-    [ObservableProperty] private DocumentSummary? _selected;
+    [ObservableProperty] private DocumentRow? _selected;
+    [ObservableProperty] private ProjectItem? _selectedProject;
     [ObservableProperty] private string _detailTitle = "Kein Dokument ausgewählt";
+    [ObservableProperty] private ImageSource? _preview;
+    [ObservableProperty] private string _previewHint = "";
 
     /// <summary>Mehrfachauswahl aus der Tabelle (z. B. Baugruppe mit Teilen freigeben).</summary>
-    public void SetSelection(IReadOnlyList<DocumentSummary> selection)
+    public void SetSelection(IReadOnlyList<DocumentRow> selection)
     {
-        _selection = selection;
+        _selection = selection.Select(r => r.Summary).ToList();
         NotifyCommands();
     }
 
-    partial void OnSelectedChanged(DocumentSummary? value) => _ = LoadDetailAsync(value);
+    partial void OnSelectedChanged(DocumentRow? value) => _ = LoadDetailAsync(value?.Summary);
 
-    // ------------------------------------------------------------------ Suche
+    private bool _suppressProjectSearch;
+
+    partial void OnSelectedProjectChanged(ProjectItem? value)
+    {
+        EditProjectCommand.NotifyCanExecuteChanged();
+        if (!_suppressProjectSearch && value is not null) SearchCommand.Execute(null);
+    }
+
+    // ------------------------------------------------------------------ Start, Suche, Projekte
 
     [RelayCommand]
-    private Task SearchAsync() => RunAsync("Suche ...", async () =>
+    private Task StartAsync() => RunAsync("Lade Projekte ...", async () =>
+    {
+        await ReloadProjectsAsync(null);
+        await SearchCoreAsync();
+    });
+
+    [RelayCommand]
+    private Task SearchAsync() => RunAsync("Suche ...", SearchCoreAsync);
+
+    private async Task SearchCoreAsync()
     {
         var keepId = Selected?.Id;
-        var result = await _client.SearchAsync(Query);
+        var result = await _client.SearchAsync(Query, projectId: SelectedProject?.Project?.Id);
         Documents.Clear();
-        foreach (var d in result) Documents.Add(d);
+        foreach (var d in result) Documents.Add(new DocumentRow(d));
         Selected = Documents.FirstOrDefault(d => d.Id == keepId) ?? Documents.FirstOrDefault();
-        Status = $"{result.Count} Dokument(e) gefunden.";
-    });
+        Status = $"{result.Count} Dokument(e) gefunden" + (SelectedProject?.Project is { } p ? $" in Projekt {p.Number}." : ".");
+        _ = LoadThumbnailsAsync(Documents.ToList());
+    }
+
+    private async Task ReloadProjectsAsync(Guid? select)
+    {
+        var keep = select ?? SelectedProject?.Project?.Id;
+        var projects = await _client.GetProjectsAsync();
+        _suppressProjectSearch = true;   // Liste neu aufbauen, ohne dabei jedes Mal zu suchen
+        try
+        {
+            Projects.Clear();
+            Projects.Add(new ProjectItem(null));
+            foreach (var p in projects) Projects.Add(new ProjectItem(p));
+            SelectedProject = Projects.FirstOrDefault(p => p.Project?.Id == keep) ?? Projects[0];
+        }
+        finally
+        {
+            _suppressProjectSearch = false;
+        }
+    }
+
+    [RelayCommand]
+    private Task NewProjectAsync()
+    {
+        var dialog = new ProjectDialog(null) { Owner = Application.Current.MainWindow };
+        if (dialog.ShowDialog() != true) return Task.CompletedTask;
+        return RunAsync("Lege Projekt an ...", async () =>
+        {
+            var created = await _client.CreateProjectAsync(dialog.Result!);
+            await ReloadProjectsAsync(created.Id);
+            await SearchCoreAsync();
+            Status = $"Projekt {created.Number} angelegt" + (created.DocumentCount > 0 ? $", {created.DocumentCount} vorhandene Dokument(e) zugeordnet." : ".");
+        });
+    }
+
+    [RelayCommand(CanExecute = nameof(CanEditProject))]
+    private Task EditProjectAsync()
+    {
+        var project = SelectedProject!.Project!;
+        var dialog = new ProjectDialog(project) { Owner = Application.Current.MainWindow };
+        if (dialog.ShowDialog() != true) return Task.CompletedTask;
+        return RunAsync("Speichere Projekt ...", async () =>
+        {
+            var saved = await _client.UpdateProjectAsync(project.Id, dialog.Result!);
+            await ReloadProjectsAsync(saved.Id);
+            await LoadDetailAsync(Selected?.Summary);
+            Status = $"Projekt {saved.Number} gespeichert. Die Werte gelten für alle {saved.DocumentCount} Dokument(e).";
+        });
+    }
+
+    private bool CanEditProject() => SelectedProject?.Project is not null;
+
+    // ------------------------------------------------------------------ Einchecken aus dem Arbeitsordner
+
+    [RelayCommand]
+    private Task CheckInAsync()
+    {
+        var pick = new OpenFileDialog
+        {
+            Title = "Dateien einchecken (Referenzen von Inventor-Dateien werden automatisch mitgenommen)",
+            Multiselect = true,
+            Filter = "CAD-Dateien|*.iam;*.ipt;*.idw;*.dwg;*.ipn;*.sza;*.kra|Alle Dateien|*.*",
+        };
+        if (pick.ShowDialog() != true) return Task.CompletedTask;
+
+        var root = WorkspaceCheckIn.FindWorkspaceRoot(pick.FileNames[0]);
+        if (root is null)
+        {
+            var folder = new OpenFolderDialog { Title = "Arbeitsbereich wählen (Ordner, der die Auftragsordner enthält)" };
+            if (folder.ShowDialog() != true) return Task.CompletedTask;
+            root = folder.FolderName;
+        }
+
+        return RunAsync("Bereite Check-in vor ...", async () =>
+        {
+            var progress = new Progress<string>(s => Status = s);
+            var plan = await Task.Run(() => WorkspaceCheckIn.Prepare(root, pick.FileNames, progress));
+            var summary = await Task.Run(() => plan.Builder.ExecuteAsync(_client, "Eingecheckt aus dem PDM-Explorer", progress: progress));
+            await ReloadProjectsAsync(null);
+            await SearchCoreAsync();
+            var created = summary.Result.Files.Count(f => f.Created);
+            Status = $"Eingecheckt: {summary.Result.Files.Count} Datei(en), {created} neu, {summary.NewVersions} neue Version(en), {summary.UploadedFiles} hochgeladen.";
+            if (plan.Warnings.Count > 0)
+            {
+                var shown = plan.Warnings.Distinct().Take(15).ToList();
+                var more = plan.Warnings.Distinct().Count() - shown.Count;
+                MessageBox.Show(Status + "\n\nHinweise:\n• " + string.Join("\n• ", shown) + (more > 0 ? $"\n… und {more} weitere" : ""),
+                    "PDM W+E – Einchecken", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        });
+    }
 
     // ------------------------------------------------------------------ Sperren
 
@@ -103,12 +217,31 @@ public sealed partial class MainViewModel : ObservableObject
         Status = $"{result.Count} Dokument(e) {done}" + (action == LifecycleAction.Release ? $" (Index {string.Join(", ", result.Select(r => r.Revision).Distinct())})." : ".");
     });
 
+    // ------------------------------------------------------------------ PDM-Felder
+
+    [RelayCommand]
+    private Task SaveFieldsAsync() => RunAsync("Speichere Felder ...", async () =>
+    {
+        var doc = Selected?.Summary;
+        var dirty = Fields.Where(f => f.IsDirty).ToList();
+        if (doc is null || dirty.Count == 0) { Status = "Keine geänderten Felder."; return; }
+        var result = await _client.SetFieldsAsync(doc.Id, dirty.ToDictionary(f => f.Info.Key, f => f.Value));
+        ShowFields(result);
+        Status = $"{dirty.Count} Feld(er) gespeichert. Übertragung in die Datei folgt mit Etappe E6 (Job-Server).";
+    });
+
+    private void ShowFields(IReadOnlyList<DocumentFieldInfo> fields)
+    {
+        Fields.Clear();
+        foreach (var f in fields) Fields.Add(new FieldRow(f));
+    }
+
     // ------------------------------------------------------------------ Herunterladen
 
     [RelayCommand(CanExecute = nameof(CanDownload))]
     private Task DownloadAsync() => RunAsync("Lade herunter ...", async () =>
     {
-        var doc = Selected!;
+        var doc = Selected!.Summary;
         var detail = await _client.GetDocumentAsync(doc.Id);
         var latest = detail.Versions.First();
         var dialog = new SaveFileDialog { FileName = doc.FileName, Title = $"{doc.Number} Version {latest.Version} speichern unter" };
@@ -117,9 +250,9 @@ public sealed partial class MainViewModel : ObservableObject
         Status = $"{doc.FileName} (Version {latest.Version}) gespeichert: {dialog.FileName}";
     });
 
-    private bool CanDownload() => Selected is { LatestVersion: > 0 };
+    private bool CanDownload() => Selected?.Summary is { LatestVersion: > 0 };
 
-    // ------------------------------------------------------------------ Details
+    // ------------------------------------------------------------------ Details und Bilder
 
     private int _loadToken;
 
@@ -132,22 +265,31 @@ public sealed partial class MainViewModel : ObservableObject
         if (doc is null)
         {
             ClearDetails();
+            Preview = null;
+            PreviewHint = "";
             DetailTitle = "Kein Dokument ausgewählt";
             return;
         }
 
-        DetailTitle = $"{doc.Number}  {doc.FileName}   ({StateTextConverter.Text(doc.State)}, Index {doc.Revision}, Version {doc.LatestVersion})";
+        DetailTitle = $"{doc.Number}  {doc.FileName}   ({StateTextConverter.Text(doc.State)}, Index {doc.Revision}, Version {doc.LatestVersion})"
+                      + (doc.ProjectNumber is null ? "" : $"   · Projekt {doc.ProjectNumber}");
         try
         {
             var detailTask = _client.GetDocumentAsync(doc.Id);
             var whereUsedTask = _client.GetWhereUsedAsync(doc.Id);
             var auditTask = _client.GetAuditAsync(doc.Id);
+            var fieldsTask = _client.GetFieldsAsync(doc.Id);
+            var previewTask = LoadImageAsync(doc.Id, doc.PreviewHash);
             var detail = await detailTask;
             var whereUsed = await whereUsedTask;
             var audit = await auditTask;
+            var fields = await fieldsTask;
+            var preview = await previewTask;
             if (token != _loadToken) return;   // inzwischen neuer Ladevorgang gestartet
 
             ClearDetails();
+            Preview = preview;
+            PreviewHint = preview is null ? "Keine Vorschau vorhanden" : "";
             foreach (var v in detail.Versions) Versions.Add(v);
             var latest = detail.Versions.FirstOrDefault();
             if (latest is not null)
@@ -155,6 +297,7 @@ public sealed partial class MainViewModel : ObservableObject
                 foreach (var p in latest.Properties.OrderBy(p => p.Key)) Properties.Add(new PropertyRow(p.Key, p.Value));
                 foreach (var r in latest.References) References.Add(r);
             }
+            ShowFields(fields);
             foreach (var w in whereUsed) WhereUsed.Add(w);
             foreach (var a in audit) Audit.Add(a);
         }
@@ -166,7 +309,25 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void ClearDetails()
     {
-        Versions.Clear(); Properties.Clear(); References.Clear(); WhereUsed.Clear(); Audit.Clear();
+        Versions.Clear(); Properties.Clear(); Fields.Clear(); References.Clear(); WhereUsed.Clear(); Audit.Clear();
+    }
+
+    private async Task<ImageSource?> LoadImageAsync(Guid documentId, string? hash)
+    {
+        if (hash is null) return null;
+        if (_imageCache.TryGetValue(hash, out var cached)) return cached;
+        var image = Images.FromPng(await _client.GetPreviewAsync(documentId));
+        _imageCache[hash] = image;
+        return image;
+    }
+
+    private async Task LoadThumbnailsAsync(IReadOnlyList<DocumentRow> rows)
+    {
+        foreach (var row in rows.Where(r => r.Summary.PreviewHash is not null))
+        {
+            try { row.Thumbnail = await LoadImageAsync(row.Id, row.Summary.PreviewHash); }
+            catch (Exception) { /* Miniatur ist optional */ }
+        }
     }
 
     // ------------------------------------------------------------------ Hilfen
@@ -179,26 +340,17 @@ public sealed partial class MainViewModel : ObservableObject
         Status = $"{done}: {results.Count} Dokument(e).";
     });
 
-    /// <summary>Bittet die Ansicht, diese Dokumente (wieder) auszuwaehlen.</summary>
-    public event Action<IReadOnlyList<DocumentSummary>>? SelectionRestoreRequested;
-
     private async Task RefreshAfterChangeAsync(IReadOnlyList<DocumentSummary> changed)
     {
-        // Auswahl VOR dem Ersetzen merken: Die Tabelle verwirft die Auswahl ersetzter Zeilen.
-        var selectedId = Selected?.Id;
-        var selectedIds = _selection.Select(d => d.Id).ToList();
-
+        // Zeilen bleiben, nur ihr Inhalt wird ersetzt - die Auswahl in der Tabelle bleibt dadurch erhalten.
         foreach (var c in changed)
         {
-            var index = Documents.ToList().FindIndex(d => d.Id == c.Id);
-            if (index >= 0) Documents[index] = c;
+            var row = Documents.FirstOrDefault(r => r.Id == c.Id);
+            if (row is not null) row.Summary = c;
         }
-
-        var restored = Documents.Where(d => selectedIds.Contains(d.Id)).ToList();
-        _selection = restored;
-        Selected = Documents.FirstOrDefault(d => d.Id == selectedId) ?? restored.FirstOrDefault();
-        SelectionRestoreRequested?.Invoke(restored);
-        await LoadDetailAsync(Selected);
+        var ids = _selection.Select(d => d.Id).ToHashSet();
+        _selection = Documents.Where(r => ids.Contains(r.Id)).Select(r => r.Summary).ToList();
+        await LoadDetailAsync(Selected?.Summary);
     }
 
     private async Task RunAsync(string busyText, Func<Task> work)
@@ -213,12 +365,17 @@ public sealed partial class MainViewModel : ObservableObject
         catch (PdmClientException ex)
         {
             Status = "Abgelehnt: " + ex.Problem.Message;
-            var details = ex.Problem.Details is { Count: > 0 } d ? "\n\n• " + string.Join("\n• ", d) : "";
+            var details = ex.Problem.Details is { Count: > 0 } d ? "\n\n• " + string.Join("\n• ", d.Take(20)) : "";
             MessageBox.Show(ex.Problem.Message + details, "PDM W+E", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch (HttpRequestException ex)
         {
             Status = "Server nicht erreichbar: " + ex.Message;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            Status = "Fehler: " + ex.Message;
+            MessageBox.Show(ex.Message, "PDM W+E", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally
         {

@@ -40,9 +40,10 @@ public static class PdmApi
             svc.CheckInAsync(req, UserName(user), ct));
 
         // ---------------------------------------------------------------- Dokumente
-        api.MapGet("/documents", async (string? q, string? folder, int? take, PdmDbContext db, CancellationToken ct) =>
+        api.MapGet("/documents", async (string? q, string? folder, Guid? projectId, int? take, PdmDbContext db, CancellationToken ct) =>
         {
-            var query = db.Documents.AsNoTracking();
+            var query = db.Documents.AsNoTracking().Include(d => d.Project).AsQueryable();
+            if (projectId is not null) query = query.Where(d => d.ProjectId == projectId);
             if (!string.IsNullOrWhiteSpace(q))
             {
                 var term = q.Trim().ToUpperInvariant();
@@ -60,6 +61,7 @@ public static class PdmApi
         api.MapGet("/documents/{id:guid}", async (Guid id, PdmDbContext db, CancellationToken ct) =>
         {
             var doc = await db.Documents.AsNoTracking()
+                          .Include(d => d.Project)
                           .Include(d => d.Versions).ThenInclude(v => v.References).ThenInclude(r => r.ChildVersion!).ThenInclude(cv => cv.Document)
                           .AsSplitQuery()
                           .FirstOrDefaultAsync(d => d.Id == id, ct)
@@ -68,8 +70,60 @@ public static class PdmApi
                 v.VersionNumber, v.BlobHash, v.Size, v.CreatedBy, v.CreatedAtUtc, v.Comment, v.Properties,
                 v.References.Select(r => new ReferenceInfo(r.ChildVersion!.DocumentId, r.ChildVersion.Document!.FolderPath,
                     r.ChildVersion.Document.FileName, r.ChildVersion.VersionNumber)).OrderBy(r => r.FileName).ToList(),
-                v.ReleasedRevision)).ToList();
+                v.ReleasedRevision, v.PreviewHash)).ToList();
             return new DocumentDetail(ToSummary(doc), versions);
+        });
+
+        // Vorschaubild (PNG) der neuesten oder einer bestimmten Version
+        api.MapGet("/documents/{id:guid}/preview", async (Guid id, int? version, PdmDbContext db, IBlobStore store, CancellationToken ct) =>
+        {
+            var hash = version is null
+                ? await db.Documents.Where(d => d.Id == id).Select(d => d.LatestPreviewHash).FirstOrDefaultAsync(ct)
+                : await db.DocumentVersions.Where(v => v.DocumentId == id && v.VersionNumber == version).Select(v => v.PreviewHash).FirstOrDefaultAsync(ct);
+            return hash is not null && store.Exists(hash) ? Results.Stream(store.OpenRead(hash), "image/png") : Results.NotFound();
+        });
+
+        // Felder (fest definierte Spalten) eines Dokuments
+        api.MapGet("/documents/{id:guid}/fields", (Guid id, FieldService fields, CancellationToken ct) => fields.GetAsync(id, ct));
+
+        api.MapPut("/documents/{id:guid}/fields", (Guid id, SetFieldsRequest req, FieldService fields, ClaimsPrincipal user, CancellationToken ct) =>
+            fields.SetAsync(id, req, UserName(user), ct));
+
+        api.MapGet("/fields", async (FieldService fields, CancellationToken ct) =>
+            (await fields.DefinitionsAsync(ct)).Select(f => new FieldDefinitionInfo(f.Key, f.Label, f.Level, f.Source, f.SourceField, f.InventorTarget, f.HiCadTarget, f.SortOrder)).ToList());
+
+        // ---------------------------------------------------------------- Projekte
+        api.MapGet("/projects", async (string? q, PdmDbContext db, CancellationToken ct) =>
+        {
+            var query = db.Projects.AsNoTracking();
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var term = q.Trim().ToUpperInvariant();
+                query = query.Where(p => p.Number.Contains(term) || p.Name.ToUpper().Contains(term) || (p.Customer != null && p.Customer.ToUpper().Contains(term)));
+            }
+            var projects = await query.OrderByDescending(p => p.Number).ToListAsync(ct);
+            var ids = projects.Select(p => p.Id).ToList();
+            var counts = await db.Documents.Where(d => d.ProjectId != null && ids.Contains(d.ProjectId.Value))
+                .GroupBy(d => d.ProjectId!.Value).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
+            return projects.Select(p => ProjectService.ToInfo(p, counts.GetValueOrDefault(p.Id))).ToList();
+        });
+
+        api.MapGet("/projects/{id:guid}", async (Guid id, PdmDbContext db, CancellationToken ct) =>
+        {
+            var p = await db.Projects.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw PdmException.NotFound("Projekt nicht gefunden.");
+            return ProjectService.ToInfo(p, await db.Documents.CountAsync(d => d.ProjectId == id, ct));
+        });
+
+        api.MapPost("/projects", async (ProjectSaveRequest req, ProjectService svc, PdmDbContext db, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            var p = await svc.CreateAsync(req, UserName(user), ct);
+            return Results.Created($"/api/projects/{p.Id}", ProjectService.ToInfo(p, await db.Documents.CountAsync(d => d.ProjectId == p.Id, ct)));
+        });
+
+        api.MapPut("/projects/{id:guid}", async (Guid id, ProjectSaveRequest req, ProjectService svc, PdmDbContext db, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            var p = await svc.UpdateAsync(id, req, UserName(user), ct);
+            return ProjectService.ToInfo(p, await db.Documents.CountAsync(d => d.ProjectId == id, ct));
         });
 
         api.MapGet("/documents/{id:guid}/where-used", async (Guid id, bool? allVersions, PdmDbContext db, CancellationToken ct) =>
@@ -91,7 +145,7 @@ public static class PdmApi
         api.MapPost("/documents/{id:guid}/lock", async (Guid id, PdmDbContext db, ClaimsPrincipal principal, TimeProvider time, CancellationToken ct) =>
         {
             var user = UserName(principal);
-            var doc = await db.Documents.FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw PdmException.NotFound("Dokument nicht gefunden.");
+            var doc = await db.Documents.Include(d => d.Project).FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw PdmException.NotFound("Dokument nicht gefunden.");
             if (doc.LockedBy is not null && !string.Equals(doc.LockedBy, user, StringComparison.OrdinalIgnoreCase))
             {
                 throw new PdmException(StatusCodes.Status409Conflict, PdmProblemCodes.Locked, $"Bereits ausgecheckt von {doc.LockedBy}.");
@@ -111,7 +165,7 @@ public static class PdmApi
         api.MapDelete("/documents/{id:guid}/lock", async (Guid id, PdmDbContext db, ClaimsPrincipal principal, TimeProvider time, CancellationToken ct) =>
         {
             var user = UserName(principal);
-            var doc = await db.Documents.FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw PdmException.NotFound("Dokument nicht gefunden.");
+            var doc = await db.Documents.Include(d => d.Project).FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw PdmException.NotFound("Dokument nicht gefunden.");
             if (doc.LockedBy is null) return ToSummary(doc);
             if (!string.Equals(doc.LockedBy, user, StringComparison.OrdinalIgnoreCase))
             {
@@ -125,8 +179,12 @@ public static class PdmApi
         });
 
         // ---------------------------------------------------------------- Freigabe- und Änderungswesen
-        api.MapPost("/documents/lifecycle", async (LifecycleRequest req, LifecycleService svc, ClaimsPrincipal user, CancellationToken ct) =>
-            (await svc.ApplyAsync(req, UserName(user), ct)).Select(ToSummary).ToList());
+        api.MapPost("/documents/lifecycle", async (LifecycleRequest req, LifecycleService svc, PdmDbContext db, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            var ids = (await svc.ApplyAsync(req, UserName(user), ct)).Select(d => d.Id).ToList();
+            var docs = await db.Documents.AsNoTracking().Include(d => d.Project).Where(d => ids.Contains(d.Id)).ToListAsync(ct);
+            return docs.Select(ToSummary).ToList();
+        });
 
         // ---------------------------------------------------------------- Nummernkreise, Protokoll
         api.MapPost("/numbers/{key}/next", async (string key, NumberService numbers, CancellationToken ct) =>
@@ -178,5 +236,6 @@ public static class PdmApi
             : throw new PdmException(StatusCodes.Status401Unauthorized, "unauthenticated", "Nicht angemeldet.");
 
     private static DocumentSummary ToSummary(Document d) =>
-        new(d.Id, d.Number, d.FolderPath, d.FileName, d.CadSystem, d.Kind, d.State, d.Revision, d.LatestVersion, d.LockedBy);
+        new(d.Id, d.Number, d.FolderPath, d.FileName, d.CadSystem, d.Kind, d.State, d.Revision, d.LatestVersion, d.LockedBy,
+            d.ProjectId, d.Project?.Number, d.LatestPreviewHash);
 }

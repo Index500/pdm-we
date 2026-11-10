@@ -10,7 +10,7 @@ namespace Pdm.Server.Services;
 /// Datenbanktransaktion uebernommen. Inhalte müssen vorher in den Tresor geladen sein. Unveraenderte
 /// Dateien (gleicher Hash wie die letzte Version) erzeugen keine neue Version.
 /// </summary>
-public sealed class CheckInService(PdmDbContext db, NumberService numbers, TimeProvider time, ILogger<CheckInService> log)
+public sealed class CheckInService(PdmDbContext db, NumberService numbers, ProjectService projects, TimeProvider time, ILogger<CheckInService> log)
 {
     public const int MaxFilesPerCheckIn = 5000;
     private const int MaxAttempts = 5;
@@ -41,7 +41,9 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, TimeP
         var checkInId = Guid.NewGuid();
 
         // ---- 1. Alle Inhalte müssen im Tresor registriert sein (vorher per PUT /api/blobs hochgeladen)
-        var hashes = request.Files.Select(f => f.BlobHash).Distinct().ToList();
+        var hashes = request.Files.Select(f => f.BlobHash)
+            .Concat(request.Files.Where(f => f.PreviewHash is not null).Select(f => f.PreviewHash!))
+            .Distinct().ToList();
         var blobs = await db.FileBlobs.Where(b => hashes.Contains(b.Hash)).ToDictionaryAsync(b => b.Hash, ct);
         var missing = hashes.Where(h => !blobs.ContainsKey(h)).ToList();
         if (missing.Count > 0)
@@ -79,6 +81,7 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, TimeP
         // ---- 3. Dokumente und Versionen anlegen
         var resolved = new Dictionary<string, (Document Doc, DocumentVersion Version, bool Created, bool NewVersion)>(StringComparer.Ordinal);
         var notEditable = new List<string>();
+        var projectCache = new Dictionary<string, Project?>(StringComparer.Ordinal);
         foreach (var file in request.Files)
         {
             var key = keyOf[file.ClientId];
@@ -102,9 +105,18 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, TimeP
                 created = true;
             }
 
+            // Projektzuordnung ueber den Auftragsordner (auch fuer Dokumente, die vor dem Projekt eingecheckt wurden)
+            doc.ProjectId ??= (await projects.FindForFolderAsync(doc.FolderPath, projectCache, ct))?.Id;
+
             if (latestVersions.TryGetValue(doc.Id, out var latest) && latest.BlobHash == file.BlobHash)
             {
-                resolved[file.ClientId] = (doc, latest, false, false);   // unveraendert
+                // Unveraendert. Vorschaubild darf nachgereicht werden: Es ist Zusatzinformation, kein Dateiinhalt.
+                if (file.PreviewHash is not null && latest.PreviewHash is null)
+                {
+                    latest.PreviewHash = file.PreviewHash;
+                    doc.LatestPreviewHash = file.PreviewHash;
+                }
+                resolved[file.ClientId] = (doc, latest, false, false);
                 continue;
             }
 
@@ -126,11 +138,13 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, TimeP
                 CreatedAtUtc = now,
                 Comment = request.Comment,
                 CheckInId = checkInId,
+                PreviewHash = file.PreviewHash,
                 Properties = file.Properties is null
                     ? new Dictionary<string, string>()
                     : new Dictionary<string, string>(file.Properties.ToDictionary(p => p.Key, p => p.Value)),
             };
             doc.LatestVersion = version.VersionNumber;
+            doc.LatestPreviewHash = file.PreviewHash;
             doc.CadSystem = file.CadSystem;
             doc.Kind = file.Kind;
             db.DocumentVersions.Add(version);
@@ -140,7 +154,7 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, TimeP
         if (notEditable.Count > 0)
         {
             throw new PdmException(StatusCodes.Status409Conflict, PdmProblemCodes.NotEditable,
-                "Geänderte Dateien sind nicht in Arbeit. Fuer Änderungen an Freigegebenem zuerst einen neuen Index anlegen.", notEditable);
+                "Geänderte Dateien sind nicht in Arbeit. Für Änderungen an Freigegebenem zuerst einen neuen Index anlegen.", notEditable);
         }
 
         // ---- 4. Referenzen "wie gespeichert" für alle neuen Versionen
@@ -218,6 +232,7 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, TimeP
             if (string.IsNullOrWhiteSpace(f.FileName) || f.FileName.IndexOfAny(invalidChars) >= 0) errors.Add($"Ungültiger Dateiname: '{f.FileName}'");
             if (f.FolderPath is null || f.FolderPath.Contains("..")) errors.Add($"Ungültiger Ordner bei {f.FileName}: '{f.FolderPath}'");
             if (!BlobHash.IsValid(f.BlobHash)) errors.Add($"Ungültiger Hash bei {f.FileName}: '{f.BlobHash}'");
+            if (f.PreviewHash is not null && !BlobHash.IsValid(f.PreviewHash)) errors.Add($"Ungültiger Vorschau-Hash bei {f.FileName}");
             if (f.Size < 0) errors.Add($"Negative Größe bei {f.FileName}");
             if (f.FileName is not null && f.FolderPath is not null && !pathKeys.Add(Document.MakePathKey(f.FolderPath, f.FileName)))
             {

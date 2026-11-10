@@ -1,0 +1,106 @@
+using System.IO;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Pdm.Client.Windows;
+using Pdm.Contracts;
+
+namespace Pdm.Client.Windows.Tests;
+
+public sealed class WindowsClientTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "pdm-wintest-" + Guid.NewGuid().ToString("N"));
+
+    public WindowsClientTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
+    }
+
+    private string Write(string relative, string content)
+    {
+        var path = Path.Combine(_root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
+        return path;
+    }
+
+    /// <summary>Echtes Bild erzeugen - fuer Bilddateien liefert Windows immer ein Vorschaubild.</summary>
+    private string WriteImage(string relative)
+    {
+        var path = Path.Combine(_root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var pixels = new byte[64 * 64 * 4];
+        for (var i = 0; i < pixels.Length; i += 4) { pixels[i] = 200; pixels[i + 1] = 80; pixels[i + 2] = 20; pixels[i + 3] = 255; }
+        var bmp = BitmapSource.Create(64, 64, 96, 96, PixelFormats.Bgra32, null, pixels, 64 * 4);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bmp));
+        using var fs = File.Create(path);
+        encoder.Save(fs);
+        return path;
+    }
+
+    [Fact]
+    public async Task Shell_Vorschau_liefert_ein_PNG_auch_aus_einem_Hintergrund_Thread()
+    {
+        var image = WriteImage("bild.png");
+
+        // bewusst aus einem MTA-Thread: der Provider muss selbst auf STA wechseln
+        var png = await Task.Run(() => new ShellPreviewProvider(128).TryCreatePng(image));
+
+        Assert.NotNull(png);
+        Assert.Equal(new byte[] { 0x89, 0x50, 0x4E, 0x47 }, png!.Take(4).ToArray());   // PNG-Signatur
+        var decoded = BitmapDecoder.Create(new MemoryStream(png), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+        Assert.True(decoded.PixelWidth is > 0 and <= 128);
+    }
+
+    [Fact]
+    public void Shell_Vorschau_liefert_null_statt_Dateisymbol_wenn_es_kein_Vorschaubild_gibt()
+    {
+        var text = Write("notiz.txt", "keine Vorschau");
+
+        Assert.Null(new ShellPreviewProvider().TryCreatePng(text));
+    }
+
+    [Fact]
+    public void HiCAD_Szenen_bekommen_kein_Windows_Platzhalterbild()
+    {
+        // Der HiCAD-Shell-Handler liefert hier ein Produkt-Werbebild - das darf nicht als Vorschau erscheinen.
+        var scene = Write("26001.sza", "keine echte Szene");
+
+        Assert.Null(new ShellPreviewProvider().TryCreatePng(scene));
+    }
+
+    [Theory]
+    [InlineData(@"Aufträge\2025\25031 - Autohaus Günster\06_Zeichnungen\01_Baugruppe\25031.iam", @"Aufträge\2025")]
+    [InlineData(@"Aufträge\2024\240010 Schweißbar\06_Zeichnungen\x.ipt", @"Aufträge\2024")]
+    [InlineData(@"Projekte\Helicopter Aufnahme\a.iam", null)]
+    public void Arbeitsbereich_ist_der_Ordner_ueber_dem_Auftragsordner(string relativeFile, string? expectedRelativeRoot)
+    {
+        var file = Write(relativeFile, "x");
+
+        var root = WorkspaceCheckIn.FindWorkspaceRoot(file);
+
+        Assert.Equal(expectedRelativeRoot is null ? null : Path.Combine(_root, expectedRelativeRoot), root);
+    }
+
+    [Fact]
+    public void Checkin_Vorbereitung_erkennt_CAD_System_und_meldet_Dateien_ausserhalb()
+    {
+        var sza = Write(@"Aufträge\2026\26001 - Günster\06_Zeichnungen\26001.SZA", "HICAD");
+        var pdf = Write(@"Aufträge\2026\26001 - Günster\06_Zeichnungen\26001_rev.001.pdf", "PDF");
+        var outside = Write(@"Anderswo\fremd.sza", "X");
+        var root = WorkspaceCheckIn.FindWorkspaceRoot(sza)!;
+
+        var plan = WorkspaceCheckIn.Prepare(root, [sza, pdf, outside]);
+        var request = plan.Builder.BuildRequest();
+
+        Assert.Equal(2, request.Files.Count);
+        var scene = request.Files.Single(f => f.FileName == "26001.SZA");
+        Assert.Equal(CadSystem.HiCad, scene.CadSystem);
+        Assert.Equal(DocumentKind.Scene, scene.Kind);
+        Assert.Equal("26001 - Günster/06_Zeichnungen", scene.FolderPath);
+        Assert.Equal(DocumentKind.Derived, request.Files.Single(f => f.FileName.EndsWith(".pdf")).Kind);
+        Assert.Contains(plan.Warnings, w => w.Contains("außerhalb des Arbeitsbereichs") && w.Contains("fremd.sza"));
+    }
+}

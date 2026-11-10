@@ -37,7 +37,8 @@ public sealed record CheckInFile(
     string BlobHash,
     long Size,
     IReadOnlyDictionary<string, string>? Properties = null,
-    IReadOnlyList<string>? References = null);
+    IReadOnlyList<string>? References = null,
+    string? PreviewHash = null);
 
 /// <summary>Ein Check-in: alle Dateien werden in EINER Transaktion uebernommen - alles oder nichts.</summary>
 public sealed record CheckInRequest(IReadOnlyList<CheckInFile> Files, string? Comment = null, bool KeepLocked = false);
@@ -64,7 +65,10 @@ public sealed record DocumentSummary(
     LifecycleState State,
     string Revision,
     int LatestVersion,
-    string? LockedBy);
+    string? LockedBy,
+    Guid? ProjectId = null,
+    string? ProjectNumber = null,
+    string? PreviewHash = null);
 
 public sealed record ReferenceInfo(Guid DocumentId, string FolderPath, string FileName, int Version);
 
@@ -77,7 +81,79 @@ public sealed record DocumentVersionInfo(
     string? Comment,
     IReadOnlyDictionary<string, string> Properties,
     IReadOnlyList<ReferenceInfo> References,
-    string? ReleasedRevision = null);
+    string? ReleasedRevision = null,
+    string? PreviewHash = null);
+
+// ------------------------------------------------------------------ Projekte und Felder
+
+public enum ProjectStatus { Open, Closed }
+
+/// <summary>Projekt (= Auftrag). Dokumente werden ueber den ersten Ordner ("25031 - ...") automatisch zugeordnet.</summary>
+public sealed record ProjectInfo(
+    Guid Id,
+    string Number,
+    string Name,
+    string? Customer,
+    ProjectStatus Status,
+    IReadOnlyDictionary<string, string> Attributes,
+    int DocumentCount,
+    DateTime CreatedAtUtc,
+    string CreatedBy);
+
+public sealed record ProjectSaveRequest(
+    string Number,
+    string Name,
+    string? Customer = null,
+    ProjectStatus Status = ProjectStatus.Open,
+    IReadOnlyDictionary<string, string>? Attributes = null);
+
+/// <summary>Auf welcher Ebene ein Feld gepflegt wird.</summary>
+public enum FieldLevel { Project, Document, Sheet }
+
+/// <summary>Woher der Wert eines Feldes kommt.</summary>
+public enum FieldSource
+{
+    /// <summary>Im PDM am Dokument eingegeben.</summary>
+    Manual,
+    /// <summary>Vom Projekt geerbt (einmal eingeben, ueberall verwenden).</summary>
+    Project,
+    /// <summary>Vom PDM gesetzt (Index, Freigabe, Dokumentnummer ...).</summary>
+    Pdm,
+}
+
+/// <summary>
+/// Felddefinition mit Mapping auf die CAD-Systeme ("fest definierte Spalten").
+/// <see cref="InventorTarget"/>: "PropertySet|Name", z. B. "Inventor User Defined Properties|BENENNUNG1".
+/// <see cref="HiCadTarget"/>: "Ebene:Attribut", z. B. "Teil:$BB" oder "Blatt:..." (null = noch festzulegen).
+/// </summary>
+public sealed record FieldDefinitionInfo(
+    string Key,
+    string Label,
+    FieldLevel Level,
+    FieldSource Source,
+    string? SourceField,
+    string? InventorTarget,
+    string? HiCadTarget,
+    int SortOrder);
+
+/// <summary>
+/// Wert eines Feldes an einem Dokument: was das PDM vorgibt (<see cref="Value"/>), woher es kommt (<see cref="Origin"/>),
+/// was zuletzt in der Datei stand (<see cref="FileValue"/>) und ob beides uebereinstimmt.
+/// </summary>
+public sealed record DocumentFieldInfo(
+    string Key,
+    string Label,
+    FieldSource Source,
+    string? Value,
+    string Origin,
+    string? FileValue,
+    string? InventorTarget,
+    string? HiCadTarget,
+    bool? InSync,
+    bool Editable);
+
+/// <summary>Manuelle Feldwerte eines Dokuments setzen (leerer Wert = loeschen).</summary>
+public sealed record SetFieldsRequest(IReadOnlyDictionary<string, string?> Values);
 
 public sealed record DocumentDetail(DocumentSummary Summary, IReadOnlyList<DocumentVersionInfo> Versions);
 
@@ -101,6 +177,7 @@ public static class PdmProblemCodes
     public const string InvalidTransition = "invalid-transition";
     public const string ChildrenNotReleased = "children-not-released";
     public const string FourEyes = "four-eyes";
+    public const string Duplicate = "duplicate";
 }
 
 /// <summary>Gemeinsame JSON-Einstellungen fuer Server und Clients.</summary>

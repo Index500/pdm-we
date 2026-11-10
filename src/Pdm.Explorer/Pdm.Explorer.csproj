@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Pdm.Client.Core\Pdm.Client.Core.csproj" />
+    <ProjectReference Include="..\Pdm.Client.Windows\Pdm.Client.Windows.csproj" />
   </ItemGroup>
 
 </Project>

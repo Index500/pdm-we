@@ -44,6 +44,16 @@ public sealed class Document
 
     public DateTime? ReleasedAtUtc { get; set; }
 
+    public Guid? ProjectId { get; set; }
+
+    public Project? Project { get; set; }
+
+    /// <summary>Vorschaubild der neuesten Version (fuer Listen ohne Versions-Join).</summary>
+    public string? LatestPreviewHash { get; set; }
+
+    /// <summary>Im PDM eingegebene Feldwerte (Felder mit Quelle "Manual").</summary>
+    public Dictionary<string, string> Fields { get; set; } = new();
+
     public List<DocumentVersion> Versions { get; set; } = new();
 
     public static string MakePathKey(string folderPath, string fileName) =>
@@ -82,6 +92,9 @@ public sealed class DocumentVersion
     /// <summary>Index, unter dem genau diese Version freigegeben wurde (null = nie freigegeben).</summary>
     public string? ReleasedRevision { get; set; }
 
+    /// <summary>Vorschaubild (PNG im Tresor) dieser Version.</summary>
+    public string? PreviewHash { get; set; }
+
     /// <summary>Momentaufnahme der CAD-Eigenschaften (iProperties / HiCAD-Attribute) zum Zeitpunkt des Check-ins.</summary>
     public Dictionary<string, string> Properties { get; set; } = new();
 
@@ -103,6 +116,49 @@ public sealed class VersionReference
     public Guid ChildVersionId { get; set; }
 
     public DocumentVersion? ChildVersion { get; set; }
+}
+
+/// <summary>Projekt (= Auftrag), z. B. 25031 "Diagonale Abstützung" fuer "Autohaus Günster".</summary>
+public sealed class Project
+{
+    public Guid Id { get; set; }
+
+    /// <summary>Projektnummer, eindeutig (Gross-/Kleinschreibung egal, gespeichert in Grossbuchstaben).</summary>
+    public string Number { get; set; } = "";
+
+    public string Name { get; set; } = "";
+
+    public string? Customer { get; set; }
+
+    public ProjectStatus Status { get; set; } = ProjectStatus.Open;
+
+    /// <summary>Weitere Projektfelder (frei konfigurierbar).</summary>
+    public Dictionary<string, string> Attributes { get; set; } = new();
+
+    public DateTime CreatedAtUtc { get; set; }
+
+    public string CreatedBy { get; set; } = "";
+}
+
+/// <summary>Felddefinition mit Mapping auf Inventor-iProperties und HiCAD-Attribute.</summary>
+public sealed class FieldDefinition
+{
+    public string Key { get; set; } = "";
+
+    public string Label { get; set; } = "";
+
+    public FieldLevel Level { get; set; }
+
+    public FieldSource Source { get; set; }
+
+    /// <summary>Quelle bei Project ("Number", "Name", "Customer" oder Zusatzfeld) bzw. Pdm ("Revision", "ReleasedAt", ...).</summary>
+    public string? SourceField { get; set; }
+
+    public string? InventorTarget { get; set; }
+
+    public string? HiCadTarget { get; set; }
+
+    public int SortOrder { get; set; }
 }
 
 /// <summary>Registrierter Dateiinhalt im Tresor (content-addressed, dedupliziert).</summary>

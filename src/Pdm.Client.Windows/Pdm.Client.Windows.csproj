@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Windows-spezifische Client-Bausteine fuer Explorer und Inventor-Add-in:
+       Vorschaubilder ueber die Windows-Shell, Inventor-Dateien ueber Apprentice (COM), Einchecken aus dem Arbeitsordner. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Pdm.Client.Windows</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Pdm.Client.Core\Pdm.Client.Core.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Pdm.Contracts;
 
 namespace Pdm.Server.Data;
 
@@ -19,11 +20,34 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
 
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
+    public DbSet<Project> Projects => Set<Project>();
+
+    public DbSet<FieldDefinition> FieldDefinitions => Set<FieldDefinition>();
+
+    /// <summary>
+    /// Standard-Felder ("fest definierte Spalten") nach Erweiterungsplan §3.5. Inventor-Namen aus den
+    /// vorhandenen Vorlagen; HiCAD-Blattnamen werden in Spike S1 ermittelt (bis dahin null).
+    /// </summary>
+    public static readonly FieldDefinition[] DefaultFields =
+    [
+        new() { Key = "projektnummer", Label = "Projektnummer", Level = FieldLevel.Project, Source = FieldSource.Project, SourceField = "Number", InventorTarget = "Design Tracking Properties|Project", SortOrder = 10 },
+        new() { Key = "kunde", Label = "Kunde", Level = FieldLevel.Project, Source = FieldSource.Project, SourceField = "Customer", InventorTarget = "Inventor User Defined Properties|BENENNUNG1", SortOrder = 20 },
+        new() { Key = "projektbezeichnung", Label = "Projektbezeichnung", Level = FieldLevel.Project, Source = FieldSource.Project, SourceField = "Name", InventorTarget = "Inventor User Defined Properties|BENENNUNG2", SortOrder = 30 },
+        new() { Key = "benennung", Label = "Inhalt / Benennung", Level = FieldLevel.Document, Source = FieldSource.Manual, InventorTarget = "Inventor User Defined Properties|BENENNUNG3", HiCadTarget = "Teil:$BB", SortOrder = 40 },
+        new() { Key = "sachnummer", Label = "Sachnummer", Level = FieldLevel.Document, Source = FieldSource.Manual, InventorTarget = "Design Tracking Properties|Part Number", HiCadTarget = "Teil:$PDM_SACHNR", SortOrder = 50 },
+        new() { Key = "index", Label = "Index", Level = FieldLevel.Document, Source = FieldSource.Pdm, SourceField = "Revision", InventorTarget = "Inventor User Defined Properties|CAK_INDEX", SortOrder = 60 },
+        new() { Key = "freigabedatum", Label = "Freigabedatum", Level = FieldLevel.Document, Source = FieldSource.Pdm, SourceField = "ReleasedAt", InventorTarget = "Design Tracking Properties|Engr Date Approved", SortOrder = 70 },
+        new() { Key = "freigegebenvon", Label = "Freigegeben von", Level = FieldLevel.Document, Source = FieldSource.Pdm, SourceField = "ReleasedBy", InventorTarget = "Design Tracking Properties|Engr Approved By", SortOrder = 80 },
+        new() { Key = "konstrukteur", Label = "Konstrukteur", Level = FieldLevel.Document, Source = FieldSource.Pdm, SourceField = "CreatedBy", InventorTarget = "Design Tracking Properties|Designer", SortOrder = 90 },
+    ];
+
     protected override void OnModelCreating(ModelBuilder b)
     {
         var props = new ValueConverter<Dictionary<string, string>, string>(
             v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
-            v => JsonSerializer.Deserialize<Dictionary<string, string>>(v, (JsonSerializerOptions?)null) ?? new Dictionary<string, string>());
+            v => string.IsNullOrWhiteSpace(v)
+                ? new Dictionary<string, string>()
+                : JsonSerializer.Deserialize<Dictionary<string, string>>(v, (JsonSerializerOptions?)null) ?? new Dictionary<string, string>());
         var propsComparer = new ValueComparer<Dictionary<string, string>>(
             (a, c) => JsonSerializer.Serialize(a, (JsonSerializerOptions?)null) == JsonSerializer.Serialize(c, (JsonSerializerOptions?)null),
             v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null).GetHashCode(),
@@ -47,6 +71,10 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.Property(x => x.CreatedBy).HasMaxLength(128);
             e.Property(x => x.ReleasedBy).HasMaxLength(128);
             e.HasIndex(x => x.State);
+            e.Property(x => x.LatestPreviewHash).HasMaxLength(64);
+            e.Property(x => x.Fields).HasConversion(props, propsComparer);
+            e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => x.ProjectId);
             e.HasMany(x => x.Versions).WithOne(v => v.Document!).HasForeignKey(v => v.DocumentId).OnDelete(DeleteBehavior.Restrict);
         });
 
@@ -61,6 +89,7 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.Property(x => x.CreatedBy).HasMaxLength(128);
             e.Property(x => x.Comment).HasMaxLength(2000);
             e.Property(x => x.ReleasedRevision).HasMaxLength(8);
+            e.Property(x => x.PreviewHash).HasMaxLength(64);
             e.Property(x => x.Properties).HasConversion(props, propsComparer);
             e.HasMany(x => x.References).WithOne(r => r.ParentVersion!).HasForeignKey(r => r.ParentVersionId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -87,6 +116,33 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.HasKey(x => x.Key);
             e.Property(x => x.Key).HasMaxLength(64);
             e.Property(x => x.Revision).IsConcurrencyToken();
+        });
+
+        b.Entity<Project>(e =>
+        {
+            e.ToTable("projects");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(32).IsRequired();
+            e.HasIndex(x => x.Number).IsUnique();
+            e.Property(x => x.Name).HasMaxLength(256).IsRequired();
+            e.Property(x => x.Customer).HasMaxLength(256);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.CreatedBy).HasMaxLength(128);
+            e.Property(x => x.Attributes).HasConversion(props, propsComparer);
+        });
+
+        b.Entity<FieldDefinition>(e =>
+        {
+            e.ToTable("field_definitions");
+            e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasMaxLength(64);
+            e.Property(x => x.Label).HasMaxLength(128).IsRequired();
+            e.Property(x => x.Level).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Source).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.SourceField).HasMaxLength(64);
+            e.Property(x => x.InventorTarget).HasMaxLength(256);
+            e.Property(x => x.HiCadTarget).HasMaxLength(256);
+            e.HasData(DefaultFields);
         });
 
         b.Entity<AuditEntry>(e =>

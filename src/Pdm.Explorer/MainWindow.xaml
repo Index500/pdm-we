@@ -6,7 +6,7 @@
         xmlns:local="clr-namespace:Pdm.Explorer"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance local:MainViewModel}"
-        Title="PDM W+E – Explorer" Height="760" Width="1400" MinHeight="500" MinWidth="900"
+        Title="PDM W+E – Explorer" Height="820" Width="1500" MinHeight="560" MinWidth="1000"
         FontFamily="Segoe UI" FontSize="13" Background="#F4F5F7">
     <DockPanel>
         <!-- Kopfzeile -->
@@ -35,6 +35,9 @@
                              ToolTip="Dokumentnummer, Dateiname oder Ordner (z. B. 25031 oder Blech)" />
                 </DockPanel>
                 <WrapPanel>
+                    <Button Content="Einchecken …" Command="{Binding CheckInCommand}" FontWeight="SemiBold"
+                            ToolTip="Dateien aus dem Arbeitsordner einchecken. Inventor-Referenzen und Vorschaubilder werden automatisch mitgenommen." />
+                    <Separator Margin="4,0,10,0" />
                     <Button Content="Auschecken" Command="{Binding LockCommand}" ToolTip="Zum Bearbeiten sperren" />
                     <Button Content="Sperre aufheben" Command="{Binding UnlockCommand}" />
                     <Separator Margin="4,0,10,0" />
@@ -52,42 +55,121 @@
 
         <Grid Margin="10">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="3*" MinWidth="400" />
+                <ColumnDefinition Width="240" MinWidth="180" />
                 <ColumnDefinition Width="6" />
-                <ColumnDefinition Width="2*" MinWidth="320" />
+                <ColumnDefinition Width="3*" MinWidth="420" />
+                <ColumnDefinition Width="6" />
+                <ColumnDefinition Width="2*" MinWidth="360" />
             </Grid.ColumnDefinitions>
 
-            <!-- Trefferliste -->
-            <DataGrid x:Name="DocumentsGrid" ItemsSource="{Binding Documents}" SelectedItem="{Binding Selected}"
-                      SelectionMode="Extended" SelectionChanged="DocumentsGrid_SelectionChanged">
-                <DataGrid.Columns>
-                    <DataGridTextColumn Header="Nummer" Binding="{Binding Number}" Width="80" />
-                    <DataGridTextColumn Header="Datei" Binding="{Binding FileName}" Width="2*" />
-                    <DataGridTextColumn Header="Ordner" Binding="{Binding FolderPath}" Width="1.5*" />
-                    <DataGridTextColumn Header="CAD" Binding="{Binding CadSystem}" Width="65" />
-                    <DataGridTextColumn Header="Art" Binding="{Binding Kind}" Width="75" />
-                    <DataGridTemplateColumn Header="Status" Width="95" SortMemberPath="State">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding State, Converter={StaticResource StateText}}"
-                                           Foreground="{Binding State, Converter={StaticResource StateBrush}}" FontWeight="SemiBold" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="Index" Binding="{Binding Revision}" Width="50" />
-                    <DataGridTextColumn Header="Vers." Binding="{Binding LatestVersion}" Width="45" />
-                    <DataGridTextColumn Header="Ausgecheckt von" Binding="{Binding LockedBy}" Width="1.2*" />
-                </DataGrid.Columns>
-            </DataGrid>
+            <!-- Projekte -->
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                    <TextBlock Text="Projekte" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
+                </DockPanel>
+                <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,6,0,0">
+                    <Button Content="Neues Projekt" Command="{Binding NewProjectCommand}" MinWidth="0" />
+                    <Button Content="Bearbeiten" Command="{Binding EditProjectCommand}" MinWidth="0" />
+                </StackPanel>
+                <ListBox ItemsSource="{Binding Projects}" SelectedItem="{Binding SelectedProject}" BorderBrush="#D0D0D0"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="2,3">
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Subtitle}" Foreground="#666" FontSize="11" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
 
             <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" Background="Transparent" />
 
-            <!-- Details -->
-            <DockPanel Grid.Column="2">
-                <TextBlock DockPanel.Dock="Top" Text="{Binding DetailTitle}" FontSize="14" FontWeight="SemiBold" Margin="2,0,0,8"
-                           TextWrapping="Wrap" />
+            <!-- Trefferliste mit Miniaturen -->
+            <DataGrid x:Name="DocumentsGrid" Grid.Column="2" ItemsSource="{Binding Documents}" SelectedItem="{Binding Selected}"
+                      SelectionMode="Extended" SelectionChanged="DocumentsGrid_SelectionChanged" RowHeight="46">
+                <DataGrid.Columns>
+                    <DataGridTemplateColumn Header="" Width="52" CanUserSort="False">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Border Background="White" BorderBrush="#E0E0E0" BorderThickness="1" Width="42" Height="42" Margin="2">
+                                    <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                                </Border>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Nummer" Binding="{Binding Summary.Number}" Width="80" />
+                    <DataGridTextColumn Header="Datei" Binding="{Binding Summary.FileName}" Width="2*" />
+                    <DataGridTextColumn Header="Projekt" Binding="{Binding Summary.ProjectNumber}" Width="65" />
+                    <DataGridTextColumn Header="Ordner" Binding="{Binding Summary.FolderPath}" Width="1.5*" />
+                    <DataGridTextColumn Header="Art" Binding="{Binding Summary.Kind}" Width="75" />
+                    <DataGridTemplateColumn Header="Status" Width="95" SortMemberPath="Summary.State">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Summary.State, Converter={StaticResource StateText}}" VerticalAlignment="Center"
+                                           Foreground="{Binding Summary.State, Converter={StaticResource StateBrush}}" FontWeight="SemiBold" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Index" Binding="{Binding Summary.Revision}" Width="50" />
+                    <DataGridTextColumn Header="Vers." Binding="{Binding Summary.LatestVersion}" Width="45" />
+                    <DataGridTextColumn Header="Ausgecheckt von" Binding="{Binding Summary.LockedBy}" Width="1.1*" />
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <GridSplitter Grid.Column="3" Width="6" HorizontalAlignment="Stretch" Background="Transparent" />
+
+            <!-- Vorschau und Details -->
+            <DockPanel Grid.Column="4">
+                <TextBlock DockPanel.Dock="Top" Text="{Binding DetailTitle}" FontSize="14" FontWeight="SemiBold" Margin="2,0,0,8" TextWrapping="Wrap" />
+                <Border DockPanel.Dock="Top" Background="White" BorderBrush="#D0D0D0" BorderThickness="1" Height="230" Margin="0,0,0,8">
+                    <Grid>
+                        <Image Source="{Binding Preview}" Stretch="Uniform" Margin="6" RenderOptions.BitmapScalingMode="HighQuality" />
+                        <TextBlock Text="{Binding PreviewHint}" Foreground="#999" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
                 <TabControl>
-                    <TabItem Header="Eigenschaften">
+                    <TabItem Header="PDM-Felder">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                                <Button DockPanel.Dock="Right" Content="Felder speichern" Command="{Binding SaveFieldsCommand}" Margin="0" />
+                                <TextBlock Foreground="#666" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"
+                                           Text="Grau: aus Projekt bzw. PDM. Übertragung in die CAD-Dateien folgt (Etappe E6/E7)." />
+                            </DockPanel>
+                            <DataGrid ItemsSource="{Binding Fields}" IsReadOnly="False" CanUserAddRows="False" CanUserDeleteRows="False">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Feld" Binding="{Binding Info.Label}" IsReadOnly="True" Width="1.1*" />
+                                    <DataGridTemplateColumn Header="Wert (PDM)" Width="1.4*">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding IsReadOnly}"
+                                                         BorderThickness="0" Background="Transparent" VerticalAlignment="Center">
+                                                    <TextBox.Style>
+                                                        <Style TargetType="TextBox">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsReadOnly}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#777" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding IsDirty}" Value="True">
+                                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBox.Style>
+                                                </TextBox>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="Herkunft" Binding="{Binding Info.Origin}" IsReadOnly="True" Width="*" />
+                                    <DataGridTextColumn Header="In Datei" Binding="{Binding Info.FileValue}" IsReadOnly="True" Width="*" />
+                                    <DataGridTextColumn Header="Abgleich" Binding="{Binding Status}" IsReadOnly="True" Width="90" />
+                                    <DataGridTextColumn Header="Ziel" Binding="{Binding Targets}" IsReadOnly="True" Width="1.4*" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </TabItem>
+                    <TabItem Header="Eigenschaften (Datei)">
                         <DataGrid ItemsSource="{Binding Properties}">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Eigenschaft" Binding="{Binding Name}" Width="*" />

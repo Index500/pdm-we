@@ -1,11 +1,13 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Pdm.Client.Core/Pdm.Client.Core.csproj" />
+    <Project Path="src/Pdm.Client.Windows/Pdm.Client.Windows.csproj" />
     <Project Path="src/Pdm.Contracts/Pdm.Contracts.csproj" />
     <Project Path="src/Pdm.Explorer/Pdm.Explorer.csproj" />
     <Project Path="src/Pdm.Server/Pdm.Server.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Pdm.Client.Windows.Tests/Pdm.Client.Windows.Tests.csproj" />
     <Project Path="tests/Pdm.Server.Tests/Pdm.Server.Tests.csproj" />
   </Folder>
 </Solution>
