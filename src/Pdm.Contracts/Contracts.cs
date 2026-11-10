@@ -192,6 +192,17 @@ public sealed record NextNumberResponse(string Key, string Number);
 
 public sealed record AuditEntryInfo(DateTime TimestampUtc, string User, string Action, Guid? DocumentId, string? Details);
 
+/// <summary>
+/// Oeffentliche Serverinfo (ohne Anmeldung, GET /api/info): fuer Setup (Verbindungstest) und Versionspruefung der Arbeitsplaetze.
+/// </summary>
+public sealed record ServerInfo(string Product, string Version, int ApiLevel, string Machine, string Database);
+
+/// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
+public static class PdmApiInfo
+{
+    public const int ApiLevel = 1;
+}
+
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>
 public sealed record PdmProblem(string Code, string Message, IReadOnlyList<string>? Details = null);
 

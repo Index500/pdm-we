@@ -1,0 +1,203 @@
+using System.IO.Compression;
+using System.Text.Json;
+using Pdm.Setup;
+
+namespace Pdm.Setup.Tests;
+
+/// <summary>Setup (Erweiterungsplan §9): Ablauf als Probeinstallation, Einstellungen, Deinstallation, Kommandozeile.</summary>
+public sealed class SetupTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "pdm-setup-" + Guid.NewGuid().ToString("N"));
+    private readonly List<string> _log = new();
+
+    private string FakePayload(params string[] folders)
+    {
+        Directory.CreateDirectory(_root);
+        var zip = Path.Combine(_root, "payload.zip");
+        using var archive = ZipFile.Open(zip, ZipArchiveMode.Create);
+        foreach (var folder in folders)
+        {
+            var exe = folder == "server" ? "PdmServer.exe" : "PdmExplorer.exe";
+            using (var w = new StreamWriter(archive.CreateEntry($"{folder}/{exe}").Open())) w.Write("exe " + folder);
+            using (var w = new StreamWriter(archive.CreateEntry($"{folder}/runtimes/win-x64/native/x.dll").Open())) w.Write("dll");
+        }
+        return zip;
+    }
+
+    private SetupOptions Sandbox(SetupMode mode) => SetupCommandLine.Parse([$"/sandbox={_root}", $"/mode={mode}"]).Options;
+
+    [Fact]
+    public async Task Probeinstallation_Server_und_Arbeitsplatz()
+    {
+        var o = Sandbox(SetupMode.Complete);
+        var sys = new SandboxSystem(_log.Add);
+
+        await new Installer(o, sys, _log.Add, FakePayload("server", "explorer")).InstallAsync(CancellationToken.None);
+
+        Assert.True(File.Exists(o.ServerExe));
+        Assert.True(File.Exists(Path.Combine(o.ServerProgramDirectory, "runtimes", "win-x64", "native", "x.dll")));
+        Assert.True(File.Exists(o.ExplorerExe));
+        Assert.True(Directory.Exists(o.VaultDirectory));
+
+        using var server = JsonDocument.Parse(File.ReadAllText(o.ServerConfigFile));
+        var pdm = server.RootElement.GetProperty("Pdm");
+        Assert.Equal("Sqlite", pdm.GetProperty("Database").GetProperty("Provider").GetString());
+        Assert.Equal(o.VaultDirectory, pdm.GetProperty("Vault").GetProperty("Path").GetString());
+        Assert.Equal("http://*:5189", pdm.GetProperty("Server").GetProperty("Urls").GetString());
+        Assert.Contains("pdm.db", server.RootElement.GetProperty("ConnectionStrings").GetProperty("Pdm").GetString());
+
+        using var client = JsonDocument.Parse(File.ReadAllText(o.ClientConfigFile));
+        Assert.Equal("http://localhost:5189/", client.RootElement.GetProperty("Server").GetString());
+
+        // Reihenfolge: Dienst vor den Ordnerrechten (virtuelles Konto existiert erst danach), Start zuletzt
+        var create = sys.Actions.FindIndex(a => a.StartsWith("Dienst anlegen"));
+        var grant = sys.Actions.FindIndex(a => a.StartsWith("Rechte"));
+        var start = sys.Actions.FindIndex(a => a.StartsWith("Dienst starten"));
+        Assert.True(create >= 0 && create < grant && grant < start);
+        Assert.Contains(sys.Actions, a => a.StartsWith("Firewall: PDM W+E Server, Port 5189"));
+        Assert.Contains(sys.Actions, a => a.StartsWith("Datei schützen") && a.EndsWith("server.json"));
+        Assert.Contains(sys.Actions, a => a.Contains("PDM W+E Explorer.lnk"));
+        Assert.Contains(sys.Actions, a => a.StartsWith("Apps und Features"));
+        Assert.True(File.Exists(o.UninstallScript));
+    }
+
+    [Fact]
+    public async Task Probeinstallation_nur_Arbeitsplatz_ohne_Server()
+    {
+        var o = Sandbox(SetupMode.Workstation) with { ServerUrl = "http://pdm-server:5189" };
+        var sys = new SandboxSystem(_log.Add);
+
+        await new Installer(o, sys, _log.Add, FakePayload("server", "explorer")).InstallAsync(CancellationToken.None);
+
+        Assert.True(File.Exists(o.ExplorerExe));
+        Assert.False(Directory.Exists(o.ServerProgramDirectory));
+        Assert.False(File.Exists(o.ServerConfigFile));
+        Assert.DoesNotContain(sys.Actions, a => a.StartsWith("Dienst") || a.StartsWith("Firewall"));
+        using var client = JsonDocument.Parse(File.ReadAllText(o.ClientConfigFile));
+        Assert.Equal("http://pdm-server:5189/", client.RootElement.GetProperty("Server").GetString());
+        Assert.DoesNotContain("sc.exe", File.ReadAllText(o.UninstallScript));
+    }
+
+    [Fact]
+    public async Task Taegliche_Sicherung_wird_als_Aufgabe_eingerichtet()
+    {
+        var o = Sandbox(SetupMode.Complete) with { BackupTarget = Path.Combine(_root, "Sicherung"), BackupTime = "21:30" };
+        var sys = new SandboxSystem(_log.Add);
+
+        await new Installer(o, sys, _log.Add, FakePayload("server", "explorer")).InstallAsync(CancellationToken.None);
+
+        var task = Assert.Single(sys.Actions, a => a.StartsWith("Aufgabe:"));
+        Assert.Contains("21:30", task);
+        Assert.Contains("backup \"" + o.BackupTarget + "\"", task);
+    }
+
+    [Fact]
+    public async Task Vorhandene_Einstellungen_werden_vor_dem_Ueberschreiben_gesichert()
+    {
+        var o = Sandbox(SetupMode.Server);
+        Directory.CreateDirectory(o.DataDirectory);
+        File.WriteAllText(o.ServerConfigFile, "{\"alt\":true}");
+
+        await new Installer(o, new SandboxSystem(_log.Add), _log.Add, FakePayload("server")).InstallAsync(CancellationToken.None);
+
+        var kept = Assert.Single(Directory.GetFiles(o.DataDirectory, "server.json.vorher-*"));
+        Assert.Equal("{\"alt\":true}", File.ReadAllText(kept));
+    }
+
+    [Fact]
+    public void Deinstallation_entfernt_Programme_aber_keine_Daten()
+    {
+        var o = new SetupOptions { InstallDirectory = @"C:\Program Files\PDM W+E", VaultDirectory = @"D:\PDM\Tresor" };
+
+        var script = UninstallScript.Create(o);
+
+        Assert.Contains("sc.exe delete PdmWE", script);
+        Assert.Contains("advfirewall firewall delete rule name='PDM W+E Server'", script);
+        Assert.Contains(@"Remove-Item -LiteralPath 'C:\Program Files\PDM W+E' -Recurse", script);
+        Assert.DoesNotContain(@"Remove-Item -LiteralPath 'D:\PDM\Tresor'", script);
+        Assert.DoesNotContain("drop database", script, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(@"Tresor: D:\PDM\Tresor", script);
+    }
+
+    [Fact]
+    public void Payload_mit_Backslash_Eintraegen_wird_entpackt()
+    {
+        // So schreibt Windows PowerShell 5.1 (ZipFile.CreateFromDirectory) die Eintraege - beim ersten Probelauf: 0 Dateien
+        Directory.CreateDirectory(_root);
+        var zip = Path.Combine(_root, "ps51.zip");
+        using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
+        using (var w = new StreamWriter(archive.CreateEntry(@"server\runtimes\PdmServer.exe").Open())) w.Write("x");
+
+        using var payload = Payload.Open(zip);
+
+        Assert.Equal(1, payload.Extract("server", Path.Combine(_root, "ziel")));
+        Assert.True(File.Exists(Path.Combine(_root, "ziel", "runtimes", "PdmServer.exe")));
+    }
+
+    [Fact]
+    public void Payload_mit_Pfad_ausserhalb_des_Ziels_wird_abgelehnt()
+    {
+        Directory.CreateDirectory(_root);
+        var zip = Path.Combine(_root, "boese.zip");
+        using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
+        using (var w = new StreamWriter(archive.CreateEntry("server/../../ausserhalb.txt").Open())) w.Write("x");
+
+        using var payload = Payload.Open(zip);
+
+        Assert.Throws<InvalidOperationException>(() => payload.Extract("server", Path.Combine(_root, "ziel")));
+        Assert.False(File.Exists(Path.Combine(_root, "ausserhalb.txt")));
+    }
+
+    [Theory]
+    [InlineData(SetupMode.Workstation, "", "Serveradresse")]
+    [InlineData(SetupMode.Complete, "", "Passwort")]
+    public void Pruefung_der_Eingaben(SetupMode mode, string serverUrl, string expected)
+    {
+        var o = new SetupOptions { Mode = mode, ServerUrl = serverUrl };
+
+        Assert.Contains(o.Validate(), e => e.Contains(expected));
+    }
+
+    [Fact]
+    public void Datenbanknamen_sind_eingeschraenkt()
+    {
+        var o = new SetupOptions { Postgres = new PostgresOptions(AdminPassword: "x", Database: "pdm'; drop") };
+
+        Assert.Contains(o.Validate(), e => e.StartsWith("Datenbankname"));
+    }
+
+    [Fact]
+    public void Kommandozeile_liest_Optionen_und_Passwort_nur_aus_Umgebungsvariable()
+    {
+        Environment.SetEnvironmentVariable("PDM_TEST_PG", "geheim");
+        var cmd = SetupCommandLine.Parse(["/quiet", "/mode=server", "/db=postgres", "/pghost=db01", "/pgport=5433", "/pgpasswordenv=PDM_TEST_PG",
+            @"/vault=D:\Tresor", "/port=5200", @"/backup=\\nas\pdm", "/log=C:\\Temp\\s.log"]);
+
+        Assert.True(cmd.Quiet);
+        Assert.Equal(SetupMode.Server, cmd.Options.Mode);
+        Assert.Equal(DatabaseKind.Postgres, cmd.Options.Database);
+        Assert.Equal("db01", cmd.Options.Postgres.Host);
+        Assert.Equal(5433, cmd.Options.Postgres.Port);
+        Assert.Equal("geheim", cmd.Options.Postgres.AdminPassword);
+        Assert.Equal(@"D:\Tresor", cmd.Options.VaultDirectory);
+        Assert.Equal(5200, cmd.Options.Port);
+        Assert.Equal(@"\\nas\pdm", cmd.Options.BackupTarget);
+        Assert.False(cmd.Options.Sandbox);
+    }
+
+    [Fact]
+    public void Generiertes_Datenbankpasswort_ist_lang_und_ohne_Sonderzeichen()
+    {
+        var a = PostgresSetup.NewPassword();
+        var b = PostgresSetup.NewPassword();
+
+        Assert.Equal(32, a.Length);
+        Assert.NotEqual(a, b);
+        Assert.True(a.All(char.IsAsciiLetterOrDigit));
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
+    }
+}

@@ -2,12 +2,44 @@ using Microsoft.AspNetCore.Authentication.Negotiate;
 using Microsoft.EntityFrameworkCore;
 using Pdm.Contracts;
 using Pdm.Server.Api;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using Pdm.Server.Data;
+using Pdm.Server.Hosting;
 using Pdm.Server.Services;
 using Pdm.Server.Storage;
 
-var builder = WebApplication.CreateBuilder(args);
+// Wartungsbefehle (backup, restore, verify, version) laufen ohne Webserver, siehe ServerCli.
+var (command, commandArgs, hostArgs) = ServerCli.Split(args);
+
+// Als Programm gestartet (Dienst, Befehl, Konsole) ist das aktuelle Verzeichnis beliebig (z. B. System32):
+// Einstellungen immer neben der exe lesen. In den Tests (WebApplicationFactory) bestimmt die Testumgebung den Ordner.
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = hostArgs,
+    ContentRootPath = System.Reflection.Assembly.GetEntryAssembly() == typeof(Program).Assembly ? AppContext.BaseDirectory : null,
+});
 var config = builder.Configuration;
+
+// ---- Installation (Erweiterungsplan §9): Einstellungen aus ProgramData, Windows-Dienst, Protokolldatei
+builder.Host.UseWindowsService(o => o.ServiceName = PdmPaths.ServiceName);
+if (builder.Environment.IsProduction())
+{
+    // Nach appsettings.json, aber VOR Umgebungsvariablen und Kommandozeile: Diese duerfen server.json uebersteuern.
+    var sources = ((IConfigurationBuilder)config).Sources;
+    var afterAppSettings = sources.Select((s, i) => (s, i))
+        .LastOrDefault(x => x.s is Microsoft.Extensions.Configuration.Json.JsonConfigurationSource j && j.Path?.StartsWith("appsettings", StringComparison.OrdinalIgnoreCase) == true).i + 1;
+    var serverJson = new Microsoft.Extensions.Configuration.Json.JsonConfigurationSource { Path = PdmPaths.ServerConfigFile, Optional = true, ReloadOnChange = false };
+    serverJson.ResolveFileProvider();
+    sources.Insert(afterAppSettings, serverJson);
+}
+if (config["Pdm:Server:Urls"] is { Length: > 0 } urls && command is null)
+{
+    builder.WebHost.UseUrls(urls.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+}
+if (config["Pdm:Logging:Directory"] is { Length: > 0 } logDirectory)
+{
+    builder.Logging.AddProvider(new FileLoggerProvider(Environment.ExpandEnvironmentVariables(logDirectory), command is null ? "server" : command));
+}
 
 // ---- Datenbank: PostgreSQL (Betrieb) oder SQLite (lokale Entwicklung/Tests ohne Datenbankserver)
 var provider = config["Pdm:Database:Provider"] ?? "Postgres";
@@ -28,7 +60,8 @@ builder.Services.AddDbContext<PdmDbContext>(o =>
 
 // ---- Tresor
 var vaultPath = Environment.ExpandEnvironmentVariables(config["Pdm:Vault:Path"] ?? throw new InvalidOperationException("Pdm:Vault:Path fehlt."));
-builder.Services.AddSingleton<IBlobStore>(_ => new FileSystemBlobStore(vaultPath));
+builder.Services.AddSingleton(_ => new FileSystemBlobStore(vaultPath));
+builder.Services.AddSingleton<IBlobStore>(sp => sp.GetRequiredService<FileSystemBlobStore>());
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<NumberService>();
@@ -36,6 +69,7 @@ builder.Services.AddScoped<CheckInService>();
 builder.Services.AddScoped<LifecycleService>();
 builder.Services.AddScoped<ProjectService>();
 builder.Services.AddScoped<FieldService>();
+builder.Services.AddScoped<BackupService>();
 builder.Services.Configure<LifecycleOptions>(config.GetSection("Pdm:Lifecycle"));
 
 // ---- Anmeldung: Windows-Anmeldung (Kerberos/NTLM). Kein eigenes Passwortmanagement.
@@ -48,6 +82,12 @@ builder.Services.ConfigureHttpJsonOptions(o => PdmJson.Apply(o.SerializerOptions
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 64L * 1024 * 1024);
 
 var app = builder.Build();
+
+if (command is not null)
+{
+    // Vor dem Anlegen/Migrieren der Datenbank: "restore" braucht eine leere Datenbank.
+    return await ServerCli.RunAsync(command, commandArgs, app.Services);
+}
 
 // ---- Fachliche Fehler einheitlich als PdmProblem zurueckgeben
 app.Use(async (ctx, next) =>
@@ -79,11 +119,18 @@ using (var scope = app.Services.CreateScope())
     else if (config.GetValue("Pdm:Database:MigrateOnStartup", false)) await db.Database.MigrateAsync();
 }
 
-app.MapGet("/health", () => Results.Ok(new { status = "ok", version = typeof(Program).Assembly.GetName().Version?.ToString() }))
+var serverVersion = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "?";
+app.MapGet("/health", () => Results.Ok(new { status = "ok", version = serverVersion })).AllowAnonymous();
+
+// Ohne Anmeldung: Setup (Verbindungstest) und Versionspruefung der Arbeitsplaetze
+app.MapGet("/api/info", (PdmDbContext db) => new ServerInfo(PdmPaths.ProductName, serverVersion, PdmApiInfo.ApiLevel, Environment.MachineName,
+        db.Database.IsSqlite() ? "SQLite" : "PostgreSQL"))
    .AllowAnonymous();
 app.MapPdmApi();
 
-app.Run();
+app.Logger.LogInformation("{Product} Server {Version} startet (Dienst: {Service})", PdmPaths.ProductName, serverVersion, WindowsServiceHelpers.IsWindowsService());
+await app.RunAsync();
+return 0;
 
 /// <summary>Fuer WebApplicationFactory in den Tests.</summary>
 public partial class Program;

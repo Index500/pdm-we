@@ -104,5 +104,11 @@ public sealed class FileSystemBlobStore : IBlobStore
         return new FileStream(PathOf(hash), FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
     }
 
-    private string PathOf(string hash) => Path.Combine(_root, hash[..2], hash[2..4], hash);
+    /// <summary>Wurzelordner des Tresors.</summary>
+    public string Root => _root;
+
+    public string PathOf(string hash) => Path.Combine(_root, RelativePath(hash));
+
+    /// <summary>Ablage relativ zur Wurzel: ab/cd/abcd...ef (gleich in Tresor und Sicherung).</summary>
+    public static string RelativePath(string hash) => Path.Combine(hash[..2], hash[2..4], hash);
 }

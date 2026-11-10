@@ -5,9 +5,11 @@
     <Project Path="src/Pdm.Contracts/Pdm.Contracts.csproj" />
     <Project Path="src/Pdm.Explorer/Pdm.Explorer.csproj" />
     <Project Path="src/Pdm.Server/Pdm.Server.csproj" />
+    <Project Path="src/Pdm.Setup/Pdm.Setup.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Pdm.Client.Windows.Tests/Pdm.Client.Windows.Tests.csproj" />
     <Project Path="tests/Pdm.Server.Tests/Pdm.Server.Tests.csproj" />
+    <Project Path="tests/Pdm.Setup.Tests/Pdm.Setup.Tests.csproj" />
   </Folder>
 </Solution>

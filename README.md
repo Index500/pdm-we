@@ -14,13 +14,16 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 | `src/Pdm.Server` | PDM-Server: ASP.NET Core (.NET 10), EF Core (PostgreSQL / SQLite), Dateitresor, Windows-Anmeldung |
 | `src/Pdm.Client.Core` | Client-Bibliothek für Add-ins und Explorer (`net48` für HiCAD, `net8.0` für Inventor) |
 | `src/Pdm.Client.Windows` | Windows-Bausteine: Vorschaubilder (Windows-Shell), Inventor-Dateien über Apprentice, Einchecken aus dem Arbeitsordner |
+| `src/Pdm.Setup` | Setup (eine exe): Server als Windows-Dienst, Explorer, PostgreSQL/SQLite, Firewall, Update, Deinstallation; Probeinstallation `/sandbox` |
+| `build/Build-Setup.ps1` | Baut `artifacts\PDM-WE-Setup-<Version>.exe` (Tests, Veröffentlichen, Prüfsumme) |
 | `src/Pdm.Explorer` | PDM-Explorer (WPF): Projekte, Suche mit Miniaturen, Vorschau, PDM-Felder, Versionen, Referenzen, Verwendungsnachweis, Zeichnungen, Blätter, Protokoll, Einchecken, Aus-/Einchecken, Freigabe |
 | `tests/Pdm.Client.Windows.Tests` | Tests der Windows-Bausteine (Vorschau, Arbeitsbereich, Check-in-Vorbereitung) |
+| `tests/Pdm.Setup.Tests` | Tests des Setups (Probeinstallation, Einstellungen, Deinstallation, Kommandozeile) |
 | `tests/Pdm.Server.Tests` | End-to-End-Tests: echte Client-Bibliothek gegen echten Server |
 | [src/HiCad.PdmSpike](src/HiCad.PdmSpike/README.md) | Technischer Spike HiCAD 2026 inkl. Prüfprotokoll |
 | [src/Inventor.PdmSpike](src/Inventor.PdmSpike/README.md) | Technischer Spike Inventor 2025 inkl. Prüfprotokoll |
 
-## Stand (10.11.2026)
+## Stand (11.11.2026)
 
 - Konzept v0.3, beide CAD-Anbindungen technisch nachgewiesen
 - **Phase 1 (Kern & Tresor) begonnen:** Server mit Datenmodell, inhaltsadressiertem Tresor, transaktionalem Check-in, Versionen, Referenzen „wie gespeichert“, Verwendungsnachweis, Sperren, Nummernkreisen und Protokoll. Rauchtest mit Windows-Anmeldung und echten Inventor-Dateien bestanden.
@@ -28,7 +31,8 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 - **Explorer** als erste Oberfläche, am laufenden Server mit echten Inventor-Dateien bedient.
 - **Projekte + Feld-Mapping (E1) und Vorschau (E2)** aus dem [Erweiterungsplan](docs/Plan-Erweiterung-Zeichnungen-Ableitungen-Attribute.md): Projektnummer, Kunde, Bezeichnung einmal eingeben, Dokumente werden über den Auftragsordner zugeordnet, Felder zeigen Abgleich mit der Datei; Miniaturen und Vorschau; „Einchecken …“ mit automatischen Inventor-Referenzen.
 - **Zeichnungen (E3):** Modellbezug der Inventor-Zeichnung (aktuell / veraltet), Freigabe eines Modells nur zusammen mit seiner Zeichnung (abschaltbar über `Pdm:Lifecycle:RequireDrawingsWithModel`), Blätter je Version (Format, Lage, Maßstab, Ansichten). Explorer-Reiter „Zeichnungen“/„Modelle“ und „Blätter“. Praxistest mit Auftrag 25031 bestanden.
-- **69 Tests grün** (52 Server-E2E, 17 Windows-Client), Build ohne Warnungen.
+- **Installationspaket (I1):** `PDM-WE-Setup-0.5.0.exe` installiert Server (Windows-Dienst) und Explorer ohne vorinstalliertes .NET; Sichern/Wiederherstellen/Prüfen per `PdmServer.exe backup|restore|verify`. Probeinstallation bestanden, die echte Installation mit Adminrechten steht noch aus.
+- **88 Tests grün** (59 Server-E2E, 17 Windows-Client, 12 Setup), Build ohne Warnungen.
 
 ## Bauen, testen, starten
 
@@ -36,6 +40,12 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 dotnet build PdmWE.slnx
 dotnet test PdmWE.slnx
 dotnet run --project src/Pdm.Server --launch-profile http
+```
+
+Setup bauen (Ergebnis in `artifacts\`, unsigniert):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build\Build-Setup.ps1
 ```
 
 Explorer starten (Server muss laufen): `dotnet run --project src/Pdm.Explorer`. Andere Serveradresse: `--server=http://…` oder Umgebungsvariable `PDM_SERVER`.

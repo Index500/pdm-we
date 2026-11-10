@@ -73,6 +73,9 @@ public sealed class PdmClient(HttpClient http)
 
     // ------------------------------------------------------------------ Einchecken und Abfragen
 
+    /// <summary>Serverinfo ohne Anmeldung (Version, Schnittstellenstand).</summary>
+    public Task<ServerInfo> GetServerInfoAsync(CancellationToken ct = default) => GetAsync<ServerInfo>("api/info", ct);
+
     public Task<CheckInResult> CheckInAsync(CheckInRequest request, CancellationToken ct = default) =>
         PostAsync<CheckInResult>("api/checkin", request, ct);
 

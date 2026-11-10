@@ -30,3 +30,6 @@ live/
 # Windows
 Thumbs.db
 desktop.ini
+
+# Setup-Build (build/Build-Setup.ps1)
+artifacts/

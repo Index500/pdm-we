@@ -22,10 +22,13 @@ public sealed partial class MainViewModel : ObservableObject
     public MainViewModel(PdmClient client, Uri server)
     {
         _client = client;
-        ServerText = $"Server: {server}   Benutzer: {Environment.UserDomainName}\\{Environment.UserName}";
+        _serverText = $"Server: {server}   Benutzer: {Environment.UserDomainName}\\{Environment.UserName}";
     }
 
-    public string ServerText { get; }
+    [ObservableProperty] private string _serverText;
+
+    /// <summary>Version dieses Arbeitsplatzes (fuer die Pruefung gegen den Server).</summary>
+    public static string ClientVersion => typeof(MainViewModel).Assembly.GetName().Version?.ToString(3) ?? "?";
 
     public ObservableCollection<ProjectItem> Projects { get; } = new();
     public ObservableCollection<DocumentRow> Documents { get; } = new();
@@ -72,9 +75,27 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private Task StartAsync() => RunAsync("Lade Projekte ...", async () =>
     {
+        await CheckServerVersionAsync();
         await ReloadProjectsAsync(null);
         await SearchCoreAsync();
     });
+
+    /// <summary>
+    /// Passt dieser Arbeitsplatz zum Server? Bei anderem Schnittstellenstand ein klarer Hinweis statt spaeterer
+    /// unverstaendlicher Fehler (Erweiterungsplan §9.3).
+    /// </summary>
+    private async Task CheckServerVersionAsync()
+    {
+        var info = await _client.GetServerInfoAsync();
+        ServerText += $"   ·   Server {info.Version}, Arbeitsplatz {ClientVersion}";
+        if (info.ApiLevel != PdmApiInfo.ApiLevel)
+        {
+            var what = info.ApiLevel > PdmApiInfo.ApiLevel ? "Bitte diesen Arbeitsplatz aktualisieren" : "Bitte den Server aktualisieren";
+            MessageBox.Show(
+                $"Arbeitsplatz ({ClientVersion}) und Server ({info.Version}) passen nicht zusammen.\n\n{what} (Setup erneut ausführen).",
+                "PDM W+E – Version", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
 
     [RelayCommand]
     private Task SearchAsync() => RunAsync("Suche ...", SearchCoreAsync);
