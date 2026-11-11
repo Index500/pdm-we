@@ -35,7 +35,7 @@
                     </Border>
 
                     <StackPanel x:Name="NewInstallPanel">
-                        <GroupBox Header="Was soll auf diesem Rechner installiert werden?">
+                        <GroupBox x:Name="ModeGroup" Header="Was soll auf diesem Rechner installiert werden?">
                             <StackPanel>
                                 <RadioButton x:Name="ModeComplete" GroupName="Mode" IsChecked="True" Checked="OnModeChanged"
                                              Content="Server und Arbeitsplatz (empfohlen für den Start, z. B. auf dem CAD-Rechner)" />
@@ -111,20 +111,34 @@
                             </Grid>
                         </GroupBox>
 
-                        <GroupBox x:Name="WorkstationGroup" Header="Arbeitsplatz" Visibility="Collapsed">
+                        <GroupBox x:Name="WorkstationGroup" Header="Arbeitsplatz">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="170" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <Label Content="Serveradresse" />
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Label x:Name="ServerUrlLabel" Content="Serveradresse" />
                                 <TextBox Grid.Column="1" x:Name="ServerUrl" Text="http://pdm-server:5189/" />
-                                <Button Grid.Column="2" Content="Verbindung testen" Margin="6,2,0,2" Click="OnTestServer" />
+                                <Button Grid.Column="2" x:Name="TestServerButton" Content="Verbindung testen" Margin="6,2,0,2" Click="OnTestServer" />
+                                <Label Grid.Row="1" Content="Ableitungen" />
+                                <CheckBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" x:Name="InstallWorker" VerticalAlignment="Center"
+                                          Content="Worker auf diesem Rechner (erzeugt PDF, DWG, STEP, DXF mit Inventor)" Checked="OnWorkerChanged" Unchecked="OnWorkerChanged" />
+                                <Label Grid.Row="2" Content="Ordner „Aufträge“" />
+                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="OrderFolder" />
+                                <Button Grid.Row="2" Grid.Column="2" Content="…" MinWidth="32" Padding="6,2" Margin="6,2,0,2" Click="OnBrowseOrders" />
+                                <TextBlock Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" x:Name="WorkerHint" TextWrapping="Wrap" Foreground="#5A6B7F" FontSize="12" Margin="0,0,0,4"
+                                           Text="Freigegebene Ableitungen werden zusätzlich neben die Quelldatei in den Auftragsordner kopiert (z. B. 25031_rev.001.pdf), ältere Stände wandern in „Veraltet“. Leer lassen = nur im PDM." />
                             </Grid>
                         </GroupBox>
 
-                        <GroupBox Header="Programmordner">
+                        <GroupBox x:Name="InstallDirGroup" Header="Programmordner">
                             <TextBox x:Name="InstallDir" />
                         </GroupBox>
                     </StackPanel>

@@ -70,6 +70,8 @@ builder.Services.AddScoped<LifecycleService>();
 builder.Services.AddScoped<ProjectService>();
 builder.Services.AddScoped<FieldService>();
 builder.Services.AddScoped<BackupService>();
+builder.Services.AddScoped<DerivativeService>();
+builder.Services.Configure<DerivativeOptions>(config.GetSection("Pdm:Derivatives"));
 builder.Services.Configure<LifecycleOptions>(config.GetSection("Pdm:Lifecycle"));
 
 // ---- Anmeldung: Windows-Anmeldung (Kerberos/NTLM). Kein eigenes Passwortmanagement.

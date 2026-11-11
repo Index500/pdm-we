@@ -232,6 +232,37 @@ public static class PdmApi
             return docs.Select(ToSummary).ToList();
         });
 
+        // ---------------------------------------------------------------- Ableitungen und Auftraege (E4)
+        api.MapPost("/derivatives", async (DeriveRequest req, DerivativeService svc, ClaimsPrincipal user, CancellationToken ct) =>
+            (await svc.RequestAsync(req, UserName(user), ct)).Select(DerivativeService.ToInfo).ToList());
+
+        api.MapGet("/documents/{id:guid}/derivatives", (Guid id, DerivativeService svc, CancellationToken ct) => svc.DerivativesAsync(id, ct));
+
+        api.MapGet("/jobs", (Guid? documentId, bool? open, int? take, DerivativeService svc, CancellationToken ct) =>
+            svc.JobsAsync(documentId, open == true, take ?? 200, ct));
+
+        api.MapPost("/jobs/{id:guid}/cancel", async (Guid id, DerivativeService svc, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await svc.CancelAsync(id, UserName(user), ct);
+            return Results.NoContent();
+        });
+
+        // Worker: Auftrag holen (204 = nichts zu tun), Ergebnis oder Fehler melden
+        api.MapPost("/worker/claim", async (ClaimRequest req, DerivativeService svc, ClaimsPrincipal user, CancellationToken ct) =>
+            await svc.ClaimAsync(req, UserName(user), ct) is { } work ? Results.Ok(work) : Results.NoContent());
+
+        api.MapPost("/worker/jobs/{id:guid}/complete", async (Guid id, JobResult result, DerivativeService svc, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            var d = await svc.CompleteAsync(id, result, UserName(user), ct);
+            return Results.Ok(new { derivativeId = d.Id });
+        });
+
+        api.MapPost("/worker/jobs/{id:guid}/fail", async (Guid id, JobFailure failure, DerivativeService svc, CancellationToken ct) =>
+        {
+            await svc.FailAsync(id, failure, ct);
+            return Results.NoContent();
+        });
+
         // ---------------------------------------------------------------- Nummernkreise, Protokoll
         api.MapPost("/numbers/{key}/next", async (string key, NumberService numbers, CancellationToken ct) =>
             new NextNumberResponse(key.ToUpperInvariant(), await numbers.NextAsync(key, ct)));

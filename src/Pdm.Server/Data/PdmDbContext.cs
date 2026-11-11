@@ -16,6 +16,10 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
 
     public DbSet<DocumentSheet> DocumentSheets => Set<DocumentSheet>();
 
+    public DbSet<Job> Jobs => Set<Job>();
+
+    public DbSet<Derivative> Derivatives => Set<Derivative>();
+
     public DbSet<FileBlob> FileBlobs => Set<FileBlob>();
 
     public DbSet<NumberSequence> NumberSequences => Set<NumberSequence>();
@@ -113,6 +117,36 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.HasIndex(x => x.ChildVersionId);
             e.HasIndex(x => new { x.ParentVersionId, x.ChildVersionId }).IsUnique();
             e.HasOne(x => x.ChildVersion).WithMany().HasForeignKey(x => x.ChildVersionId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<Job>(e =>
+        {
+            e.ToTable("jobs");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Format).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Trigger).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.CreatedBy).HasMaxLength(128);
+            e.Property(x => x.Worker).HasMaxLength(128);
+            e.Property(x => x.Message).HasMaxLength(4000);
+            e.Property(x => x.Revision).IsConcurrencyToken();
+            e.HasIndex(x => new { x.Status, x.CreatedAtUtc });
+            e.HasIndex(x => x.DocumentId);
+            e.HasOne(x => x.Document).WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<Derivative>(e =>
+        {
+            e.ToTable("derivatives");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Format).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Revision).HasMaxLength(8);
+            e.Property(x => x.FileName).HasMaxLength(260).IsRequired();
+            e.Property(x => x.BlobHash).HasMaxLength(64).IsRequired();
+            e.Property(x => x.CreatedBy).HasMaxLength(128);
+            e.Property(x => x.Generator).HasMaxLength(128);
+            e.HasIndex(x => new { x.DocumentId, x.VersionNumber, x.Format });
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<FileBlob>(e =>

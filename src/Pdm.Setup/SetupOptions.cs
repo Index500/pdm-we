@@ -43,12 +43,26 @@ public sealed record SetupOptions
 
     public string BackupTime { get; init; } = "21:00";
 
+    /// <summary>Worker fuer Ableitungen (braucht Inventor auf diesem Rechner, Entscheidung 8: der CAD-Rechner).</summary>
+    public bool InstallWorker { get; init; } = InventorInstalled;
+
+    /// <summary>Ordner mit den Auftragsordnern (z. B. „…\Aufträge“): Dorthin kopiert der Worker freigegebene PDF/DWG/STEP/DXF.</summary>
+    public string OrderFolder { get; init; } = "";
+
+    public static bool InventorInstalled => Type.GetTypeFromProgID("Inventor.Application") is not null;
+
     /// <summary>Probeinstallation: nur Dateien und Einstellungen, kein Dienst, keine Firewall, keine Registry (fuer Tests, ohne Adminrechte).</summary>
     public bool Sandbox { get; init; }
 
     public bool HasServer => Mode is SetupMode.Complete or SetupMode.Server;
 
     public bool HasExplorer => Mode is SetupMode.Complete or SetupMode.Workstation;
+
+    public bool HasWorker => HasExplorer && InstallWorker;
+
+    public string WorkerProgramDirectory => Path.Combine(InstallDirectory, "Worker");
+
+    public string WorkerExe => Path.Combine(WorkerProgramDirectory, "PdmWorker.exe");
 
     public string ServerProgramDirectory => Path.Combine(InstallDirectory, "Server");
 

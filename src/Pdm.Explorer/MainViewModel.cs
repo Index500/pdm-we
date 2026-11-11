@@ -39,6 +39,17 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<WhereUsedEntry> WhereUsed { get; } = new();
     public ObservableCollection<DrawingRow> Drawings { get; } = new();
     public ObservableCollection<SheetRow> Sheets { get; } = new();
+    public ObservableCollection<DerivativeRow> Derivatives { get; } = new();
+    public ObservableCollection<JobRow> DocumentJobs { get; } = new();
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(OpenDerivativeCommand), nameof(SaveDerivativeCommand))]
+    private DerivativeRow? _selectedDerivative;
+
+    [ObservableProperty] private string _derivativesHeader = "Ableitungen";
+
+    /// <summary>Fuer das Fenster „Aufträge“.</summary>
+    public PdmClient Client => _client;
 
     /// <summary>Kopf der Zeichnungsspalte: bei einer Zeichnung sind es die Modelle.</summary>
     [ObservableProperty] private string _drawingsHeader = "Zeichnungen";
@@ -278,6 +289,77 @@ public sealed partial class MainViewModel : ObservableObject
 
     private bool CanDownload() => Selected?.Summary is { LatestVersion: > 0 };
 
+    // ------------------------------------------------------------------ Ableitungen (E4)
+
+    /// <summary>Ableitungen fuer die markierten Dokumente anfordern. Parameter: "Standard", "Pdf", "Dwg", "Step" oder "Dxf".</summary>
+    [RelayCommand(CanExecute = nameof(CanDerive))]
+    private Task DeriveAsync(string? format) => RunAsync("Fordere Ableitungen an ...", async () =>
+    {
+        var formats = Enum.TryParse<DerivativeFormat>(format, out var f) ? new[] { f } : null;
+        var jobs = await _client.RequestDerivativesAsync(_selection.Select(d => d.Id), formats);
+        Status = $"{jobs.Count} Auftrag/Aufträge an den Worker: {string.Join(", ", jobs.Select(j => $"{j.FileName} → {Texts.Format(j.Format)}"))}";
+        await LoadDerivativesAsync(Selected?.Summary);
+    });
+
+    private bool CanDerive() => _selection.Count > 0 && !IsBusy;
+
+    [RelayCommand(CanExecute = nameof(HasDerivative))]
+    private Task OpenDerivativeAsync() => RunAsync("Öffne ...", async () =>
+    {
+        var d = SelectedDerivative!.Info;
+        var dir = Path.Combine(Path.GetTempPath(), "PDM W+E", "Ableitungen", d.Id.ToString("N"));
+        var path = Path.Combine(dir, d.FileName);
+        if (!File.Exists(path)) await _client.DownloadBlobAsync(d.BlobHash, path);
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+        Status = $"Geöffnet: {d.FileName} ({(d.Current ? "aktuell" : "VERALTET")})";
+    });
+
+    [RelayCommand(CanExecute = nameof(HasDerivative))]
+    private Task SaveDerivativeAsync() => RunAsync("Speichere ...", async () =>
+    {
+        var d = SelectedDerivative!.Info;
+        var dialog = new SaveFileDialog { FileName = d.FileName, Title = $"{d.FileName} speichern unter" };
+        if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
+        await _client.DownloadBlobAsync(d.BlobHash, dialog.FileName);
+        Status = $"{d.FileName} gespeichert: {dialog.FileName}";
+    });
+
+    private bool HasDerivative() => SelectedDerivative is not null;
+
+    [RelayCommand]
+    private void ShowJobs() => new JobsWindow(_client) { Owner = Application.Current.MainWindow }.Show();
+
+    private async Task LoadDerivativesAsync(DocumentSummary? doc)
+    {
+        Derivatives.Clear();
+        DocumentJobs.Clear();
+        if (doc is null) return;
+        var derivatives = await _client.GetDerivativesAsync(doc.Id);
+        var jobs = await _client.GetJobsAsync(doc.Id, take: 50);
+        if (Selected?.Summary.Id != doc.Id) return;
+        foreach (var d in derivatives) Derivatives.Add(new DerivativeRow(d));
+        foreach (var j in jobs) DocumentJobs.Add(new JobRow(j));
+        var open = jobs.Count(j => j.Status is JobStatus.Queued or JobStatus.Running);
+        DerivativesHeader = $"Ableitungen ({derivatives.Count(d => d.Current)})" + (open > 0 ? $" · {open} offen" : "");
+        if (open > 0) _jobPoll.Start(); else _jobPoll.Stop();
+    }
+
+    /// <summary>Solange Auftraege des gewaehlten Dokuments offen sind, alle 5 s nachsehen.</summary>
+    private readonly System.Windows.Threading.DispatcherTimer _jobPoll = new() { Interval = TimeSpan.FromSeconds(5) };
+
+    private bool _jobPollHooked;
+
+    private void HookJobPoll()
+    {
+        if (_jobPollHooked) return;
+        _jobPollHooked = true;
+        _jobPoll.Tick += async (_, _) =>
+        {
+            try { await LoadDerivativesAsync(Selected?.Summary); }
+            catch (Exception) { _jobPoll.Stop(); }
+        };
+    }
+
     // ------------------------------------------------------------------ Details und Bilder
 
     private int _loadToken;
@@ -308,6 +390,7 @@ public sealed partial class MainViewModel : ObservableObject
             var previewTask = LoadImageAsync(doc.Id, doc.PreviewHash);
             var drawingsTask = _client.GetDrawingsAsync(doc.Id);
             var sheetsTask = doc.Kind == DocumentKind.Drawing ? _client.GetSheetsAsync(doc.Id) : Task.FromResult<IReadOnlyList<SheetInfo>>([]);
+            HookJobPoll();
             var detail = await detailTask;
             var whereUsed = await whereUsedTask;
             var audit = await auditTask;
@@ -333,6 +416,7 @@ public sealed partial class MainViewModel : ObservableObject
             foreach (var d in drawings) Drawings.Add(new DrawingRow(d));
             foreach (var s in sheets) Sheets.Add(new SheetRow(s));
             foreach (var a in audit) Audit.Add(a);
+            await LoadDerivativesAsync(doc);
         }
         catch (Exception ex)
         {
@@ -343,7 +427,8 @@ public sealed partial class MainViewModel : ObservableObject
     private void ClearDetails()
     {
         Versions.Clear(); Properties.Clear(); Fields.Clear(); References.Clear(); WhereUsed.Clear(); Audit.Clear();
-        Drawings.Clear(); Sheets.Clear();
+        Drawings.Clear(); Sheets.Clear(); Derivatives.Clear(); DocumentJobs.Clear();
+        _jobPoll.Stop();
     }
 
     private async Task<ImageSource?> LoadImageAsync(Guid documentId, string? hash)
@@ -428,5 +513,6 @@ public sealed partial class MainViewModel : ObservableObject
         ReviseCommand.NotifyCanExecuteChanged();
         ObsoleteCommand.NotifyCanExecuteChanged();
         DownloadCommand.NotifyCanExecuteChanged();
+        DeriveCommand.NotifyCanExecuteChanged();
     }
 }

@@ -24,6 +24,12 @@ public sealed class InventorFileReader : IDisposable
     private static readonly string[] DesignTracking =
         ["Part Number", "Description", "Project", "Designer", "Material", "Stock Number", "Engr Approved By", "Engr Date Approved", "Revision Number"];
 
+    /// <summary>Eigenschaft fuer den Untertyp (gleicher Schluessel wie im Server).</summary>
+    public const string SubTypeProperty = "PDM:SubType";
+
+    /// <summary>Inventor ObjectTypeEnum.kSheetMetalComponentDefinitionObject.</summary>
+    public const int SheetMetalDefinitionType = 150995200;
+
     private readonly StaWorker _sta = new("Pdm.Apprentice");
     private dynamic? _apprentice;
 
@@ -72,6 +78,12 @@ public sealed class InventorFileReader : IDisposable
                     if (value is not null) props[(string)p.Name] = value;
                 }
                 catch (COMException) { }
+            }
+
+            // Blechteil? (kSheetMetalComponentDefinitionObject) - steuert die DXF-Abwicklung bei Freigabe (E4)
+            if (kind == DocumentKind.Part && Try<int?>(() => (int)doc.ComponentDefinition.Type) == SheetMetalDefinitionType)
+            {
+                props[SubTypeProperty] = "SheetMetal";
             }
 
             var refs = new List<InventorReference>();

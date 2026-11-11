@@ -13,11 +13,11 @@ public sealed class SetupTests : IDisposable
     private string FakePayload(params string[] folders)
     {
         Directory.CreateDirectory(_root);
-        var zip = Path.Combine(_root, "payload.zip");
+        var zip = Path.Combine(_root, $"payload-{Guid.NewGuid():N}.zip");
         using var archive = ZipFile.Open(zip, ZipArchiveMode.Create);
         foreach (var folder in folders)
         {
-            var exe = folder == "server" ? "PdmServer.exe" : "PdmExplorer.exe";
+            var exe = folder switch { "server" => "PdmServer.exe", "worker" => "PdmWorker.exe", _ => "PdmExplorer.exe" };
             using (var w = new StreamWriter(archive.CreateEntry($"{folder}/{exe}").Open())) w.Write("exe " + folder);
             using (var w = new StreamWriter(archive.CreateEntry($"{folder}/runtimes/win-x64/native/x.dll").Open())) w.Write("dll");
         }
@@ -59,6 +59,60 @@ public sealed class SetupTests : IDisposable
         Assert.Contains(sys.Actions, a => a.Contains("PDM W+E Explorer.lnk"));
         Assert.Contains(sys.Actions, a => a.StartsWith("Apps und Features"));
         Assert.True(File.Exists(o.UninstallScript));
+    }
+
+    [Fact]
+    public async Task Worker_wird_mit_Autostart_und_Auftragsordner_eingerichtet()
+    {
+        var orders = Path.Combine(_root, "Aufträge");
+        var o = Sandbox(SetupMode.Complete) with { InstallWorker = true, OrderFolder = orders };
+        var sys = new SandboxSystem(_log.Add);
+
+        await new Installer(o, sys, _log.Add, FakePayload("server", "explorer", "worker")).InstallAsync(CancellationToken.None);
+
+        Assert.True(File.Exists(o.WorkerExe));
+        Assert.Contains(sys.Actions, a => a.Contains("PDM W+E Worker.lnk") && a.Contains("PdmWorker.exe"));
+        using var client = JsonDocument.Parse(File.ReadAllText(o.ClientConfigFile));
+        Assert.Equal(orders, client.RootElement.GetProperty("Workspaces")[0].GetString());
+        Assert.True(client.RootElement.GetProperty("CopyToOrderFolder").GetBoolean());
+        Assert.Contains("PdmWorker", File.ReadAllText(o.UninstallScript));
+    }
+
+    [Fact]
+    public async Task Update_fuegt_den_Worker_hinzu_und_behaelt_die_Einstellungen()
+    {
+        // Stand 0.5: Server und Arbeitsplatz, noch ohne Worker
+        var old = Sandbox(SetupMode.Complete) with { InstallWorker = false };
+        await new Installer(old, new SandboxSystem(_log.Add), _log.Add, FakePayload("server", "explorer")).InstallAsync(CancellationToken.None);
+        var serverJson = File.ReadAllText(old.ServerConfigFile);
+        var existing = new InstalledProduct("0.5.0", old.InstallDirectory, old.DataDirectory, SetupMode.Complete, old.Port, old.VaultDirectory, "", "");
+
+        var orders = Path.Combine(_root, "Aufträge");
+        var o = Installer.FromInstalled(existing) with { Sandbox = true, InstallWorker = true, OrderFolder = orders };
+        var sys = new SandboxSystem(_log.Add);
+        await new Installer(o, sys, _log.Add, FakePayload("server", "explorer", "worker")).UpdateAsync(existing, CancellationToken.None);
+
+        Assert.True(File.Exists(o.WorkerExe));
+        Assert.Contains(sys.Actions, a => a.Contains("PDM W+E Worker.lnk"));
+        Assert.Equal(serverJson, File.ReadAllText(o.ServerConfigFile));               // Einstellungen unveraendert
+        using var client = JsonDocument.Parse(File.ReadAllText(o.ClientConfigFile));
+        Assert.Equal("http://localhost:5189/", client.RootElement.GetProperty("Server").GetString());
+        Assert.Equal(orders, client.RootElement.GetProperty("Workspaces")[0].GetString());
+        Assert.Contains(sys.Actions, a => a.StartsWith("Apps und Features") && a.Contains(Installer.Version));
+    }
+
+    [Fact]
+    public async Task Ohne_Worker_kein_Autostart()
+    {
+        var o = Sandbox(SetupMode.Complete) with { InstallWorker = false };
+        var sys = new SandboxSystem(_log.Add);
+
+        await new Installer(o, sys, _log.Add, FakePayload("server", "explorer", "worker")).InstallAsync(CancellationToken.None);
+
+        Assert.False(Directory.Exists(o.WorkerProgramDirectory));
+        Assert.DoesNotContain(sys.Actions, a => a.Contains("Worker"));
+        using var client = JsonDocument.Parse(File.ReadAllText(o.ClientConfigFile));
+        Assert.False(client.RootElement.TryGetProperty("Workspaces", out _));
     }
 
     [Fact]
@@ -171,7 +225,7 @@ public sealed class SetupTests : IDisposable
     {
         Environment.SetEnvironmentVariable("PDM_TEST_PG", "geheim");
         var cmd = SetupCommandLine.Parse(["/quiet", "/mode=server", "/db=postgres", "/pghost=db01", "/pgport=5433", "/pgpasswordenv=PDM_TEST_PG",
-            @"/vault=D:\Tresor", "/port=5200", @"/backup=\\nas\pdm", "/log=C:\\Temp\\s.log"]);
+            @"/vault=D:\Tresor", "/port=5200", @"/backup=\\nas\pdm", "/log=C:\\Temp\\s.log", "/worker=no", @"/orders=D:\Aufträge"]);
 
         Assert.True(cmd.Quiet);
         Assert.Equal(SetupMode.Server, cmd.Options.Mode);
@@ -183,6 +237,8 @@ public sealed class SetupTests : IDisposable
         Assert.Equal(5200, cmd.Options.Port);
         Assert.Equal(@"\\nas\pdm", cmd.Options.BackupTarget);
         Assert.False(cmd.Options.Sandbox);
+        Assert.False(cmd.Options.InstallWorker);
+        Assert.Equal(@"D:\Aufträge", cmd.Options.OrderFolder);
     }
 
     [Fact]

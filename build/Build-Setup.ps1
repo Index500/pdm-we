@@ -69,7 +69,12 @@ $explorerOut = Join-Path $staging 'payload\explorer'
 Invoke-Dotnet publish (Join-Path $root 'src\Pdm.Explorer\Pdm.Explorer.csproj') @common -o $explorerOut
 Get-ChildItem -LiteralPath $explorerOut -Filter *.pdb | Remove-Item -Force
 
-foreach ($exe in @((Join-Path $serverOut 'PdmServer.exe'), (Join-Path $explorerOut 'PdmExplorer.exe'))) {
+Step 'Worker veroeffentlichen'
+$workerOut = Join-Path $staging 'payload\worker'
+Invoke-Dotnet publish (Join-Path $root 'src\Pdm.Worker\Pdm.Worker.csproj') @common -o $workerOut
+Get-ChildItem -LiteralPath $workerOut -Filter *.pdb | Remove-Item -Force
+
+foreach ($exe in @((Join-Path $serverOut 'PdmServer.exe'), (Join-Path $explorerOut 'PdmExplorer.exe'), (Join-Path $workerOut 'PdmWorker.exe'))) {
     if (-not (Test-Path -LiteralPath $exe)) { throw "Fehlt nach dem Veroeffentlichen: $exe" }
 }
 

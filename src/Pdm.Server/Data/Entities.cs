@@ -136,6 +136,81 @@ public sealed class VersionReference
     public DocumentVersion? ChildVersion { get; set; }
 }
 
+/// <summary>
+/// Auftrag an den Worker (Job-Server), z. B. "PDF aus D000001 Version 3". Ein Worker holt ihn ab (Status Running,
+/// befristet bis <see cref="LeaseUntilUtc"/>); meldet er sich nicht zurueck, wird der Auftrag erneut vergeben.
+/// </summary>
+public sealed class Job
+{
+    public Guid Id { get; set; }
+
+    public Guid DocumentId { get; set; }
+
+    public Document? Document { get; set; }
+
+    public int VersionNumber { get; set; }
+
+    public DerivativeFormat Format { get; set; }
+
+    public JobTrigger Trigger { get; set; }
+
+    public JobStatus Status { get; set; } = JobStatus.Queued;
+
+    public string CreatedBy { get; set; } = "";
+
+    public DateTime CreatedAtUtc { get; set; }
+
+    public DateTime? StartedAtUtc { get; set; }
+
+    public DateTime? FinishedAtUtc { get; set; }
+
+    public DateTime? LeaseUntilUtc { get; set; }
+
+    public string? Worker { get; set; }
+
+    public int Attempts { get; set; }
+
+    public string? Message { get; set; }
+
+    public Guid? DerivativeId { get; set; }
+
+    /// <summary>Konkurrenz-Token: Zwei Worker duerfen denselben Auftrag nicht gleichzeitig uebernehmen.</summary>
+    public long Revision { get; set; }
+}
+
+/// <summary>Abgeleitete Datei (PDF, DWG, STEP, DXF) aus einer exakten Dokumentversion; Inhalt liegt im Tresor.</summary>
+public sealed class Derivative
+{
+    public Guid Id { get; set; }
+
+    public Guid DocumentId { get; set; }
+
+    public int VersionNumber { get; set; }
+
+    /// <summary>Index der Quelle beim Erzeugen ("-" = nie freigegeben).</summary>
+    public string Revision { get; set; } = "-";
+
+    /// <summary>Stammt aus einer freigegebenen Version (sonst Stempel „ENTWURF“).</summary>
+    public bool Released { get; set; }
+
+    public DerivativeFormat Format { get; set; }
+
+    public string FileName { get; set; } = "";
+
+    public string BlobHash { get; set; } = "";
+
+    public long Size { get; set; }
+
+    public DateTime CreatedAtUtc { get; set; }
+
+    public string CreatedBy { get; set; } = "";
+
+    /// <summary>Womit erzeugt, z. B. "Inventor 2025.2".</summary>
+    public string? Generator { get; set; }
+
+    public Guid JobId { get; set; }
+}
+
 /// <summary>Projekt (= Auftrag), z. B. 25031 "Diagonale Abstützung" fuer "Autohaus Günster".</summary>
 public sealed class Project
 {

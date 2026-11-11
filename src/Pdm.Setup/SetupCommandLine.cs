@@ -64,6 +64,8 @@ public sealed record SetupCommandLine(SetupOptions Options, bool Quiet, string? 
         if (Get("installdir") is { } dir) o = o with { InstallDirectory = dir };
         if (Get("backup") is { } backup) o = o with { BackupTarget = backup };
         if (Get("backuptime") is { } time) o = o with { BackupTime = time };
+        if (Get("worker") is { } worker) o = o with { InstallWorker = worker.Equals("yes", StringComparison.OrdinalIgnoreCase) || worker.Equals("ja", StringComparison.OrdinalIgnoreCase) };
+        if (Get("orders") is { } orders) o = o with { OrderFolder = orders };
 
         return new SetupCommandLine(o, map.ContainsKey("quiet"), Get("payload"), Get("log"));
     }

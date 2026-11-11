@@ -49,6 +49,20 @@
                     <Button Content="Ungültig" Command="{Binding ObsoleteCommand}" />
                     <Separator Margin="4,0,10,0" />
                     <Button Content="Herunterladen …" Command="{Binding DownloadCommand}" />
+                    <Separator Margin="4,0,10,0" />
+                    <Menu Background="Transparent" VerticalAlignment="Center" Margin="0,0,6,0">
+                        <MenuItem Header="Ableiten ▾" FontWeight="SemiBold" Padding="8,3"
+                                  ToolTip="PDF, DWG, STEP oder DXF-Abwicklung für die markierten Dokumente erzeugen lassen (Worker mit Inventor)">
+                            <MenuItem Header="Standard je Dokumentart (Zeichnung: PDF + DWG, Modell: STEP, Blech: + DXF)" FontWeight="Normal"
+                                      Command="{Binding DeriveCommand}" CommandParameter="Standard" />
+                            <Separator />
+                            <MenuItem Header="PDF" FontWeight="Normal" Command="{Binding DeriveCommand}" CommandParameter="Pdf" />
+                            <MenuItem Header="DWG" FontWeight="Normal" Command="{Binding DeriveCommand}" CommandParameter="Dwg" />
+                            <MenuItem Header="STEP" FontWeight="Normal" Command="{Binding DeriveCommand}" CommandParameter="Step" />
+                            <MenuItem Header="DXF-Abwicklung (Blech)" FontWeight="Normal" Command="{Binding DeriveCommand}" CommandParameter="Dxf" />
+                        </MenuItem>
+                    </Menu>
+                    <Button Content="Aufträge …" Command="{Binding ShowJobsCommand}" ToolTip="Alle Ableitungsaufträge: wartend, laufend, fertig, Fehler" />
                 </WrapPanel>
             </StackPanel>
         </Border>
@@ -232,6 +246,43 @@
                                     <DataGridTextColumn Header="Maßstab" Binding="{Binding Scale}" Width="65" />
                                     <DataGridTextColumn Header="Ansichten" Binding="{Binding Views}" Width="65" />
                                     <DataGridTextColumn Header="Weitere" Binding="{Binding Other}" Width="2*" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </TabItem>
+                    <TabItem Header="{Binding DerivativesHeader}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <DataGrid ItemsSource="{Binding Derivatives}" SelectedItem="{Binding SelectedDerivative}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Format" Binding="{Binding FormatText}" Width="90" />
+                                    <DataGridTextColumn Header="Datei" Binding="{Binding Info.FileName}" Width="2*" />
+                                    <DataGridTextColumn Header="Stand" Binding="{Binding Stand}" Width="110" />
+                                    <DataGridTextColumn Header="Quelle" Binding="{Binding Quelle}" Width="1.5*" />
+                                    <DataGridTextColumn Header="Erzeugt" Binding="{Binding Info.CreatedAtUtc, Converter={StaticResource LocalTime}}" Width="110" />
+                                    <DataGridTextColumn Header="Größe" Binding="{Binding Info.Size, Converter={StaticResource Size}}" Width="70" />
+                                    <DataGridTextColumn Header="Mit" Binding="{Binding Info.Generator}" Width="*" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,6,0,6">
+                                <Button Content="Öffnen" Command="{Binding OpenDerivativeCommand}" />
+                                <Button Content="Speichern unter …" Command="{Binding SaveDerivativeCommand}" />
+                            </StackPanel>
+                            <TextBlock Grid.Row="2" Text="Aufträge zu diesem Dokument" FontWeight="SemiBold" Margin="0,4,0,4" />
+                            <DataGrid Grid.Row="3" ItemsSource="{Binding DocumentJobs}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Format" Binding="{Binding FormatText}" Width="90" />
+                                    <DataGridTextColumn Header="Vers." Binding="{Binding Info.Version}" Width="45" />
+                                    <DataGridTextColumn Header="Status" Binding="{Binding StatusText}" Width="80" />
+                                    <DataGridTextColumn Header="Anlass" Binding="{Binding TriggerText}" Width="85" />
+                                    <DataGridTextColumn Header="Angelegt" Binding="{Binding Info.CreatedAtUtc, Converter={StaticResource LocalTime}}" Width="110" />
+                                    <DataGridTextColumn Header="Worker" Binding="{Binding Info.Worker}" Width="90" />
+                                    <DataGridTextColumn Header="Meldung" Binding="{Binding Info.Message}" Width="3*" />
                                 </DataGrid.Columns>
                             </DataGrid>
                         </Grid>

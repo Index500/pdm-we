@@ -14,6 +14,16 @@ public static class Texts
         _ => state.ToString(),
     };
 
+    public static string Kind(DocumentKind kind) => kind switch
+    {
+        DocumentKind.Part => "Bauteil",
+        DocumentKind.Assembly => "Baugruppe",
+        DocumentKind.Drawing => "Zeichnung",
+        DocumentKind.Scene => "Szene",
+        DocumentKind.Derived => "Ableitung",
+        _ => "sonstiges Dokument",
+    };
+
     public static string Action(LifecycleAction action) => action switch
     {
         LifecycleAction.Submit => "Zur Prüfung",

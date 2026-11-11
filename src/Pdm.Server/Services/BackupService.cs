@@ -38,7 +38,8 @@ public sealed record VaultCheckResult(int Checked, IReadOnlyList<string> Missing
 /// Reihenfolge Datenbank vor Tresor: Der Tresor waechst nur, deshalb liegt jeder Inhalt, den die gesicherte Datenbank kennt,
 /// danach sicher auch in der Sicherung.
 /// </summary>
-public sealed class BackupService(PdmDbContext db, IConfiguration config, FileSystemBlobStore vault, TimeProvider time, ILogger<BackupService> log)
+public sealed class BackupService(PdmDbContext db, IConfiguration config, FileSystemBlobStore vault, TimeProvider time, IHostEnvironment env,
+    ILogger<BackupService> log)
 {
     public const string ManifestFile = "sicherung.json";
     public const string VaultFolder = "tresor";
@@ -80,10 +81,18 @@ public sealed class BackupService(PdmDbContext db, IConfiguration config, FileSy
         progress?.Report("Gleiche Tresor ab ...");
         var (blobs, copied, bytes) = await CopyVaultAsync(vault.Root, Path.Combine(targetRoot, VaultFolder), progress, ct);
 
-        // 3. Einstellungen ohne Passwort
-        if (File.Exists(PdmPaths.ServerConfigFile))
+        // 3. Einstellungen ohne Passwort (nur im Betrieb: nur dann liest der Server die server.json)
+        if (env.IsProduction() && File.Exists(PdmPaths.ServerConfigFile))
         {
-            await File.WriteAllTextAsync(Path.Combine(folder, "server.json"), WithoutPassword(await File.ReadAllTextAsync(PdmPaths.ServerConfigFile, ct)), ct);
+            try
+            {
+                await File.WriteAllTextAsync(Path.Combine(folder, "server.json"), WithoutPassword(await File.ReadAllTextAsync(PdmPaths.ServerConfigFile, ct)), ct);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                progress?.Report("Hinweis: server.json nicht lesbar (nur Administratoren/Dienst) - Einstellungen nicht mitgesichert.");
+                log.LogWarning("server.json nicht lesbar, Einstellungen nicht mitgesichert");
+            }
         }
 
         // 4. Kennt die Sicherung jeden Inhalt, den die Datenbank braucht?

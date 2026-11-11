@@ -36,6 +36,10 @@ public partial class MainWindow : Window
         ModeWorkstation.IsChecked = o.Mode == SetupMode.Workstation;
         ModeServer.IsChecked = o.Mode == SetupMode.Server;
         DbSqlite.IsChecked = o.Database == DatabaseKind.Sqlite;
+        InstallWorker.IsChecked = o.InstallWorker;
+        InstallWorker.IsEnabled = SetupOptions.InventorInstalled || o.Sandbox;
+        if (!SetupOptions.InventorInstalled) InstallWorker.Content += "  –  Inventor ist hier nicht installiert";
+        OrderFolder.Text = o.OrderFolder.Length > 0 ? o.OrderFolder : GuessOrderFolder();
         DbPostgres.IsChecked = o.Database == DatabaseKind.Postgres;
 
         var pgRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PostgreSQL");
@@ -46,8 +50,10 @@ public partial class MainWindow : Window
 
         if (_existing is not null)
         {
-            NewInstallPanel.Visibility = Visibility.Collapsed;
             UpdatePanel.Visibility = Visibility.Visible;
+            var workerThere = Directory.Exists(Path.Combine(_existing.InstallDirectory, "Worker"));
+            InstallWorker.IsChecked = workerThere || SetupOptions.InventorInstalled;
+            OrderFolder.Text = ConfigFiles.ReadWorkspace(Path.Combine(_existing.DataDirectory, "client.json")) ?? GuessOrderFolder();
             UpdateText.Text = $"Vorhandene Installation gefunden: {PdmPaths.ProductName} {_existing.Version} ({Installer.ModeText(_existing.Mode)}) in {_existing.InstallDirectory}.\n\n" +
                               $"Das Setup aktualisiert auf Version {Installer.Version}. Einstellungen, Datenbank und Tresor bleiben erhalten; " +
                               "vorher wird automatisch eine Sicherung angelegt.";
@@ -72,9 +78,21 @@ public partial class MainWindow : Window
     private void UpdateVisibility()
     {
         if (!_ready) return;
+        if (_existing is not null)
+        {
+            // Update: Einstellungen bleiben; nur der Worker kann hinzukommen (z. B. Update von 0.5 auf 0.6)
+            ModeGroup.Visibility = ServerGroup.Visibility = InstallDirGroup.Visibility = Visibility.Collapsed;
+            WorkstationGroup.Visibility = _existing.Mode == SetupMode.Server ? Visibility.Collapsed : Visibility.Visible;
+            ServerUrlLabel.Visibility = ServerUrl.Visibility = TestServerButton.Visibility = Visibility.Collapsed;
+            OrderFolder.IsEnabled = InstallWorker.IsChecked == true;
+            return;
+        }
         var mode = SelectedMode;
         ServerGroup.Visibility = mode == SetupMode.Workstation ? Visibility.Collapsed : Visibility.Visible;
-        WorkstationGroup.Visibility = mode == SetupMode.Workstation ? Visibility.Visible : Visibility.Collapsed;
+        WorkstationGroup.Visibility = mode == SetupMode.Server ? Visibility.Collapsed : Visibility.Visible;
+        var remote = mode == SetupMode.Workstation ? Visibility.Visible : Visibility.Collapsed;
+        ServerUrlLabel.Visibility = ServerUrl.Visibility = TestServerButton.Visibility = remote;
+        OrderFolder.IsEnabled = InstallWorker.IsChecked == true;
         var pg = DbPostgres.IsChecked == true;
         PgServerRow.IsEnabled = PgAdminRow.IsEnabled = pg;
         PgHint.Visibility = pg ? Visibility.Visible : Visibility.Collapsed;
@@ -83,6 +101,27 @@ public partial class MainWindow : Window
     }
 
     private void OnBrowseVault(object sender, RoutedEventArgs e) => Browse(VaultDir, "Ordner für den Tresor wählen");
+
+    private void OnBrowseOrders(object sender, RoutedEventArgs e) => Browse(OrderFolder, "Ordner „Aufträge“ wählen (enthält die Auftragsordner, ggf. in Jahresordnern)");
+
+    private void OnWorkerChanged(object sender, RoutedEventArgs e) => UpdateVisibility();
+
+    /// <summary>Vorschlag: OneDrive-Ordner „…\Aufträge“, wenn vorhanden.</summary>
+    private static string GuessOrderFolder()
+    {
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        try
+        {
+            return Directory.EnumerateDirectories(profile, "OneDrive*")
+                .SelectMany(od => new[] { od }.Concat(Directory.EnumerateDirectories(od)))
+                .Select(d => Path.Combine(d, "Aufträge"))
+                .FirstOrDefault(Directory.Exists) ?? "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "";
+        }
+    }
 
     private void OnBrowseBackup(object sender, RoutedEventArgs e) => Browse(BackupTarget, "Ziel für die tägliche Sicherung wählen");
 
@@ -119,6 +158,8 @@ public partial class MainWindow : Window
                 AdminPassword = PgPassword.Password,
             },
             BackupTarget = BackupEnabled.IsChecked == true ? BackupTarget.Text.Trim() : "",
+            InstallWorker = InstallWorker.IsChecked == true,
+            OrderFolder = InstallWorker.IsChecked == true ? OrderFolder.Text.Trim() : "",
             BackupTime = BackupTime.Text.Trim(),
         };
         return o;
@@ -133,7 +174,13 @@ public partial class MainWindow : Window
             Close();
             return;
         }
-        var options = _existing is not null ? Installer.FromInstalled(_existing) : ReadOptions();
+        var options = _existing is not null
+            ? Installer.FromInstalled(_existing) with
+            {
+                InstallWorker = InstallWorker.IsChecked == true,
+                OrderFolder = InstallWorker.IsChecked == true ? OrderFolder.Text.Trim() : "",
+            }
+            : ReadOptions();
         if (_existing is null)
         {
             var errors = options.Validate();

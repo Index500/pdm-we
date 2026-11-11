@@ -38,10 +38,12 @@ public sealed class Installer(SetupOptions o, ISystemActions sys, Action<string>
         {
             if (o.HasServer) log($"Server: {payload.Extract("server", o.ServerProgramDirectory)} Dateien nach {o.ServerProgramDirectory}");
             if (o.HasExplorer) log($"Explorer: {payload.Extract("explorer", o.ExplorerProgramDirectory)} Dateien nach {o.ExplorerProgramDirectory}");
+            if (o.HasWorker) log($"Worker: {payload.Extract("worker", o.WorkerProgramDirectory)} Dateien nach {o.WorkerProgramDirectory}");
         }
 
         if (o.HasServer) await InstallServerAsync(ct);
         if (o.HasExplorer) await InstallExplorerAsync(ct);
+        if (o.HasWorker) InstallWorker();
 
         UninstallScript.Write(o);
         sys.RegisterUninstall(new InstalledProduct(Version, o.InstallDirectory, o.DataDirectory, o.Mode, o.Port, o.VaultDirectory,
@@ -112,9 +114,27 @@ public sealed class Installer(SetupOptions o, ISystemActions sys, Action<string>
                 : $"Server erreichbar: {info.Machine}, Version {info.Version}.");
         }
         Directory.CreateDirectory(o.DataDirectory);
-        await File.WriteAllTextAsync(o.ClientConfigFile, ConfigFiles.ClientJson(server), ct);
+        await File.WriteAllTextAsync(o.ClientConfigFile, ConfigFiles.ClientJson(server, o.OrderFolder), ct);
         log($"Arbeitsplatz verbindet sich mit {server}");
         sys.CreateShortcut(Path.Combine(StartMenu, "PDM W+E Explorer.lnk"), o.ExplorerExe, "", "PDM W+E Explorer");
+    }
+
+    private void InstallWorker()
+    {
+        var autostart = o.Sandbox ? Path.Combine(StartMenu, "Autostart", "PDM W+E Worker.lnk") : UninstallScript.WorkerAutostart;
+        sys.CreateShortcut(autostart, o.WorkerExe, "", "PDM W+E Worker: erzeugt PDF, DWG, STEP und DXF mit Inventor");
+        log(string.IsNullOrWhiteSpace(o.OrderFolder)
+            ? "Worker: Ableitungen nur im PDM (kein Auftragsordner angegeben)."
+            : $"Worker: freigegebene Ableitungen zusätzlich in {o.OrderFolder}");
+        StartAsUser(o.WorkerExe);
+    }
+
+    /// <summary>Programm als angemeldeter Benutzer starten (das Setup selbst laeuft mit Adminrechten).</summary>
+    private void StartAsUser(string exe)
+    {
+        if (o.Sandbox || !File.Exists(exe)) return;
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{exe}\"") { UseShellExecute = false });
+        log("Gestartet: " + Path.GetFileName(exe));
     }
 
     // ------------------------------------------------------------------ Update
@@ -124,7 +144,9 @@ public sealed class Installer(SetupOptions o, ISystemActions sys, Action<string>
     {
         EnsureExplorerClosed();
         log($"Update von {existing.Version} auf {Version} ({ModeText(existing.Mode)}).");
-        if (o.HasServer)
+        var workerWasInstalled = Directory.Exists(o.WorkerProgramDirectory);
+        StopWorker();
+        if (o.HasServer && !o.Sandbox)
         {
             var target = Path.Combine(o.DataDirectory, "Sicherungen", "vor-update");
             log("Sicherung vor dem Update nach " + target + " ...");
@@ -138,14 +160,21 @@ public sealed class Installer(SetupOptions o, ISystemActions sys, Action<string>
         {
             if (o.HasServer) log($"Server: {payload.Extract("server", o.ServerProgramDirectory)} Dateien ersetzt.");
             if (o.HasExplorer) log($"Explorer: {payload.Extract("explorer", o.ExplorerProgramDirectory)} Dateien ersetzt.");
+            if (o.HasWorker && payload.Has("worker"))
+            {
+                log($"Worker: {payload.Extract("worker", o.WorkerProgramDirectory)} Dateien {(workerWasInstalled ? "ersetzt" : "neu installiert")}.");
+            }
         }
 
+        if (o.HasWorker && !string.IsNullOrWhiteSpace(o.OrderFolder)) ConfigFiles.WriteWorkspace(o.ClientConfigFile, o.OrderFolder);
         UninstallScript.Write(o);
+        if (o.HasWorker && workerWasInstalled) StartAsUser(o.WorkerExe);
+        else if (o.HasWorker) InstallWorker();      // neu hinzugekommen: Autostart einrichten und starten
         sys.RegisterUninstall(existing with { Version = Version });
         if (o.HasServer)
         {
             sys.StartService(PdmPaths.ServiceName);
-            await WaitForServerAsync(o.LocalServerUrl, Version, ct);
+            if (!o.Sandbox) await WaitForServerAsync(o.LocalServerUrl, Version, ct);
         }
         log("Update abgeschlossen.");
     }
@@ -158,11 +187,23 @@ public sealed class Installer(SetupOptions o, ISystemActions sys, Action<string>
         DataDirectory = p.DataDirectory,
         VaultDirectory = p.VaultDirectory,
         Port = p.Port,
+        InstallWorker = Directory.Exists(Path.Combine(p.InstallDirectory, "Worker")),
         Database = (ConfigFiles.Read(Path.Combine(p.DataDirectory, "server.json"), "Pdm:Database:Provider") ?? "Postgres")
             .Equals("Sqlite", StringComparison.OrdinalIgnoreCase) ? DatabaseKind.Sqlite : DatabaseKind.Postgres,
     };
 
     // ------------------------------------------------------------------ Hilfen
+
+    /// <summary>Worker beenden (ein laufender Auftrag wird vom Server spaeter erneut vergeben).</summary>
+    private void StopWorker()
+    {
+        if (o.Sandbox) return;
+        foreach (var p in Process.GetProcessesByName("PdmWorker"))
+        {
+            try { p.Kill(); p.WaitForExit(10000); log("Worker beendet (wird nach dem Update neu gestartet)."); }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        }
+    }
 
     private void EnsureExplorerClosed()
     {

@@ -147,6 +147,49 @@ public sealed class PdmClient(HttpClient http)
     public Task<IReadOnlyList<AuditEntryInfo>> GetAuditAsync(Guid? documentId = null, CancellationToken ct = default) =>
         GetAsync<IReadOnlyList<AuditEntryInfo>>("api/audit" + (documentId is null ? "" : "?documentId=" + documentId), ct);
 
+    // ------------------------------------------------------------------ Ableitungen und Auftraege (E4)
+
+    /// <summary>Ableitungen anfordern; ohne Formate gilt der Standard je Dokumentart.</summary>
+    public Task<IReadOnlyList<JobInfo>> RequestDerivativesAsync(IEnumerable<Guid> documentIds, IEnumerable<DerivativeFormat>? formats = null, CancellationToken ct = default) =>
+        PostAsync<IReadOnlyList<JobInfo>>("api/derivatives", new DeriveRequest(documentIds.ToList(), formats?.ToList()), ct);
+
+    public Task<IReadOnlyList<DerivativeInfo>> GetDerivativesAsync(Guid documentId, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<DerivativeInfo>>($"api/documents/{documentId}/derivatives", ct);
+
+    public Task<IReadOnlyList<JobInfo>> GetJobsAsync(Guid? documentId = null, bool openOnly = false, int take = 200, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<JobInfo>>($"api/jobs?take={take}" + (documentId is null ? "" : "&documentId=" + documentId) + (openOnly ? "&open=true" : ""), ct);
+
+    public async Task CancelJobAsync(Guid jobId, CancellationToken ct = default)
+    {
+        using var response = await http.PostAsync($"api/jobs/{jobId}/cancel", new StringContent("{}", Encoding.UTF8, "application/json"), ct).ConfigureAwait(false);
+        await EnsureSuccessAsync(response).ConfigureAwait(false);
+    }
+
+    /// <summary>Worker: naechsten Auftrag holen (null = nichts zu tun).</summary>
+    public async Task<JobWork?> ClaimJobAsync(string worker, IEnumerable<DerivativeFormat> formats, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "api/worker/claim")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new ClaimRequest(worker, formats.ToList()), PdmJson.Options), Encoding.UTF8, "application/json"),
+        };
+        using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NoContent) return null;
+        return await ReadAsync<JobWork>(response).ConfigureAwait(false);
+    }
+
+    public async Task CompleteJobAsync(Guid jobId, JobResult result, CancellationToken ct = default) =>
+        await PostAsync<JsonElement>($"api/worker/jobs/{jobId}/complete", result, ct).ConfigureAwait(false);
+
+    public async Task FailJobAsync(Guid jobId, JobFailure failure, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"api/worker/jobs/{jobId}/fail")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(failure, PdmJson.Options), Encoding.UTF8, "application/json"),
+        };
+        using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
+        await EnsureSuccessAsync(response).ConfigureAwait(false);
+    }
+
     // ------------------------------------------------------------------ HTTP-Hilfen
 
     private async Task<T> GetAsync<T>(string url, CancellationToken ct)

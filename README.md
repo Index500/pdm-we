@@ -16,14 +16,16 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 | `src/Pdm.Client.Windows` | Windows-Bausteine: Vorschaubilder (Windows-Shell), Inventor-Dateien über Apprentice, Einchecken aus dem Arbeitsordner |
 | `src/Pdm.Setup` | Setup (eine exe): Server als Windows-Dienst, Explorer, PostgreSQL/SQLite, Firewall, Update, Deinstallation; Probeinstallation `/sandbox` |
 | `build/Build-Setup.ps1` | Baut `artifacts\PDM-WE-Setup-<Version>.exe` (Tests, Veröffentlichen, Prüfsumme) |
+| `src/Pdm.Worker` | Worker (Job-Server): erzeugt mit Inventor PDF (gestempelt), DWG, STEP und DXF-Abwicklung; läuft in der Benutzersitzung des CAD-Rechners |
 | `src/Pdm.Explorer` | PDM-Explorer (WPF): Projekte, Suche mit Miniaturen, Vorschau, PDM-Felder, Versionen, Referenzen, Verwendungsnachweis, Zeichnungen, Blätter, Protokoll, Einchecken, Aus-/Einchecken, Freigabe |
 | `tests/Pdm.Client.Windows.Tests` | Tests der Windows-Bausteine (Vorschau, Arbeitsbereich, Check-in-Vorbereitung) |
 | `tests/Pdm.Setup.Tests` | Tests des Setups (Probeinstallation, Einstellungen, Deinstallation, Kommandozeile) |
+| `tests/Pdm.Worker.Tests` | Tests des Workers ohne Inventor (PDF-Stempel, Referenzzuordnung, Auftragsordner) |
 | `tests/Pdm.Server.Tests` | End-to-End-Tests: echte Client-Bibliothek gegen echten Server |
 | [src/HiCad.PdmSpike](src/HiCad.PdmSpike/README.md) | Technischer Spike HiCAD 2026 inkl. Prüfprotokoll |
 | [src/Inventor.PdmSpike](src/Inventor.PdmSpike/README.md) | Technischer Spike Inventor 2025 inkl. Prüfprotokoll |
 
-## Stand (11.11.2026)
+## Stand (11.11.2026, Version 0.6.0)
 
 - Konzept v0.3, beide CAD-Anbindungen technisch nachgewiesen
 - **Phase 1 (Kern & Tresor) begonnen:** Server mit Datenmodell, inhaltsadressiertem Tresor, transaktionalem Check-in, Versionen, Referenzen „wie gespeichert“, Verwendungsnachweis, Sperren, Nummernkreisen und Protokoll. Rauchtest mit Windows-Anmeldung und echten Inventor-Dateien bestanden.
@@ -32,7 +34,8 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 - **Projekte + Feld-Mapping (E1) und Vorschau (E2)** aus dem [Erweiterungsplan](docs/Plan-Erweiterung-Zeichnungen-Ableitungen-Attribute.md): Projektnummer, Kunde, Bezeichnung einmal eingeben, Dokumente werden über den Auftragsordner zugeordnet, Felder zeigen Abgleich mit der Datei; Miniaturen und Vorschau; „Einchecken …“ mit automatischen Inventor-Referenzen.
 - **Zeichnungen (E3):** Modellbezug der Inventor-Zeichnung (aktuell / veraltet), Freigabe eines Modells nur zusammen mit seiner Zeichnung (abschaltbar über `Pdm:Lifecycle:RequireDrawingsWithModel`), Blätter je Version (Format, Lage, Maßstab, Ansichten). Explorer-Reiter „Zeichnungen“/„Modelle“ und „Blätter“. Praxistest mit Auftrag 25031 bestanden.
 - **Installationspaket (I1):** `PDM-WE-Setup-0.5.0.exe` installiert Server (Windows-Dienst) und Explorer ohne vorinstalliertes .NET; Sichern/Wiederherstellen/Prüfen per `PdmServer.exe backup|restore|verify`. Probeinstallation bestanden, die echte Installation mit Adminrechten steht noch aus.
-- **88 Tests grün** (59 Server-E2E, 17 Windows-Client, 12 Setup), Build ohne Warnungen.
+- **Ableitungen (E4, Version 0.6.0):** Bei Freigabe automatisch PDF + DWG (Zeichnung), STEP (Modell) und DXF-Abwicklung (Blech), manuell über „Ableiten ▾“. Der Worker erzeugt sie mit einer eigenen unsichtbaren Inventor-Instanz, stempelt PDFs (Fußzeile, „ENTWURF“ bei nicht Freigegebenem) und legt freigegebene Stände zusätzlich in den Auftragsordner. Explorer: Reiter „Ableitungen“ (aktuell/veraltet) und Fenster „Aufträge“.
+- **105 Tests grün** (67 Server-E2E, 17 Windows-Client, 6 Worker, 15 Setup), Build ohne Warnungen.
 
 ## Bauen, testen, starten
 
@@ -71,6 +74,10 @@ Die Spikes werden separat mit dem Compiler des .NET Frameworks gebaut (`build.ps
 | `GET` | `/api/documents/{id}/preview?version=` | Vorschaubild (PNG) |
 | `GET` | `/api/documents/{id}/drawings` | Zeichnungen eines Modells bzw. Modelle einer Zeichnung, mit „aktuell“ und Hauptmodell |
 | `GET` | `/api/documents/{id}/sheets?version=` | Blätter einer Zeichnung |
+| `POST` | `/api/derivatives` | Ableitungen anfordern (ohne Formate: Standard je Dokumentart) |
+| `GET` | `/api/documents/{id}/derivatives` | Ableitungen eines Dokuments mit „aktuell/veraltet“ |
+| `GET` | `/api/jobs?documentId=&open=` | Aufträge; `POST /api/jobs/{id}/cancel` bricht einen wartenden ab |
+| `POST` | `/api/worker/claim`, `/api/worker/jobs/{id}/complete` bzw. `/fail` | Schnittstelle für den Worker |
 | `GET`/`PUT` | `/api/documents/{id}/fields` | PDM-Felder mit Herkunft und Abgleich / manuelle Felder setzen |
 | `GET`/`POST`/`PUT` | `/api/projects` | Projekte (Zuordnung über den Auftragsordner) |
 | `GET` | `/api/fields` | Felddefinitionen mit Inventor-/HiCAD-Ziel |

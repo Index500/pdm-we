@@ -17,6 +17,48 @@ public sealed record DrawingRow(DrawingRelation Relation)
         + (Relation.Primary ? "" : "  · über Baugruppe enthalten");
 }
 
+/// <summary>Zeile im Reiter "Ableitungen": erzeugte Datei mit Stand.</summary>
+public sealed record DerivativeRow(DerivativeInfo Info)
+{
+    public string FormatText => Texts.Format(Info.Format);
+
+    public string Stand => Info.Current
+        ? (Info.Released ? "✓ aktuell" : "aktuell (Entwurf)")
+        : "veraltet";
+
+    public string Quelle => $"Version {Info.Version}" + (Info.Released ? $", Index {Info.Revision}" : ", nicht freigegeben");
+}
+
+/// <summary>Zeile fuer Auftraege (Ableitungen) im Reiter und im Fenster „Aufträge“.</summary>
+public sealed record JobRow(JobInfo Info)
+{
+    public string FormatText => Texts.Format(Info.Format);
+
+    public string StatusText => Info.Status switch
+    {
+        JobStatus.Queued => "wartet",
+        JobStatus.Running => "läuft",
+        JobStatus.Done => "✓ fertig",
+        JobStatus.Failed => "✗ Fehler",
+        _ => "abgebrochen",
+    };
+
+    public string TriggerText => Info.Trigger == JobTrigger.Release ? "bei Freigabe" : "manuell";
+
+    public bool IsOpen => Info.Status is JobStatus.Queued or JobStatus.Running;
+}
+
+public static class Texts
+{
+    public static string Format(DerivativeFormat f) => f switch
+    {
+        DerivativeFormat.Pdf => "PDF",
+        DerivativeFormat.Dwg => "DWG",
+        DerivativeFormat.Step => "STEP",
+        _ => "DXF-Abwicklung",
+    };
+}
+
 /// <summary>Zeile im Reiter "Blätter".</summary>
 public sealed record SheetRow(SheetInfo Sheet)
 {

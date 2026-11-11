@@ -6,7 +6,7 @@ namespace Pdm.Client.Windows;
 /// Dauerhafter STA-Thread fuer COM-Objekte mit Thread-Bindung (Apprentice): Das Objekt wird auf diesem Thread
 /// erzeugt und ausschliesslich hier benutzt - egal von welchem Thread die Aufrufe kommen.
 /// </summary>
-internal sealed class StaWorker : IDisposable
+public sealed class StaWorker : IDisposable
 {
     private readonly BlockingCollection<Action> _queue = new();
     private readonly Thread _thread;

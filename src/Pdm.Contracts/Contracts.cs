@@ -192,6 +192,87 @@ public sealed record NextNumberResponse(string Key, string Number);
 
 public sealed record AuditEntryInfo(DateTime TimestampUtc, string User, string Action, Guid? DocumentId, string? Details);
 
+// ------------------------------------------------------------------ Ableitungen und Auftraege (Erweiterung E4)
+
+/// <summary>Ausgabeformate. Dxf = Blech-Abwicklung.</summary>
+public enum DerivativeFormat { Pdf, Dwg, Step, Dxf }
+
+public enum JobStatus { Queued, Running, Done, Failed, Canceled }
+
+/// <summary>Wie ein Auftrag entstand: im Explorer angestossen oder automatisch bei Freigabe.</summary>
+public enum JobTrigger { Manual, Release }
+
+/// <summary>Ableitungen fuer Dokumente anfordern. Ohne Formate: Standard je Art (Zeichnung PDF+DWG, Modell STEP, Blech zusaetzlich DXF).</summary>
+public sealed record DeriveRequest(IReadOnlyList<Guid> DocumentIds, IReadOnlyList<DerivativeFormat>? Formats = null);
+
+public sealed record JobInfo(
+    Guid Id,
+    Guid DocumentId,
+    string DocumentNumber,
+    string FileName,
+    int Version,
+    DerivativeFormat Format,
+    JobTrigger Trigger,
+    JobStatus Status,
+    string CreatedBy,
+    DateTime CreatedAtUtc,
+    DateTime? StartedAtUtc,
+    DateTime? FinishedAtUtc,
+    string? Worker,
+    int Attempts,
+    string? Message,
+    Guid? DerivativeId);
+
+/// <summary>
+/// Erzeugte Datei zu einer exakten Dokumentversion. <see cref="Current"/>: Quelle ist noch der aktuelle Stand
+/// (gleiche Version und gleicher Index) - sonst ist die Ableitung veraltet.
+/// </summary>
+public sealed record DerivativeInfo(
+    Guid Id,
+    Guid DocumentId,
+    int Version,
+    string Revision,
+    bool Released,
+    DerivativeFormat Format,
+    string FileName,
+    string BlobHash,
+    long Size,
+    DateTime CreatedAtUtc,
+    string CreatedBy,
+    string? Generator,
+    bool Current);
+
+// ---- Schnittstelle fuer den Worker (Job-Server)
+
+public sealed record ClaimRequest(string Worker, IReadOnlyList<DerivativeFormat> Formats);
+
+/// <summary>Eine Datei des Auftrags (Wurzel und alle referenzierten Dateien "wie gespeichert").</summary>
+public sealed record WorkFile(int Index, string FolderPath, string FileName, string BlobHash, int Version, bool IsRoot);
+
+/// <summary>Referenz innerhalb des Auftrags (Index der Eltern- und Kinddatei in <see cref="JobWork.Files"/>).</summary>
+public sealed record WorkReference(int Parent, int Child);
+
+/// <summary>Alles, was der Worker fuer einen Auftrag braucht, inklusive der Angaben fuer den PDF-Stempel.</summary>
+public sealed record JobWork(
+    Guid JobId,
+    DerivativeFormat Format,
+    Guid DocumentId,
+    string DocumentNumber,
+    string FolderPath,
+    string FileName,
+    int Version,
+    string Revision,
+    bool Released,
+    DateTime? ReleasedAtUtc,
+    string? ReleasedBy,
+    string TargetFileName,
+    IReadOnlyList<WorkFile> Files,
+    IReadOnlyList<WorkReference> References);
+
+public sealed record JobResult(string BlobHash, long Size, string FileName, string? Generator = null, string? Message = null);
+
+public sealed record JobFailure(string Message, bool Retry = false);
+
 /// <summary>
 /// Oeffentliche Serverinfo (ohne Anmeldung, GET /api/info): fuer Setup (Verbindungstest) und Versionspruefung der Arbeitsplaetze.
 /// </summary>
@@ -200,7 +281,7 @@ public sealed record ServerInfo(string Product, string Version, int ApiLevel, st
 /// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
 public static class PdmApiInfo
 {
-    public const int ApiLevel = 1;
+    public const int ApiLevel = 2;   // 2: Ableitungen und Auftraege (E4)
 }
 
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>
@@ -219,6 +300,7 @@ public static class PdmProblemCodes
     public const string FourEyes = "four-eyes";
     public const string Duplicate = "duplicate";
     public const string DrawingsNotReleased = "drawings-not-released";
+    public const string NotSupported = "not-supported";
 }
 
 /// <summary>Gemeinsame JSON-Einstellungen fuer Server und Clients.</summary>

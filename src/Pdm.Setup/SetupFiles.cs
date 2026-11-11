@@ -29,7 +29,32 @@ public static class ConfigFiles
             },
         }.ToJsonString(Indented);
 
-    public static string ClientJson(string serverUrl) => new JsonObject { ["Server"] = serverUrl }.ToJsonString(Indented);
+    public static string ClientJson(string serverUrl, string orderFolder = "")
+    {
+        var json = new JsonObject { ["Server"] = serverUrl };
+        if (!string.IsNullOrWhiteSpace(orderFolder))
+        {
+            json["Workspaces"] = new JsonArray(orderFolder.Trim());
+            json["CopyToOrderFolder"] = true;
+        }
+        return json.ToJsonString(Indented);
+    }
+
+    /// <summary>Ordner „Aufträge“ in einer vorhandenen client.json (erster Eintrag).</summary>
+    public static string? ReadWorkspace(string clientJsonPath)
+    {
+        if (!File.Exists(clientJsonPath)) return null;
+        return JsonNode.Parse(File.ReadAllText(clientJsonPath))?["Workspaces"]?.AsArray().FirstOrDefault()?.GetValue<string>();
+    }
+
+    /// <summary>Ordner „Aufträge“ in einer vorhandenen client.json setzen, alles andere bleibt.</summary>
+    public static void WriteWorkspace(string clientJsonPath, string orderFolder)
+    {
+        var json = (File.Exists(clientJsonPath) ? JsonNode.Parse(File.ReadAllText(clientJsonPath)) as JsonObject : null) ?? new JsonObject();
+        json["Workspaces"] = new JsonArray(orderFolder.Trim());
+        json["CopyToOrderFolder"] = true;
+        File.WriteAllText(clientJsonPath, json.ToJsonString(Indented));
+    }
 
     public static string SqliteConnectionString(SetupOptions o) => "Data Source=" + Path.Combine(o.DataDirectory, "pdm.db");
 
@@ -169,6 +194,9 @@ public static class UninstallScript
 
     public static string StartMenuFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), PdmPaths.ProductName);
 
+    /// <summary>Autostart des Workers bei jeder Anmeldung (Inventor braucht eine Benutzersitzung, kein Dienst).</summary>
+    public static string WorkerAutostart => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup), "PDM W+E Worker.lnk");
+
     public static string Create(SetupOptions o)
     {
         static string Q(string s) => "'" + s.Replace("'", "''") + "'";
@@ -177,7 +205,8 @@ public static class UninstallScript
         sb.AppendLine("#Requires -RunAsAdministrator");
         sb.AppendLine("$ErrorActionPreference = 'Continue'");
         sb.AppendLine("Write-Host 'PDM W+E wird entfernt ...'");
-        sb.AppendLine("Get-Process PdmExplorer -ErrorAction SilentlyContinue | Stop-Process -Force");
+        sb.AppendLine("Get-Process PdmExplorer, PdmWorker -ErrorAction SilentlyContinue | Stop-Process -Force");
+        if (o.HasWorker) sb.AppendLine($"Remove-Item -LiteralPath {Q(WorkerAutostart)} -Force -ErrorAction SilentlyContinue");
         if (o.HasServer)
         {
             sb.AppendLine($"sc.exe stop {PdmPaths.ServiceName} | Out-Null; Start-Sleep -Seconds 3");

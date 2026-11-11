@@ -1,0 +1,209 @@
+using Pdm.Client;
+using Pdm.Contracts;
+
+namespace Pdm.Server.Tests;
+
+/// <summary>Erweiterung E4: Ableitungsauftraege, Worker-Schnittstelle, Automatik bei Freigabe, aktuell/veraltet.</summary>
+public sealed class DerivativeTests
+{
+    private const string Alice = "WAGNER\\alice";
+    private static readonly Dictionary<string, string> SheetMetal = new() { ["PDM:SubType"] = "SheetMetal" };
+
+    /// <summary>25031.idw -> 25031.iam -> Blech_1000.ipt (Blechteil).</summary>
+    private static CheckInBuilder Set(TestWorkspace ws, string asm = "ASM v1")
+    {
+        var d = ws.Write("25031/06_Zeichnungen/25031.idw", "IDW v1");
+        var a = ws.Write("25031/01_Baugruppe/25031.iam", asm);
+        var p = ws.Write("25031/02_Bauteile/Blech_1000.ipt", "PART v1");
+        return new CheckInBuilder(ws.Root)
+            .AddFile(d, CadSystem.Inventor, DocumentKind.Drawing)
+            .AddFile(a, CadSystem.Inventor, DocumentKind.Assembly)
+            .AddFile(p, CadSystem.Inventor, DocumentKind.Part, SheetMetal)
+            .AddReference(d, a)
+            .AddReference(a, p);
+    }
+
+    private static async Task<(Guid Drawing, Guid Asm, Guid Part)> CheckInAsync(PdmClient client, CheckInBuilder builder)
+    {
+        var r = (await builder.ExecuteAsync(client)).Result.Files;
+        return (r.Single(f => f.ClientId.EndsWith(".idw")).DocumentId,
+                r.Single(f => f.ClientId.EndsWith(".iam")).DocumentId,
+                r.Single(f => f.ClientId.EndsWith(".ipt")).DocumentId);
+    }
+
+    private static async Task ReleaseAsync(PdmClient client, params Guid[] ids)
+    {
+        await client.ChangeStateAsync(LifecycleAction.Submit, ids);
+        await client.ChangeStateAsync(LifecycleAction.Release, ids);
+    }
+
+    /// <summary>Was ein Worker tut: Ergebnis hochladen und melden.</summary>
+    private static async Task CompleteAsync(PdmClient worker, JobWork work, string content)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(content);
+        var hash = FileHash.Sha256(bytes);
+        await worker.UploadBlobAsync(hash, bytes);
+        await worker.CompleteJobAsync(work.JobId, new JobResult(hash, bytes.Length, work.TargetFileName, "Inventor Test"));
+    }
+
+    [Fact]
+    public async Task Freigabe_legt_die_Standardableitungen_an()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var (drawing, asm, part) = await CheckInAsync(client, Set(ws));
+
+        await ReleaseAsync(client, drawing, asm, part);
+
+        var jobs = await client.GetJobsAsync();
+        Assert.All(jobs, j => { Assert.Equal(JobStatus.Queued, j.Status); Assert.Equal(JobTrigger.Release, j.Trigger); });
+        Assert.Equal(new[] { DerivativeFormat.Pdf, DerivativeFormat.Dwg }.Order(), jobs.Where(j => j.DocumentId == drawing).Select(j => j.Format).Order());
+        Assert.Equal([DerivativeFormat.Step], jobs.Where(j => j.DocumentId == asm).Select(j => j.Format));
+        Assert.Equal(new[] { DerivativeFormat.Step, DerivativeFormat.Dxf }.Order(), jobs.Where(j => j.DocumentId == part).Select(j => j.Format).Order());
+    }
+
+    [Fact]
+    public async Task Automatik_ist_abschaltbar()
+    {
+        using var server = new PdmTestServer(new Dictionary<string, string> { ["Pdm:Derivatives:OnRelease"] = "false" });
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var (drawing, asm, part) = await CheckInAsync(client, Set(ws));
+
+        await ReleaseAsync(client, drawing, asm, part);
+
+        Assert.Empty(await client.GetJobsAsync());
+    }
+
+    [Fact]
+    public async Task Worker_bekommt_Datei_mit_allen_Referenzen_und_meldet_das_Ergebnis()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var worker = server.ClientFor("WAGNER\\cad-pc");
+        var (drawing, asm, part) = await CheckInAsync(client, Set(ws));
+        await ReleaseAsync(client, drawing, asm, part);
+
+        var work = await worker.ClaimJobAsync("CAD-PC", [DerivativeFormat.Pdf]);
+
+        Assert.NotNull(work);
+        Assert.Equal(drawing, work.DocumentId);
+        Assert.True(work.Released);
+        Assert.Equal("001", work.Revision);
+        Assert.Equal("25031_rev.001.pdf", work.TargetFileName);
+        Assert.Equal(["25031.idw", "25031.iam", "Blech_1000.ipt"], work.Files.Select(f => f.FileName));
+        Assert.True(work.Files[0].IsRoot);
+        Assert.Equal([new WorkReference(0, 1), new WorkReference(1, 2)], work.References);
+        Assert.Null(await worker.ClaimJobAsync("CAD-PC", [DerivativeFormat.Pdf]));   // der einzige PDF-Auftrag ist vergeben
+
+        await CompleteAsync(worker, work, "%PDF-Test");
+
+        var derivative = Assert.Single(await client.GetDerivativesAsync(drawing));
+        Assert.Equal("25031_rev.001.pdf", derivative.FileName);
+        Assert.True(derivative.Released);
+        Assert.True(derivative.Current);
+        var job = (await client.GetJobsAsync(drawing)).Single(j => j.Format == DerivativeFormat.Pdf);
+        Assert.Equal(JobStatus.Done, job.Status);
+        Assert.Equal("CAD-PC", job.Worker);
+        Assert.Equal(derivative.Id, job.DerivativeId);
+    }
+
+    [Fact]
+    public async Task Entwurf_manuell_und_veraltet_nach_neuer_Version()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var (_, asm, _) = await CheckInAsync(client, Set(ws));
+
+        var jobs = await client.RequestDerivativesAsync([asm]);
+        var again = await client.RequestDerivativesAsync([asm]);                    // kein doppelter Auftrag
+        Assert.Equal(jobs.Single().Id, again.Single().Id);
+
+        var work = await client.ClaimJobAsync("CAD-PC", [DerivativeFormat.Step]);
+        Assert.False(work!.Released);
+        Assert.Equal("25031_v1_ENTWURF.stp", work.TargetFileName);
+        await CompleteAsync(client, work, "STEP v1");
+        Assert.True((await client.GetDerivativesAsync(asm)).Single().Current);
+
+        await new CheckInBuilder(ws.Root).AddFile(ws.Write("25031/01_Baugruppe/25031.iam", "ASM v2"), CadSystem.Inventor, DocumentKind.Assembly).ExecuteAsync(client);
+
+        Assert.False((await client.GetDerivativesAsync(asm)).Single().Current);
+    }
+
+    [Fact]
+    public async Task Unpassende_Formate_werden_abgelehnt()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var (drawing, asm, _) = await CheckInAsync(client, Set(ws));
+
+        var step = await Assert.ThrowsAsync<PdmClientException>(() => client.RequestDerivativesAsync([drawing], [DerivativeFormat.Step]));
+        var dxf = await Assert.ThrowsAsync<PdmClientException>(() => client.RequestDerivativesAsync([asm], [DerivativeFormat.Dxf]));
+
+        Assert.Equal(PdmProblemCodes.NotSupported, step.Problem.Code);
+        Assert.Contains(dxf.Problem.Details!, d => d.Contains("nur für Blechteile"));
+        Assert.Empty(await client.GetJobsAsync());
+    }
+
+    [Fact]
+    public async Task Fehler_mit_Wiederholung_und_endgueltiger_Fehler()
+    {
+        using var server = new PdmTestServer(new Dictionary<string, string> { ["Pdm:Derivatives:MaxAttempts"] = "2" });
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var (_, asm, _) = await CheckInAsync(client, Set(ws));
+        await client.RequestDerivativesAsync([asm]);
+
+        var first = await client.ClaimJobAsync("CAD-PC", [DerivativeFormat.Step]);
+        await client.FailJobAsync(first!.JobId, new JobFailure("Inventor-Dialog: Pfad zu lang", Retry: true));
+        Assert.Equal(JobStatus.Queued, (await client.GetJobsAsync()).Single().Status);
+
+        var second = await client.ClaimJobAsync("CAD-PC", [DerivativeFormat.Step]);
+        await client.FailJobAsync(second!.JobId, new JobFailure("wieder", Retry: true));
+
+        var job = (await client.GetJobsAsync()).Single();
+        Assert.Equal(JobStatus.Failed, job.Status);                                  // 2 Versuche verbraucht
+        Assert.Equal(2, job.Attempts);
+        Assert.Equal("wieder", job.Message);
+    }
+
+    [Fact]
+    public async Task Verstummter_Worker_gibt_den_Auftrag_frei()
+    {
+        using var server = new PdmTestServer(new Dictionary<string, string> { ["Pdm:Derivatives:LeaseMinutes"] = "0", ["Pdm:Derivatives:MaxAttempts"] = "2" });
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var (_, asm, _) = await CheckInAsync(client, Set(ws));
+        await client.RequestDerivativesAsync([asm]);
+
+        var a = await client.ClaimJobAsync("PC-A", [DerivativeFormat.Step]);          // PC-A meldet sich nie wieder
+        await Task.Delay(50);
+        var b = await client.ClaimJobAsync("PC-B", [DerivativeFormat.Step]);
+        Assert.Equal(a!.JobId, b!.JobId);
+        await Task.Delay(50);
+        Assert.Null(await client.ClaimJobAsync("PC-C", [DerivativeFormat.Step]));    // nach 2 Versuchen: Fehler statt Endlosschleife
+
+        var job = (await client.GetJobsAsync()).Single();
+        Assert.Equal(JobStatus.Failed, job.Status);
+        Assert.Contains("PC-B", job.Message);
+    }
+
+    [Fact]
+    public async Task Wartender_Auftrag_kann_abgebrochen_werden()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var (drawing, _, _) = await CheckInAsync(client, Set(ws));
+        var jobs = await client.RequestDerivativesAsync([drawing], [DerivativeFormat.Pdf]);
+
+        await client.CancelJobAsync(jobs.Single().Id);
+
+        Assert.Equal(JobStatus.Canceled, (await client.GetJobsAsync()).Single().Status);
+        Assert.Null(await client.ClaimJobAsync("CAD-PC", [DerivativeFormat.Pdf]));
+    }
+}

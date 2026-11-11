@@ -1,0 +1,358 @@
+using Microsoft.EntityFrameworkCore;
+using Pdm.Contracts;
+using Pdm.Server.Data;
+
+namespace Pdm.Server.Services;
+
+/// <summary>Automatik bei Freigabe (Entscheidung 4 vom 10.11.2026), einstellbar unter Pdm:Derivatives.</summary>
+public sealed class DerivativeOptions
+{
+    public bool OnRelease { get; set; } = true;
+
+    /// <summary>Wie lange ein Worker einen Auftrag behalten darf, bevor er erneut vergeben wird.</summary>
+    public int LeaseMinutes { get; set; } = 30;
+
+    public int MaxAttempts { get; set; } = 3;
+}
+
+/// <summary>
+/// Ableitungen und Auftraege an den Worker (Erweiterung E4, Erweiterungsplan §3.4 und §4.3).
+/// Der Server erzeugt keine Dateien selbst: Er verteilt Auftraege, der Worker auf einem Rechner mit Inventor holt sie ab,
+/// erzeugt die Datei, laedt sie in den Tresor und meldet das Ergebnis.
+/// </summary>
+public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Microsoft.Extensions.Options.IOptions<DerivativeOptions> options,
+    ILogger<DerivativeService> log)
+{
+    /// <summary>Kennung in den Eigenschaften einer Version fuer Blechteile (vom Client beim Check-in gesetzt).</summary>
+    public const string SubTypeProperty = "PDM:SubType";
+
+    // ------------------------------------------------------------------ Welche Formate passen?
+
+    public static IReadOnlyList<DerivativeFormat> DefaultFormats(Document doc, DocumentVersion version) => doc.Kind switch
+    {
+        DocumentKind.Drawing => [DerivativeFormat.Pdf, DerivativeFormat.Dwg],
+        DocumentKind.Assembly => [DerivativeFormat.Step],
+        DocumentKind.Part when IsSheetMetal(version) => [DerivativeFormat.Step, DerivativeFormat.Dxf],
+        DocumentKind.Part => [DerivativeFormat.Step],
+        _ => [],
+    };
+
+    public static bool IsSheetMetal(DocumentVersion v) =>
+        v.Properties.TryGetValue(SubTypeProperty, out var s) && s.Equals("SheetMetal", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Grund, warum ein Format fuer dieses Dokument nicht geht (null = geht).</summary>
+    public static string? NotApplicable(Document doc, DocumentVersion v, DerivativeFormat format)
+    {
+        if (doc.CadSystem != CadSystem.Inventor) return $"{doc.FileName}: Ableitungen gibt es vorerst nur für Inventor (HiCAD folgt mit Spike S1).";
+        return (format, doc.Kind) switch
+        {
+            (DerivativeFormat.Pdf or DerivativeFormat.Dwg, DocumentKind.Drawing) => null,
+            (DerivativeFormat.Step, DocumentKind.Part or DocumentKind.Assembly) => null,
+            (DerivativeFormat.Dxf, DocumentKind.Part) when IsSheetMetal(v) => null,
+            (DerivativeFormat.Dxf, _) => $"{doc.FileName}: DXF-Abwicklung nur für Blechteile.",
+            _ => $"{doc.FileName}: {format} passt nicht zu {Texts.Kind(doc.Kind)}.",
+        };
+    }
+
+    /// <summary>Dateiname wie heute im Auftragsordner: 25031_rev.001.pdf; Entwurf: 25031_v3_ENTWURF.pdf.</summary>
+    public static string TargetFileName(string sourceFileName, DerivativeFormat format, bool released, string revision, int version)
+    {
+        var name = Path.GetFileNameWithoutExtension(sourceFileName);
+        var ext = format switch { DerivativeFormat.Pdf => "pdf", DerivativeFormat.Dwg => "dwg", DerivativeFormat.Step => "stp", _ => "dxf" };
+        return released ? $"{name}_rev.{revision}.{ext}" : $"{name}_v{version}_ENTWURF.{ext}";
+    }
+
+    // ------------------------------------------------------------------ Auftraege anlegen
+
+    /// <summary>Ableitungen anfordern (Explorer). Laufende gleiche Auftraege werden nicht doppelt angelegt.</summary>
+    public async Task<IReadOnlyList<Job>> RequestAsync(DeriveRequest request, string user, CancellationToken ct)
+    {
+        var ids = request.DocumentIds?.Distinct().ToList() ?? [];
+        if (ids.Count == 0) throw PdmException.BadRequest("Keine Dokumente angegeben.");
+        var docs = await db.Documents.Where(d => ids.Contains(d.Id)).ToListAsync(ct);
+        if (docs.Count != ids.Count) throw PdmException.NotFound("Dokument nicht gefunden.");
+        var latest = await LatestVersionsAsync(docs, ct);
+
+        var problems = new List<string>();
+        var wanted = new List<(Document Doc, DocumentVersion Version, DerivativeFormat Format)>();
+        foreach (var doc in docs)
+        {
+            if (!latest.TryGetValue(doc.Id, out var v)) { problems.Add($"{doc.FileName}: keine Version eingecheckt."); continue; }
+            var formats = request.Formats is { Count: > 0 } f ? f.Distinct().ToList() : DefaultFormats(doc, v).ToList();
+            if (formats.Count == 0) problems.Add($"{doc.FileName}: keine Ableitung für {Texts.Kind(doc.Kind)} vorgesehen.");
+            foreach (var format in formats)
+            {
+                if (NotApplicable(doc, v, format) is { } why) problems.Add(why);
+                else wanted.Add((doc, v, format));
+            }
+        }
+        if (problems.Count > 0)
+        {
+            throw new PdmException(StatusCodes.Status400BadRequest, PdmProblemCodes.NotSupported, "Nicht alle Ableitungen sind möglich.", problems);
+        }
+
+        var jobs = await AddJobsAsync(wanted, JobTrigger.Manual, user, ct);
+        await db.SaveChangesAsync(ct);
+        return jobs;
+    }
+
+    /// <summary>Bei Freigabe: Standardformate fuer alle freigegebenen Inventor-Dokumente (in der Transaktion der Freigabe, ohne Speichern).</summary>
+    public async Task EnqueueForReleaseAsync(IEnumerable<Document> docs, IReadOnlyDictionary<Guid, DocumentVersion> versions, string user, CancellationToken ct)
+    {
+        if (!options.Value.OnRelease) return;
+        var wanted = docs.Where(d => d.CadSystem == CadSystem.Inventor && versions.ContainsKey(d.Id))
+            .SelectMany(d => DefaultFormats(d, versions[d.Id]).Select(f => (d, versions[d.Id], f)))
+            .ToList();
+        var jobs = await AddJobsAsync(wanted, JobTrigger.Release, user, ct);
+        if (jobs.Count > 0) log.LogInformation("Freigabe: {Count} Ableitungsaufträge angelegt", jobs.Count);
+    }
+
+    private async Task<List<Job>> AddJobsAsync(List<(Document Doc, DocumentVersion Version, DerivativeFormat Format)> wanted, JobTrigger trigger, string user, CancellationToken ct)
+    {
+        var docIds = wanted.Select(w => w.Doc.Id).Distinct().ToList();
+        var open = await db.Jobs.Where(j => docIds.Contains(j.DocumentId) && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running)).ToListAsync(ct);
+        var now = time.GetUtcNow().UtcDateTime;
+        var result = new List<Job>();
+        foreach (var (doc, version, format) in wanted)
+        {
+            var existing = open.FirstOrDefault(j => j.DocumentId == doc.Id && j.VersionNumber == version.VersionNumber && j.Format == format);
+            if (existing is not null) { result.Add(existing); continue; }
+            var job = new Job
+            {
+                Id = Guid.NewGuid(),
+                DocumentId = doc.Id,
+                VersionNumber = version.VersionNumber,
+                Format = format,
+                Trigger = trigger,
+                CreatedBy = user,
+                CreatedAtUtc = now,
+            };
+            db.Jobs.Add(job);
+            open.Add(job);
+            result.Add(job);
+            db.AuditEntries.Add(new AuditEntry
+            {
+                TimestampUtc = now, User = user, Action = "DeriveRequested", DocumentId = doc.Id,
+                Details = $"{doc.Number} {doc.FileName} Version {version.VersionNumber}: {format} ({(trigger == JobTrigger.Release ? "bei Freigabe" : "manuell")})",
+            });
+        }
+        return result;
+    }
+
+    public async Task CancelAsync(Guid jobId, string user, CancellationToken ct)
+    {
+        var job = await db.Jobs.FirstOrDefaultAsync(j => j.Id == jobId, ct) ?? throw PdmException.NotFound("Auftrag nicht gefunden.");
+        if (job.Status != JobStatus.Queued)
+        {
+            throw new PdmException(StatusCodes.Status409Conflict, PdmProblemCodes.InvalidTransition, "Nur wartende Aufträge können abgebrochen werden.");
+        }
+        job.Status = JobStatus.Canceled;
+        job.FinishedAtUtc = time.GetUtcNow().UtcDateTime;
+        job.Message = "Abgebrochen von " + user;
+        job.Revision++;
+        await db.SaveChangesAsync(ct);
+    }
+
+    // ------------------------------------------------------------------ Worker
+
+    /// <summary>
+    /// Naechsten passenden Auftrag uebernehmen (oder null). Ein abgelaufener Auftrag eines verstummten Workers
+    /// wird erneut vergeben, nach <see cref="DerivativeOptions.MaxAttempts"/> Versuchen als Fehler beendet.
+    /// </summary>
+    public async Task<JobWork?> ClaimAsync(ClaimRequest request, string user, CancellationToken ct)
+    {
+        var formats = request.Formats?.ToList() ?? [];
+        var worker = string.IsNullOrWhiteSpace(request.Worker) ? user : request.Worker.Trim();
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var now = time.GetUtcNow().UtcDateTime;
+            var job = await db.Jobs
+                .Where(j => formats.Contains(j.Format)
+                            && (j.Status == JobStatus.Queued || (j.Status == JobStatus.Running && j.LeaseUntilUtc < now)))
+                .OrderBy(j => j.CreatedAtUtc)
+                .FirstOrDefaultAsync(ct);
+            if (job is null) return null;
+
+            if (job.Status == JobStatus.Running && job.Attempts >= options.Value.MaxAttempts)
+            {
+                job.Status = JobStatus.Failed;
+                job.FinishedAtUtc = now;
+                job.Message = $"Worker {job.Worker} hat sich nicht zurückgemeldet ({job.Attempts} Versuche).";
+                job.Revision++;
+                await TrySaveAsync(ct);
+                continue;
+            }
+
+            job.Status = JobStatus.Running;
+            job.Worker = worker;
+            job.Attempts++;
+            job.StartedAtUtc = now;
+            job.LeaseUntilUtc = now.AddMinutes(options.Value.LeaseMinutes);
+            job.Message = null;
+            job.Revision++;
+            if (!await TrySaveAsync(ct)) continue;   // ein anderer Worker war schneller
+
+            return await BuildWorkAsync(job, ct);
+        }
+        return null;
+    }
+
+    private async Task<bool> TrySaveAsync(CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            return false;
+        }
+    }
+
+    /// <summary>Wurzeldatei und alle referenzierten Dateien "wie gespeichert" (rekursiv), dazu die Stempelangaben.</summary>
+    private async Task<JobWork> BuildWorkAsync(Job job, CancellationToken ct)
+    {
+        var doc = await db.Documents.AsNoTracking().FirstAsync(d => d.Id == job.DocumentId, ct);
+        var root = await db.DocumentVersions.AsNoTracking().FirstAsync(v => v.DocumentId == job.DocumentId && v.VersionNumber == job.VersionNumber, ct);
+
+        var files = new List<WorkFile>();
+        var indexOf = new Dictionary<Guid, int>();
+        var references = new List<WorkReference>();
+        var queue = new Queue<Guid>();
+        indexOf[root.Id] = 0;
+        files.Add(new WorkFile(0, doc.FolderPath, doc.FileName, root.BlobHash, root.VersionNumber, true));
+        queue.Enqueue(root.Id);
+        while (queue.Count > 0)
+        {
+            var parent = queue.Dequeue();
+            var children = await (
+                    from r in db.VersionReferences.AsNoTracking()
+                    where r.ParentVersionId == parent
+                    join cv in db.DocumentVersions on r.ChildVersionId equals cv.Id
+                    join cd in db.Documents on cv.DocumentId equals cd.Id
+                    select new { cv.Id, cd.FolderPath, cd.FileName, cv.BlobHash, cv.VersionNumber })
+                .ToListAsync(ct);
+            foreach (var c in children)
+            {
+                if (!indexOf.TryGetValue(c.Id, out var index))
+                {
+                    index = files.Count;
+                    indexOf[c.Id] = index;
+                    files.Add(new WorkFile(index, c.FolderPath, c.FileName, c.BlobHash, c.VersionNumber, false));
+                    queue.Enqueue(c.Id);
+                }
+                references.Add(new WorkReference(indexOf[parent], index));
+            }
+        }
+
+        var released = root.ReleasedRevision is not null;
+        var revision = root.ReleasedRevision ?? doc.Revision;
+        return new JobWork(job.Id, job.Format, doc.Id, doc.Number, doc.FolderPath, doc.FileName, root.VersionNumber, revision, released,
+            released ? doc.ReleasedAtUtc : null, released ? doc.ReleasedBy : null,
+            TargetFileName(doc.FileName, job.Format, released, revision, root.VersionNumber), files, references);
+    }
+
+    public async Task<Derivative> CompleteAsync(Guid jobId, JobResult result, string user, CancellationToken ct)
+    {
+        var job = await RunningJobAsync(jobId, ct);
+        if (!await db.FileBlobs.AnyAsync(b => b.Hash == result.BlobHash, ct))
+        {
+            throw new PdmException(StatusCodes.Status409Conflict, PdmProblemCodes.MissingBlobs, "Ergebnis fehlt im Tresor. Bitte zuerst hochladen.", [result.BlobHash]);
+        }
+        var doc = await db.Documents.FirstAsync(d => d.Id == job.DocumentId, ct);
+        var version = await db.DocumentVersions.FirstAsync(v => v.DocumentId == job.DocumentId && v.VersionNumber == job.VersionNumber, ct);
+        var now = time.GetUtcNow().UtcDateTime;
+        var derivative = new Derivative
+        {
+            Id = Guid.NewGuid(),
+            DocumentId = job.DocumentId,
+            VersionNumber = job.VersionNumber,
+            Revision = version.ReleasedRevision ?? doc.Revision,
+            Released = version.ReleasedRevision is not null,
+            Format = job.Format,
+            FileName = Path.GetFileName(result.FileName),
+            BlobHash = result.BlobHash,
+            Size = result.Size,
+            CreatedAtUtc = now,
+            CreatedBy = job.CreatedBy,
+            Generator = result.Generator,
+            JobId = job.Id,
+        };
+        db.Derivatives.Add(derivative);
+        job.Status = JobStatus.Done;
+        job.FinishedAtUtc = now;
+        job.DerivativeId = derivative.Id;
+        job.Message = result.Message;
+        job.Revision++;
+        db.AuditEntries.Add(new AuditEntry
+        {
+            TimestampUtc = now, User = user, Action = "Derived", DocumentId = doc.Id,
+            Details = $"{doc.Number} {doc.FileName} Version {job.VersionNumber}: {derivative.FileName} ({result.Generator}, Worker {job.Worker})",
+        });
+        await db.SaveChangesAsync(ct);
+        return derivative;
+    }
+
+    public async Task FailAsync(Guid jobId, JobFailure failure, CancellationToken ct)
+    {
+        var job = await RunningJobAsync(jobId, ct);
+        var now = time.GetUtcNow().UtcDateTime;
+        var retry = failure.Retry && job.Attempts < options.Value.MaxAttempts;
+        job.Status = retry ? JobStatus.Queued : JobStatus.Failed;
+        job.FinishedAtUtc = retry ? null : now;
+        job.LeaseUntilUtc = null;
+        job.Message = failure.Message.Length > 3900 ? failure.Message[..3900] : failure.Message;
+        job.Revision++;
+        await db.SaveChangesAsync(ct);
+        log.LogWarning("Auftrag {Job} {Result}: {Message}", jobId, retry ? "wird wiederholt" : "fehlgeschlagen", failure.Message);
+    }
+
+    private async Task<Job> RunningJobAsync(Guid jobId, CancellationToken ct)
+    {
+        var job = await db.Jobs.FirstOrDefaultAsync(j => j.Id == jobId, ct) ?? throw PdmException.NotFound("Auftrag nicht gefunden.");
+        if (job.Status != JobStatus.Running)
+        {
+            throw new PdmException(StatusCodes.Status409Conflict, PdmProblemCodes.InvalidTransition, $"Auftrag ist nicht in Arbeit (Status {job.Status}).");
+        }
+        return job;
+    }
+
+    // ------------------------------------------------------------------ Abfragen
+
+    public async Task<List<JobInfo>> JobsAsync(Guid? documentId, bool openOnly, int take, CancellationToken ct)
+    {
+        var query = db.Jobs.AsNoTracking().Include(j => j.Document).AsQueryable();
+        if (documentId is not null) query = query.Where(j => j.DocumentId == documentId);
+        if (openOnly) query = query.Where(j => j.Status == JobStatus.Queued || j.Status == JobStatus.Running);
+        var jobs = await query.OrderByDescending(j => j.CreatedAtUtc).Take(Math.Clamp(take, 1, 1000)).ToListAsync(ct);
+        return jobs.Select(ToInfo).ToList();
+    }
+
+    public static JobInfo ToInfo(Job j) => new(j.Id, j.DocumentId, j.Document?.Number ?? "", j.Document?.FileName ?? "", j.VersionNumber, j.Format, j.Trigger,
+        j.Status, j.CreatedBy, j.CreatedAtUtc, j.StartedAtUtc, j.FinishedAtUtc, j.Worker, j.Attempts, j.Message, j.DerivativeId);
+
+    public async Task<List<DerivativeInfo>> DerivativesAsync(Guid documentId, CancellationToken ct)
+    {
+        var doc = await db.Documents.AsNoTracking().FirstOrDefaultAsync(d => d.Id == documentId, ct) ?? throw PdmException.NotFound("Dokument nicht gefunden.");
+        var latestReleased = await db.DocumentVersions.Where(v => v.DocumentId == documentId && v.VersionNumber == doc.LatestVersion)
+            .Select(v => v.ReleasedRevision).FirstOrDefaultAsync(ct);
+        var list = await db.Derivatives.AsNoTracking().Where(d => d.DocumentId == documentId).OrderByDescending(d => d.CreatedAtUtc).ToListAsync(ct);
+        var newestPerFormat = list.GroupBy(d => d.Format).ToDictionary(g => g.Key, g => g.First().Id);
+        return list.Select(d => new DerivativeInfo(d.Id, d.DocumentId, d.VersionNumber, d.Revision, d.Released, d.Format, d.FileName, d.BlobHash, d.Size,
+                d.CreatedAtUtc, d.CreatedBy, d.Generator,
+                Current: newestPerFormat[d.Format] == d.Id && d.VersionNumber == doc.LatestVersion && d.Released == (latestReleased is not null)))
+            .ToList();
+    }
+
+    private async Task<Dictionary<Guid, DocumentVersion>> LatestVersionsAsync(List<Document> docs, CancellationToken ct)
+    {
+        var ids = docs.Select(d => d.Id).ToList();
+        return await db.DocumentVersions.Where(v => ids.Contains(v.DocumentId))
+            .Join(db.Documents, v => v.DocumentId, d => d.Id, (v, d) => new { v, d.LatestVersion })
+            .Where(x => x.v.VersionNumber == x.LatestVersion)
+            .Select(x => x.v)
+            .ToDictionaryAsync(v => v.DocumentId, ct);
+    }
+}
