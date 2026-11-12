@@ -191,6 +191,30 @@ public sealed record DocumentFieldInfo(
 /// <summary>Manuelle Feldwerte eines Dokuments setzen (leerer Wert = loeschen).</summary>
 public sealed record SetFieldsRequest(IReadOnlyDictionary<string, string?> Values);
 
+// ------------------------------------------------------------------ Felder in die Dateien uebertragen (Erweiterung E6)
+
+/// <summary>Fuer welche Dokumente ein Uebertragungsplan gewuenscht ist.</summary>
+public sealed record TransferRequest(IReadOnlyList<Guid> DocumentIds);
+
+/// <summary>Ein Wert, der in die Datei muss: iProperty-Satz und Name aus dem Inventor-Ziel der Felddefinition.</summary>
+public sealed record TransferValue(string Key, string Label, string PropertySet, string Name, string Value, string? FileValue);
+
+/// <summary>
+/// Uebertragungsplan je Dokument (E6). <see cref="BlobHash"/>/<see cref="Version"/>: der PDM-Stand, den die Datei im
+/// Arbeitsbereich haben muss - sonst hat sie nicht eingecheckte Aenderungen und wird nicht angefasst.
+/// <see cref="Allowed"/> false mit <see cref="Reason"/>: z. B. freigegeben oder von anderen ausgecheckt.
+/// </summary>
+public sealed record TransferPlan(
+    Guid DocumentId,
+    string Number,
+    string FolderPath,
+    string FileName,
+    int Version,
+    string BlobHash,
+    bool Allowed,
+    string? Reason,
+    IReadOnlyList<TransferValue> Values);
+
 /// <summary>
 /// Beziehung Modell &lt;-&gt; Zeichnung (aus den Referenzen der neuesten Zeichnungsversion).
 /// Je nach Abfrage ist <see cref="DocumentId"/> die Zeichnung (fuer ein Modell) oder das Modell (fuer eine Zeichnung).
@@ -489,7 +513,7 @@ public sealed record ServerInfo(string Product, string Version, int ApiLevel, st
 /// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
 public static class PdmApiInfo
 {
-    public const int ApiLevel = 6;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5)
+    public const int ApiLevel = 7;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6)
 }
 
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>

@@ -74,6 +74,48 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time)
         return await GetAsync(documentId, ct);
     }
 
+    /// <summary>
+    /// Felder, die erst mit der Freigabe entstehen (Index, Freigabedatum, Freigegeben von). Sie werden nicht uebertragen:
+    /// Eine freigegebene Datei ist schreibgeschuetzt, und vor der Freigabe stuenden dort noch die alten Werte.
+    /// Im PDF stehen sie ueber den Stempel (E4).
+    /// </summary>
+    public static bool IsReleaseField(FieldDefinition def) =>
+        def.Source == FieldSource.Pdm && def.SourceField is "Revision" or "ReleasedAt" or "ReleasedBy";
+
+    /// <summary>
+    /// Uebertragungsplan (E6): je Dokument die PDM-Werte, die von der Datei abweichen, mit iProperty-Ziel. Uebertragen
+    /// wird nur in Arbeit und nicht von anderen ausgecheckt; nur Inventor-Dateien (HiCAD folgt mit dem Add-in, E7).
+    /// </summary>
+    public async Task<List<TransferPlan>> TransferPlanAsync(IReadOnlyList<Guid> documentIds, string user, CancellationToken ct)
+    {
+        if (documentIds is null || documentIds.Count == 0) throw PdmException.BadRequest("Keine Dokumente angegeben.");
+        var defs = (await DefinitionsAsync(ct)).ToDictionary(d => d.Key, StringComparer.OrdinalIgnoreCase);
+        var docs = await db.Documents.AsNoTracking().Where(d => documentIds.Contains(d.Id)).ToListAsync(ct);
+        var plans = new List<TransferPlan>();
+        foreach (var doc in docs.OrderBy(d => d.Number, StringComparer.Ordinal))
+        {
+            var latest = await db.DocumentVersions.AsNoTracking().FirstAsync(v => v.DocumentId == doc.Id && v.VersionNumber == doc.LatestVersion, ct);
+            var values = (await GetAsync(doc.Id, ct))
+                .Where(f => f.InventorTarget is not null && f.Value is not null && f.InSync == false && !IsReleaseField(defs[f.Key]))
+                .Select(f =>
+                {
+                    var parts = f.InventorTarget!.Split('|', 2);
+                    return new TransferValue(f.Key, f.Label, parts[0], parts.Length > 1 ? parts[1] : parts[0], f.Value!, f.FileValue);
+                })
+                .ToList();
+            string? reason = null;
+            if (doc.CadSystem != CadSystem.Inventor || doc.Kind is not (DocumentKind.Part or DocumentKind.Assembly or DocumentKind.Drawing))
+                reason = "Nur Inventor-Teile, -Baugruppen und -Zeichnungen (HiCAD folgt mit dem Add-in).";
+            else if (doc.State != LifecycleState.InWork)
+                reason = $"{Texts.State(doc.State)} (Index {doc.Revision}): erst „Neuer Index“, dann übertragen.";
+            else if (doc.LockedBy is not null && !string.Equals(doc.LockedBy, user, StringComparison.OrdinalIgnoreCase))
+                reason = $"Ausgecheckt von {doc.LockedBy}.";
+            plans.Add(new TransferPlan(doc.Id, doc.Number, doc.FolderPath, doc.FileName, latest.VersionNumber, latest.BlobHash,
+                reason is null, reason, values));
+        }
+        return plans;
+    }
+
     private static (string? Value, string Origin) Resolve(FieldDefinition def, Document doc)
     {
         switch (def.Source)

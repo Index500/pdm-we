@@ -67,6 +67,8 @@
                 <Button Style="{StaticResource ToolButton}" Tag="&#xE895;" Content="Neuer Index" Command="{Binding ReviseCommand}" ToolTip="Freigegebenes wieder in Arbeit nehmen" />
                 <Button Style="{StaticResource ToolButton}" Tag="&#xE733;" Content="Ungültig" Command="{Binding ObsoleteCommand}" />
                 <Rectangle Style="{StaticResource ToolSeparator}" />
+                <Button Style="{StaticResource ToolButton}" Tag="&#xE8AB;" Content="Felder übertragen" Command="{Binding TransferFieldsCommand}"
+                        ToolTip="PDM-Felder (Projekt, Kunde, Benennung …) in die Inventor-Dateien im Auftragsordner schreiben und neu einchecken" />
                 <Button Style="{StaticResource ToolButton}" Tag="&#xE896;" Content="Herunterladen …" Command="{Binding DownloadCommand}" />
                 <Button x:Name="DeriveButton" Style="{StaticResource ToolButton}" Tag="&#xE749;" Click="DeriveButton_Click"
                         ToolTip="PDF, DWG, STEP oder DXF-Abwicklung für die markierten Dokumente erzeugen lassen (Worker mit Inventor)">
@@ -295,9 +297,10 @@
                     <TabItem Header="PDM-Felder">
                         <DockPanel>
                             <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                                <Button DockPanel.Dock="Right" Content="In Datei übertragen …" Command="{Binding TransferFieldsCommand}" Margin="8,0,0,0" />
                                 <Button DockPanel.Dock="Right" Content="Felder speichern" Command="{Binding SaveFieldsCommand}" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" />
                                 <TextBlock Style="{StaticResource Hint}" VerticalAlignment="Center"
-                                           Text="Grau: aus Projekt bzw. PDM. Übertragung in die CAD-Dateien folgt (Etappe E6/E7)." />
+                                           Text="Grau: aus Projekt bzw. PDM. „In Datei übertragen“ schreibt abweichende Werte in die Inventor-Datei (Index und Freigabe stehen im PDF-Stempel)." />
                             </DockPanel>
                             <DataGrid ItemsSource="{Binding Fields}" IsReadOnly="False" CanUserAddRows="False" CanUserDeleteRows="False">
                                 <DataGrid.Columns>

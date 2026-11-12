@@ -120,7 +120,12 @@ public sealed partial class MainViewModel : ObservableObject
         NotifyCommands();
     }
 
-    partial void OnSelectedChanged(DocumentRow? value) => _ = LoadDetailAsync(value?.Summary);
+    partial void OnSelectedChanged(DocumentRow? value)
+    {
+        // Vorauswahl nach dem Laden: Die Tabelle meldet dann keine Markierung - das gewaehlte Dokument gilt als markiert
+        if (value is not null && _selection.All(d => d.Id != value.Id) && _selection.Count <= 1) _selection = [value.Summary];
+        _ = LoadDetailAsync(value?.Summary);
+    }
 
     private bool _suppressProjectSearch;
 
@@ -941,5 +946,59 @@ public sealed partial class MainViewModel : ObservableObject
         ObsoleteCommand.NotifyCanExecuteChanged();
         DownloadCommand.NotifyCanExecuteChanged();
         DeriveCommand.NotifyCanExecuteChanged();
+        TransferFieldsCommand.NotifyCanExecuteChanged();
     }
+
+    // ------------------------------------------------------------------ Felder uebertragen (E6)
+
+    /// <summary>
+    /// PDM-Felder der markierten Dokumente in die Dateien im Auftragsordner schreiben und neu einchecken. Vorher zeigt ein
+    /// Dialog genau, was wohin geschrieben wird und was ausgelassen wird.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanTransfer))]
+    private Task TransferFieldsAsync() => RunAsync("Prüfe Felder ...", async () =>
+    {
+        var plans = await _client.GetTransferPlanAsync(_selection.Select(d => d.Id));
+        var todo = plans.Where(p => p.Allowed && p.Values.Count > 0).ToList();
+        var text = new System.Text.StringBuilder();
+        foreach (var p in todo)
+        {
+            text.AppendLine($"{p.Number}  {p.FileName}");
+            foreach (var v in p.Values) text.AppendLine($"     {v.Label}: „{v.FileValue ?? "–"}“ → „{v.Value}“");
+        }
+        var skipped = plans.Where(p => !p.Allowed || p.Values.Count == 0).ToList();
+        if (skipped.Count > 0)
+        {
+            text.AppendLine();
+            text.AppendLine("Nicht übertragen:");
+            foreach (var p in skipped) text.AppendLine($"     {p.Number} {p.FileName}: {(p.Allowed ? "bereits aktuell" : p.Reason)}");
+        }
+        if (todo.Count == 0)
+        {
+            MessageBox.Show(text.ToString(), "PDM W+E – Felder übertragen", MessageBoxButton.OK, MessageBoxImage.Information);
+            Status = "Nichts zu übertragen.";
+            return;
+        }
+        text.AppendLine();
+        text.AppendLine("Die Werte werden in die Dateien im Auftragsordner geschrieben und als neue Version eingecheckt. Dateien bitte vorher in Inventor schließen.");
+        if (MessageBox.Show(text.ToString(), "PDM W+E – Felder übertragen", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+        {
+            Status = "Abgebrochen.";
+            return;
+        }
+        var progress = new Progress<string>(m => Status = m);
+        var result = await Task.Run(() => FieldTransfer.RunAsync(_client, todo, progress: progress));
+        var failed = result.Outcomes.Where(o => !o.Written).ToList();
+        Status = $"{result.Written} Datei(en) übertragen" + (result.CheckIn is { } c ? $", {c.NewVersions} neue Version(en) eingecheckt" : "")
+                 + (failed.Count > 0 ? $", {failed.Count} ausgelassen." : ".");
+        if (failed.Count > 0)
+        {
+            MessageBox.Show(string.Join(Environment.NewLine, failed.Select(f => $"{f.Number} {f.FileName}: {f.Message}")),
+                "PDM W+E – nicht übertragen", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        await SearchCoreAsync();
+        await LoadDetailAsync(Selected?.Summary);
+    });
+
+    private bool CanTransfer() => _selection.Count > 0 && !IsBusy;
 }

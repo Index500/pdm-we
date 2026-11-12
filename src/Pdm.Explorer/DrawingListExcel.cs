@@ -1,5 +1,4 @@
 using System.IO;
-using System.Text.Json;
 using ClosedXML.Excel;
 using Pdm.Contracts;
 
@@ -30,36 +29,8 @@ public static class DrawingListExcel
         return File.Exists(central) ? central : null;
     }
 
-    /// <summary>Auftragsordner zum Projekt: in den Arbeitsbereichen aus client.json (z. B. "...\Aufträge") bis zwei Ebenen tief.</summary>
-    public static string? FindOrderFolder(string projectNumber)
-    {
-        foreach (var root in Workspaces())
-        {
-            foreach (var dir in SafeDirs(root, 2))
-            {
-                var name = Path.GetFileName(dir);
-                if (name.StartsWith(projectNumber, StringComparison.OrdinalIgnoreCase)
-                    && (name.Length == projectNumber.Length || !char.IsDigit(name[projectNumber.Length])))
-                {
-                    return dir;
-                }
-            }
-        }
-        return null;
-    }
-
-    private static IEnumerable<string> Workspaces()
-    {
-        try
-        {
-            if (!File.Exists(PdmPaths.ClientConfigFile)) return [];
-            using var doc = JsonDocument.Parse(File.ReadAllText(PdmPaths.ClientConfigFile));
-            return doc.RootElement.TryGetProperty("Workspaces", out var w) && w.ValueKind == JsonValueKind.Array
-                ? w.EnumerateArray().Select(e => e.GetString()).Where(s => !string.IsNullOrWhiteSpace(s) && Directory.Exists(s)).Select(s => s!).ToList()
-                : [];
-        }
-        catch (Exception) { return []; }
-    }
+    /// <summary>Auftragsordner zum Projekt (Arbeitsbereiche aus client.json bzw. PDM_WORKSPACES).</summary>
+    public static string? FindOrderFolder(string projectNumber) => Pdm.Client.Windows.LocalWorkspace.FindOrderFolder(projectNumber);
 
     private static IEnumerable<string> SafeDirs(string root, int depth)
     {

@@ -158,6 +158,12 @@ public sealed class PdmClient(HttpClient http)
     public Task<ArticleSummary> UpdateArticleAsync(Guid id, ArticleSaveRequest request, CancellationToken ct = default) =>
         SendAsync<ArticleSummary>(HttpMethod.Put, $"api/articles/{id}", request, ct);
 
+    // ------------------------------------------------------------------ Felder uebertragen (E6)
+
+    /// <summary>Uebertragungsplan: welche PDM-Werte je Dokument in die Datei muessen.</summary>
+    public Task<IReadOnlyList<TransferPlan>> GetTransferPlanAsync(IEnumerable<Guid> documentIds, CancellationToken ct = default) =>
+        PostAsync<IReadOnlyList<TransferPlan>>("api/documents/transfer-plan", new TransferRequest(documentIds.ToList()), ct);
+
     // ------------------------------------------------------------------ Umlauf-Vermerk (E5)
 
     /// <summary>Ausgabe vermerken (an wen, wie, welcher Stand).</summary>

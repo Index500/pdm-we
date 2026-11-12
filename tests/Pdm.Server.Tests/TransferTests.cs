@@ -1,0 +1,112 @@
+using Pdm.Client;
+using Pdm.Contracts;
+
+namespace Pdm.Server.Tests;
+
+/// <summary>Erweiterung E6: Uebertragungsplan (welche PDM-Werte muessen in welche Datei, was darf geschrieben werden).</summary>
+public sealed class TransferTests
+{
+    private const string Alice = "WAGNER\\alice";
+    private const string Bob = "WAGNER\\bob";
+
+    private static async Task<(Guid Drawing, Guid Asm, TestWorkspace Ws)> SetAsync(PdmClient client, string projectName = "Diagonale Abstützung")
+    {
+        await client.CreateProjectAsync(new ProjectSaveRequest("25031", projectName, "Autohaus Günster"));
+        var ws = new TestWorkspace();
+        var d = ws.Write("25031 - Günster/06_Zeichnungen/25031.idw", "IDW v1");
+        var a = ws.Write("25031 - Günster/06_Zeichnungen/01_Baugruppe/25031.iam", "ASM v1");
+        var props = new Dictionary<string, string> { ["BENENNUNG1"] = "Autohaus Günster", ["BENENNUNG2"] = "Alte Bezeichnung", ["Designer"] = "alice" };
+        var r = (await new CheckInBuilder(ws.Root)
+            .AddFile(d, CadSystem.Inventor, DocumentKind.Drawing, props)
+            .AddFile(a, CadSystem.Inventor, DocumentKind.Assembly, props)
+            .AddReference(d, a)
+            .ExecuteAsync(client)).Result.Files;
+        return (r.Single(f => f.ClientId.EndsWith(".idw")).DocumentId, r.Single(f => f.ClientId.EndsWith(".iam")).DocumentId, ws);
+    }
+
+    [Fact]
+    public async Task Plan_enthaelt_nur_abweichende_Werte_mit_iProperty_Ziel()
+    {
+        using var server = new PdmTestServer();
+        var client = server.ClientFor(Alice);
+        var (drawing, asm, ws) = await SetAsync(client);
+        using var _ = ws;
+
+        var plans = await client.GetTransferPlanAsync([drawing, asm]);
+
+        Assert.Equal(2, plans.Count);
+        var plan = plans.Single(p => p.DocumentId == asm);
+        Assert.True(plan.Allowed);
+        Assert.Equal(1, plan.Version);
+        Assert.Equal((await client.GetDocumentAsync(asm)).Versions[0].BlobHash, plan.BlobHash);
+        var keys = plan.Values.Select(v => v.Key).Order().ToList();
+        Assert.Equal(["projektbezeichnung", "projektnummer"], keys);          // Kunde und Konstrukteur stimmen schon
+        var name = plan.Values.Single(v => v.Key == "projektbezeichnung");
+        Assert.Equal(("Inventor User Defined Properties", "BENENNUNG2", "Diagonale Abstützung", "Alte Bezeichnung"),
+            (name.PropertySet, name.Name, name.Value, name.FileValue));
+        Assert.Equal(("Design Tracking Properties", "Project", "25031"),
+            plan.Values.Single(v => v.Key == "projektnummer") is var p ? (p.PropertySet, p.Name, p.Value) : default);
+    }
+
+    [Fact]
+    public async Task Index_und_Freigabe_werden_nicht_uebertragen_und_Freigegebenes_ist_gesperrt()
+    {
+        using var server = new PdmTestServer(new Dictionary<string, string> { ["Pdm:Derivatives:OnRelease"] = "false" });
+        var client = server.ClientFor(Alice);
+        var (drawing, asm, ws) = await SetAsync(client);
+        using var _ = ws;
+        await client.ChangeStateAsync(LifecycleAction.Submit, [drawing, asm]);
+        await client.ChangeStateAsync(LifecycleAction.Release, [drawing, asm]);
+
+        var released = (await client.GetTransferPlanAsync([asm])).Single();
+        Assert.False(released.Allowed);
+        Assert.Contains("Neuer Index", released.Reason);
+
+        await client.ChangeStateAsync(LifecycleAction.Revise, [drawing, asm]);
+        var again = (await client.GetTransferPlanAsync([asm])).Single();
+        Assert.True(again.Allowed);
+        Assert.DoesNotContain(again.Values, v => v.Key is "index" or "freigabedatum" or "freigegebenvon");
+    }
+
+    [Fact]
+    public async Task Von_anderen_ausgecheckt_und_Nicht_Inventor_wird_nicht_beschrieben()
+    {
+        using var server = new PdmTestServer();
+        var alice = server.ClientFor(Alice);
+        var (drawing, asm, ws) = await SetAsync(alice);
+        using var _ = ws;
+        var pdf = ws.Write("25031 - Günster/05_Informationen/Datenblatt.pdf", "%PDF");
+        var pdfId = (await new CheckInBuilder(ws.Root).AddFile(pdf, CadSystem.None, DocumentKind.Other).ExecuteAsync(alice)).Result.Files[0].DocumentId;
+        var bob = server.ClientFor(Bob);
+        await bob.LockAsync(asm);
+
+        var plans = await alice.GetTransferPlanAsync([asm, pdfId]);
+
+        Assert.Contains("Ausgecheckt von WAGNER\\bob", plans.Single(p => p.DocumentId == asm).Reason);
+        Assert.Contains("Nur Inventor", plans.Single(p => p.DocumentId == pdfId).Reason);
+        Assert.True((await bob.GetTransferPlanAsync([asm])).Single().Allowed);        // fuer den, der ausgecheckt hat, schon
+    }
+
+    [Fact]
+    public async Task Nach_dem_Einchecken_mit_den_neuen_Werten_ist_nichts_mehr_offen()
+    {
+        using var server = new PdmTestServer();
+        var client = server.ClientFor(Alice);
+        var (_, asm, ws) = await SetAsync(client);
+        using var _ = ws;
+
+        // So sieht es aus, nachdem der Arbeitsplatz die Werte geschrieben und die Datei neu eingecheckt hat
+        var a = ws.Write("25031 - Günster/06_Zeichnungen/01_Baugruppe/25031.iam", "ASM v1 + iProperties");
+        await new CheckInBuilder(ws.Root)
+            .AddFile(a, CadSystem.Inventor, DocumentKind.Assembly, new Dictionary<string, string>
+            {
+                ["BENENNUNG1"] = "Autohaus Günster", ["BENENNUNG2"] = "Diagonale Abstützung", ["Project"] = "25031", ["Designer"] = "alice",
+            })
+            .ExecuteAsync(client, "PDM-Felder übertragen");
+
+        var plan = (await client.GetTransferPlanAsync([asm])).Single();
+        Assert.Empty(plan.Values);
+        Assert.Equal(2, plan.Version);
+        Assert.All((await client.GetFieldsAsync(asm)).Where(f => f.Key is "projektnummer" or "projektbezeichnung"), f => Assert.True(f.InSync));
+    }
+}
