@@ -27,6 +27,28 @@ public sealed class SetupTests : IDisposable
     private SetupOptions Sandbox(SetupMode mode) => SetupCommandLine.Parse([$"/sandbox={_root}", $"/mode={mode}"]).Options;
 
     [Fact]
+    public void Abgebrochenes_Update_nutzt_alte_Sicherung_nur_wenn_der_Server_seitdem_nicht_lief()
+    {
+        var backups = Path.Combine(_root, "Sicherungen", "vor-update");
+        var logs = Path.Combine(_root, "logs");
+        var backup = Directory.CreateDirectory(Path.Combine(backups, "20261111-052406")).FullName;
+        Directory.CreateDirectory(logs);
+        var marker = Path.Combine(backup, "sicherung.json");
+        File.WriteAllText(marker, "{}");
+        File.SetLastWriteTime(marker, DateTime.Now.AddHours(-42));         // aelter als ein Tag
+        var serverLog = Path.Combine(logs, "server-20261111.log");
+        File.WriteAllText(serverLog, "Dienst angehalten");
+        File.SetLastWriteTime(serverLog, DateTime.Now.AddHours(-42).AddSeconds(1));
+        File.WriteAllText(Path.Combine(logs, "setup-20261111-052422.log"), "Setup jünger, zählt nicht");
+
+        Assert.Equal(backup, Installer.BackupAfterLastServerRun(backups, logs));
+
+        File.SetLastWriteTime(serverLog, DateTime.Now.AddHours(-1));          // Server lief nach der Sicherung
+        Assert.Null(Installer.BackupAfterLastServerRun(backups, logs));
+        Assert.Null(Installer.BackupAfterLastServerRun(Path.Combine(_root, "fehlt"), logs));
+    }
+
+    [Fact]
     public async Task Probeinstallation_Server_und_Arbeitsplatz()
     {
         var o = Sandbox(SetupMode.Complete);

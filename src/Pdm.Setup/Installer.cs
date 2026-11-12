@@ -159,9 +159,9 @@ public sealed class Installer(SetupOptions o, ISystemActions sys, Action<string>
             else
             {
                 // Abgebrochenes Update (Programmordner unvollstaendig): Der Dienst lief seitdem nicht, die Sicherung von damals ist aktuell.
-                var recent = RecentBackup(target, TimeSpan.FromDays(1))
-                             ?? throw new InvalidOperationException("Der Server-Programmordner ist unvollständig und es gibt keine Sicherung der letzten 24 Stunden. Bitte melden.");
-                log($"Server-Programmordner unvollständig (abgebrochenes Update). Verwende die Sicherung {Path.GetFileName(recent)}; der Dienst lief seitdem nicht.");
+                var recent = BackupAfterLastServerRun(target, o.LogDirectory)
+                             ?? throw new InvalidOperationException("Der Server-Programmordner ist unvollständig und es gibt keine Sicherung, die nach dem letzten Serverlauf entstanden ist. Bitte melden.");
+                log($"Server-Programmordner unvollständig (abgebrochenes Update). Verwende die Sicherung {Path.GetFileName(recent)}; der Server lief seitdem nicht.");
             }
             sys.StopService(PdmPaths.ServiceName);
             WaitForExit("PdmServer", o.ServerProgramDirectory);
@@ -205,14 +205,24 @@ public sealed class Installer(SetupOptions o, ISystemActions sys, Action<string>
 
     // ------------------------------------------------------------------ Hilfen
 
-    /// <summary>Juengste Sicherung (Ordner mit sicherung.json) innerhalb der Frist, sonst null.</summary>
-    private static string? RecentBackup(string root, TimeSpan maxAge) =>
-        Directory.Exists(root)
-            ? Directory.GetDirectories(root)
-                .Where(d => File.Exists(Path.Combine(d, "sicherung.json")) && DateTime.Now - Directory.GetLastWriteTime(d) < maxAge)
-                .OrderByDescending(d => d, StringComparer.Ordinal)
-                .FirstOrDefault()
-            : null;
+    /// <summary>
+    /// Juengste Sicherung (Ordner mit sicherung.json), wenn der Server danach nicht mehr gelaufen ist, sonst null.
+    /// Massstab ist das Serverprotokoll: Beim Anhalten schreibt der Server noch kurz nach der Sicherung, daher die Toleranz.
+    /// </summary>
+    public static string? BackupAfterLastServerRun(string root, string logDirectory, TimeSpan? tolerance = null)
+    {
+        if (!Directory.Exists(root)) return null;
+        var newest = Directory.GetDirectories(root)
+            .Where(d => File.Exists(Path.Combine(d, "sicherung.json")))
+            .OrderByDescending(d => File.GetLastWriteTime(Path.Combine(d, "sicherung.json")))
+            .FirstOrDefault();
+        if (newest is null) return null;
+        var backupTime = File.GetLastWriteTime(Path.Combine(newest, "sicherung.json"));
+        var lastServerRun = Directory.Exists(logDirectory)
+            ? Directory.GetFiles(logDirectory, "server-*.log").Select(File.GetLastWriteTime).DefaultIfEmpty(DateTime.MinValue).Max()
+            : DateTime.MinValue;
+        return lastServerRun <= backupTime + (tolerance ?? TimeSpan.FromMinutes(15)) ? newest : null;
+    }
 
     /// <summary>Wartet, bis alle Prozesse aus dem Programmordner wirklich beendet sind („STOPPED“ meldet der Dienst schon vorher).</summary>
     private void WaitForExit(string processName, string directory)
