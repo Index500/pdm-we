@@ -274,6 +274,38 @@ public sealed record StructureNode(
     public bool BomRelevant => BomStructure is not (BomStructure.Reference or BomStructure.Phantom);
 }
 
+// ------------------------------------------------------------------ Beziehungen: Ziele und Quellen (Erweiterung E10)
+
+/// <summary>
+/// Art einer Beziehung. Die ersten fuenf ergeben sich aus den Daten (Referenz, Zeichnung zu Modell, Ableitung,
+/// Artikel zu Dokument = "Bauteil-Konstruktion", Struktur); die uebrigen setzt der Anwender frei (Datenblatt ...).
+/// </summary>
+public enum RelationType { Reference, Drawing, Derivative, Construction, Structure, Datasheet, TestReport, Certificate, Calculation, Other }
+
+/// <summary>
+/// Eine Beziehung aus Sicht eines Objekts. Gegenueber ist ein Dokument, ein Artikel oder eine Ableitung.
+/// <see cref="Id"/> nur bei freien Verknuepfungen (loeschbar). <see cref="Hint"/> z. B. "Version 3, neuere Version 4 vorhanden".
+/// </summary>
+public sealed record RelationInfo(
+    RelationType Type,
+    DocumentSummary? Document,
+    ArticleSummary? Article,
+    DerivativeInfo? Derivative,
+    string? Hint = null,
+    Guid? Id = null,
+    string? Note = null,
+    string? CreatedBy = null,
+    DateTime? CreatedAtUtc = null)
+{
+    public bool Manual => Id is not null;
+}
+
+/// <summary>Ziele (worauf das Objekt verweist) und Quellen (was auf das Objekt verweist).</summary>
+public sealed record RelationsInfo(IReadOnlyList<RelationInfo> Targets, IReadOnlyList<RelationInfo> Sources);
+
+/// <summary>Freie Verknuepfung anlegen: Quelle ist ein Dokument ODER ein Artikel, Ziel ist ein Dokument (z. B. Datenblatt-PDF).</summary>
+public sealed record RelationCreateRequest(Guid? SourceDocumentId, Guid? SourceArticleId, Guid TargetDocumentId, RelationType Type, string? Note = null);
+
 /// <summary>Stuecklistenart: Strukturiert (erste Ebene wie im CAD, Phantome aufgeloest) oder Teileliste (alle Ebenen, Mengen multipliziert).</summary>
 public enum BomMode { Structured, PartsOnly }
 
@@ -388,7 +420,7 @@ public sealed record ServerInfo(string Product, string Version, int ApiLevel, st
 /// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
 public static class PdmApiInfo
 {
-    public const int ApiLevel = 4;   // 2: Ableitungen und Auftraege (E4), 3: Artikel (E8), 4: Struktur und Stueckliste (E9)
+    public const int ApiLevel = 5;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10)
 }
 
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>

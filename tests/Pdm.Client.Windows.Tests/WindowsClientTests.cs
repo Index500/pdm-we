@@ -114,6 +114,16 @@ public sealed class WindowsClientTests : IDisposable
         Assert.Equal(expected, InventorFileReader.SheetFormat(width, height));
 
     [Theory]
+    [InlineData(".pdf", "25031_rev.001", DocumentKind.Derived)]
+    [InlineData(".pdf", "25031_v3_ENTWURF", DocumentKind.Derived)]
+    [InlineData(".dwg", "25031_rev.001_Blatt_2", DocumentKind.Drawing)]
+    [InlineData(".pdf", "Datenblatt S235", DocumentKind.Other)]
+    [InlineData(".stp", "Lieferant Motor", DocumentKind.Other)]
+    [InlineData(".ipt", "Blech_1000", DocumentKind.Part)]
+    public void Ableitungen_werden_am_Namen_erkannt_Datenblaetter_nicht(string ext, string name, DocumentKind expected) =>
+        Assert.Equal(expected, WorkspaceCheckIn.KindFromExtension(ext, name));
+
+    [Theory]
     [InlineData(51970, BomStructure.Normal)]
     [InlineData(51971, BomStructure.Phantom)]
     [InlineData(51972, BomStructure.Reference)]

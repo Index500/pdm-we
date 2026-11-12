@@ -360,6 +360,31 @@ public sealed class NumberSequence
     public long Revision { get; set; }
 }
 
+/// <summary>
+/// Freie Verknuepfung (E10): Dokument oder Artikel -> Dokument, z. B. Datenblatt oder Pruefbericht. Die Beziehungen aus
+/// den Daten (Referenz, Zeichnung, Ableitung, Bauteil-Konstruktion, Struktur) stehen in ihren eigenen Tabellen.
+/// </summary>
+public sealed class Relation
+{
+    public Guid Id { get; set; }
+
+    public Guid? SourceDocumentId { get; set; }
+
+    public Guid? SourceArticleId { get; set; }
+
+    public Guid TargetDocumentId { get; set; }
+
+    public Document? TargetDocument { get; set; }
+
+    public RelationType Type { get; set; }
+
+    public string? Note { get; set; }
+
+    public DateTime CreatedAtUtc { get; set; }
+
+    public string CreatedBy { get; set; } = "";
+}
+
 /// <summary>Revisionssicheres Protokoll: Eintraege werden nur angehaengt, nie geaendert.</summary>
 public sealed class AuditEntry
 {

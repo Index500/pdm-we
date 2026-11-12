@@ -94,7 +94,7 @@ public static partial class WorkspaceCheckIn
             else
             {
                 var cad = ext is ".sza" or ".kra" ? CadSystem.HiCad : InventorFileReader.IsInventorFile(path) ? CadSystem.Inventor : CadSystem.None;
-                builder.AddFile(path, cad, KindFromExtension(ext));
+                builder.AddFile(path, cad, KindFromExtension(ext, Path.GetFileNameWithoutExtension(path)));
             }
         }
 
@@ -145,8 +145,13 @@ public static partial class WorkspaceCheckIn
         }
     }
 
-    private static DocumentKind KindFromExtension(string ext) => ext switch
+    /// <summary>
+    /// Art aus der Endung. PDF/STEP/DXF sind nur dann Ableitungen, wenn der Name dem Muster der Ableitungen folgt
+    /// ("_rev.001", "_ENTWURF"); ein Datenblatt-PDF ist ein sonstiges Dokument.
+    /// </summary>
+    public static DocumentKind KindFromExtension(string ext, string? name = null) => ext switch
     {
+        ".pdf" or ".stp" or ".step" or ".dxf" when name is not null && !IsDerivativeName(name) => DocumentKind.Other,
         ".ipt" or ".kra" => DocumentKind.Part,
         ".iam" => DocumentKind.Assembly,
         ".idw" or ".dwg" => DocumentKind.Drawing,
@@ -154,4 +159,8 @@ public static partial class WorkspaceCheckIn
         ".pdf" or ".stp" or ".step" or ".dxf" => DocumentKind.Derived,
         _ => DocumentKind.Other,
     };
+
+    private static bool IsDerivativeName(string name) =>
+        name.Contains("_rev.", StringComparison.OrdinalIgnoreCase) || name.Contains("_ENTWURF", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("_Blatt_", StringComparison.OrdinalIgnoreCase);
 }

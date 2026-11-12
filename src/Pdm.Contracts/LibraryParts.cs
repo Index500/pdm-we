@@ -55,3 +55,21 @@ public static class LibraryParts
     private static string? Value(IReadOnlyDictionary<string, string> p, string key) =>
         p.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : null;
 }
+
+/// <summary>Deutsche Bezeichnungen der Beziehungsarten (E10), gleich in Server und Explorer.</summary>
+public static class RelationTypes
+{
+    public static string Text(RelationType type) => type switch
+    {
+        RelationType.Reference => "Referenz",
+        RelationType.Drawing => "Zeichnung",
+        RelationType.Derivative => "Ableitung",
+        RelationType.Construction => "Bauteil-Konstruktion",
+        RelationType.Structure => "Struktur",
+        RelationType.Datasheet => "Datenblatt",
+        RelationType.TestReport => "Prüfbericht",
+        RelationType.Certificate => "Zeugnis / Zertifikat",
+        RelationType.Calculation => "Berechnung",
+        _ => "Sonstiges",
+    };
+}

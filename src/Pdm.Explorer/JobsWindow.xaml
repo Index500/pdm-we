@@ -2,17 +2,17 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="PDM W+E – Aufträge (Ableitungen)" Width="1100" Height="560" WindowStartupLocation="CenterOwner"
-        FontFamily="Segoe UI" FontSize="12.5">
-    <DockPanel Margin="10">
+        Style="{StaticResource AppWindow}">
+    <DockPanel Margin="16">
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                 <CheckBox x:Name="OpenOnly" Content="nur offene" VerticalAlignment="Center" Margin="0,0,12,0" Checked="OnRefresh" Unchecked="OnRefresh" />
-                <Button Content="Aktualisieren" Click="OnRefresh" Padding="10,3" Margin="0,0,6,0" />
-                <Button x:Name="CancelButton" Content="Auftrag abbrechen" Click="OnCancel" Padding="10,3" IsEnabled="False" />
+                <Button Content="Aktualisieren" Click="OnRefresh" Margin="0,0,6,0" />
+                <Button x:Name="CancelButton" Content="Auftrag abbrechen" Click="OnCancel" IsEnabled="False" Margin="0" />
             </StackPanel>
-            <TextBlock x:Name="Summary" VerticalAlignment="Center" FontWeight="SemiBold" />
+            <TextBlock x:Name="Summary" VerticalAlignment="Center" FontFamily="{StaticResource DisplayFont}" FontSize="15" FontWeight="SemiBold" />
         </DockPanel>
-        <TextBlock DockPanel.Dock="Bottom" x:Name="Hint" Margin="0,8,0,0" Foreground="#5A6B7F" TextWrapping="Wrap"
+        <TextBlock DockPanel.Dock="Bottom" x:Name="Hint" Margin="0,8,0,0" Style="{StaticResource Hint}"
                    Text="Aufträge erledigt der Worker auf dem CAD-Rechner (Symbol „PDM W+E Worker“ im Infobereich). Läuft er nicht, bleiben Aufträge auf „wartet“." />
         <DataGrid x:Name="Grid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" SelectionChanged="OnSelectionChanged"
                   HeadersVisibility="Column" GridLinesVisibility="Horizontal">

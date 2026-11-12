@@ -8,13 +8,27 @@ namespace Pdm.Explorer;
 
 public sealed record PropertyRow(string Name, string Value);
 
-/// <summary>Zeile im Reiter "Zeichnungen": bei Modellen die Zeichnungen, bei Zeichnungen die gezeigten Modelle.</summary>
-public sealed record DrawingRow(DrawingRelation Relation)
+/// <summary>Zeile in den Reitern "Ziele" und "Quellen" (E10): Dokument, Artikel oder Ableitung.</summary>
+public sealed record RelationRow(RelationInfo Info)
 {
-    public string Hint => (Relation.UpToDate
-        ? "✓ aktuell"
-        : $"⚠ zeigt Modellversion {Relation.ModelVersion}, aktuell {Relation.ModelLatestVersion}")
-        + (Relation.Primary ? "" : "  · über Baugruppe enthalten");
+    /// <summary>Bei einer Zeichnung heisst das Gegenueber "Modell" (Ziel), bei einem Modell "Zeichnung" (Quelle).</summary>
+    public string TypeText => Info.Type == RelationType.Drawing && Info.Document is { Kind: not DocumentKind.Drawing }
+        ? "Modell"
+        : RelationTypes.Text(Info.Type);
+
+    public string Number => Info.Document?.Number ?? Info.Article?.Number ?? (Info.Derivative is { } d ? Texts.Format(d.Format) : "");
+
+    public string Name => Info.Document?.FileName ?? Info.Article?.Name ?? Info.Derivative?.FileName ?? "";
+
+    public string Folder => Info.Document?.FolderPath ?? (Info.Article is { } a ? Texts.Kind(a.Kind) : "");
+
+    public LifecycleState? State => Info.Document?.State ?? Info.Article?.State;
+
+    public string Detail => string.Join("  ·  ", new[] { Info.Hint, Info.Note, Info.Manual ? $"verknüpft von {Info.CreatedBy}" : null }
+        .Where(s => !string.IsNullOrWhiteSpace(s)));
+
+    /// <summary>Freie Verknuepfungen sind hervorgehoben (koennen geloest werden).</summary>
+    public bool Manual => Info.Manual;
 }
 
 /// <summary>Zeile im Reiter "Ableitungen": erzeugte Datei mit Stand.</summary>

@@ -24,6 +24,8 @@ public static class Texts
         _ => "sonstiges Dokument",
     };
 
+    public static string Relation(RelationType type) => RelationTypes.Text(type);
+
     public static string Action(LifecycleAction action) => action switch
     {
         LifecycleAction.Submit => "Zur Prüfung",

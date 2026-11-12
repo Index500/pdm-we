@@ -18,6 +18,7 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
 
     public DbSet<Article> Articles => Set<Article>();
     public DbSet<StructureItem> StructureItems => Set<StructureItem>();
+    public DbSet<Relation> Relations => Set<Relation>();
 
     public DbSet<Job> Jobs => Set<Job>();
 
@@ -144,6 +145,21 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.HasIndex(x => x.MainDocumentId).IsUnique();
             e.Property(x => x.LibraryKey).HasMaxLength(256);
             e.HasIndex(x => x.LibraryKey).IsUnique();
+        });
+
+        b.Entity<Relation>(e =>
+        {
+            e.ToTable("relations");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Note).HasMaxLength(512);
+            e.Property(x => x.CreatedBy).HasMaxLength(128);
+            e.HasIndex(x => x.SourceDocumentId);
+            e.HasIndex(x => x.SourceArticleId);
+            e.HasIndex(x => x.TargetDocumentId);
+            e.HasOne(x => x.TargetDocument).WithMany().HasForeignKey(x => x.TargetDocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.SourceDocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Article>().WithMany().HasForeignKey(x => x.SourceArticleId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<StructureItem>(e =>

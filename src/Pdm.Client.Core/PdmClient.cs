@@ -158,6 +158,27 @@ public sealed class PdmClient(HttpClient http)
     public Task<ArticleSummary> UpdateArticleAsync(Guid id, ArticleSaveRequest request, CancellationToken ct = default) =>
         SendAsync<ArticleSummary>(HttpMethod.Put, $"api/articles/{id}", request, ct);
 
+    // ------------------------------------------------------------------ Beziehungen (E10)
+
+    /// <summary>Ziele und Quellen eines Dokuments.</summary>
+    public Task<RelationsInfo> GetRelationsAsync(Guid documentId, CancellationToken ct = default) =>
+        GetAsync<RelationsInfo>($"api/documents/{documentId}/relations", ct);
+
+    /// <summary>Ziele und Quellen eines Artikels.</summary>
+    public Task<RelationsInfo> GetArticleRelationsAsync(Guid articleId, CancellationToken ct = default) =>
+        GetAsync<RelationsInfo>($"api/articles/{articleId}/relations", ct);
+
+    /// <summary>Freie Verknuepfung anlegen (Datenblatt, Pruefbericht ...).</summary>
+    public Task<RelationInfo> AddRelationAsync(RelationCreateRequest request, CancellationToken ct = default) =>
+        PostAsync<RelationInfo>("api/relations", request, ct);
+
+    /// <summary>Freie Verknuepfung loesen.</summary>
+    public async Task RemoveRelationAsync(Guid relationId, CancellationToken ct = default)
+    {
+        using var response = await http.DeleteAsync($"api/relations/{relationId}", ct).ConfigureAwait(false);
+        await EnsureSuccessAsync(response).ConfigureAwait(false);
+    }
+
     // ------------------------------------------------------------------ Struktur und Stueckliste (E9)
 
     /// <summary>Modellstruktur einer Baugruppe (Version, sonst die neueste).</summary>

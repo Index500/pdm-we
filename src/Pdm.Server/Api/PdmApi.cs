@@ -241,6 +241,20 @@ public static class PdmApi
         api.MapPut("/articles/{id:guid}", (Guid id, ArticleSaveRequest req, ArticleService svc, ClaimsPrincipal user, CancellationToken ct) =>
             svc.UpdateAsync(id, req, UserName(user), ct));
 
+        // ---------------------------------------------------------------- Beziehungen: Ziele und Quellen (E10)
+        api.MapGet("/documents/{id:guid}/relations", (Guid id, RelationService svc, CancellationToken ct) => svc.ForDocumentAsync(id, ct));
+
+        api.MapGet("/articles/{id:guid}/relations", (Guid id, RelationService svc, CancellationToken ct) => svc.ForArticleAsync(id, ct));
+
+        api.MapPost("/relations", (RelationCreateRequest req, RelationService svc, ClaimsPrincipal user, CancellationToken ct) =>
+            svc.CreateAsync(req, UserName(user), ct));
+
+        api.MapDelete("/relations/{id:guid}", async (Guid id, RelationService svc, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await svc.DeleteAsync(id, UserName(user), ct);
+            return Results.NoContent();
+        });
+
         // ---------------------------------------------------------------- Struktur und Stueckliste (E9)
         api.MapGet("/documents/{id:guid}/structure", (Guid id, int? version, StructureService svc, CancellationToken ct) =>
             svc.TreeAsync(id, version, ct));

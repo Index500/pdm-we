@@ -35,9 +35,12 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<DocumentVersionInfo> Versions { get; } = new();
     public ObservableCollection<PropertyRow> Properties { get; } = new();
     public ObservableCollection<FieldRow> Fields { get; } = new();
-    public ObservableCollection<ReferenceInfo> References { get; } = new();
-    public ObservableCollection<WhereUsedEntry> WhereUsed { get; } = new();
-    public ObservableCollection<DrawingRow> Drawings { get; } = new();
+    // ---- Beziehungen (E10)
+    public ObservableCollection<RelationRow> Targets { get; } = new();
+    public ObservableCollection<RelationRow> Sources { get; } = new();
+    public ObservableCollection<RelationRow> ArticleLinks { get; } = new();
+    [ObservableProperty] private string _targetsHeader = "Ziele";
+    [ObservableProperty] private string _sourcesHeader = "Quellen";
     public ObservableCollection<SheetRow> Sheets { get; } = new();
     public ObservableCollection<DerivativeRow> Derivatives { get; } = new();
 
@@ -50,7 +53,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private ArticleRow? _selectedArticle;
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(SaveArticleCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SaveArticleCommand), nameof(LinkArticleCommand))]
     private ArticleSummary? _currentArticle;
 
     [ObservableProperty] private string _articleName = "";
@@ -86,8 +89,6 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Fuer das Fenster „Aufträge“.</summary>
     public PdmClient Client => _client;
 
-    /// <summary>Kopf der Zeichnungsspalte: bei einer Zeichnung sind es die Modelle.</summary>
-    [ObservableProperty] private string _drawingsHeader = "Zeichnungen";
     public ObservableCollection<AuditEntryInfo> Audit { get; } = new();
 
     [ObservableProperty] private string _query = "";
@@ -96,6 +97,11 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private DocumentRow? _selected;
     [ObservableProperty] private ProjectItem? _selectedProject;
     [ObservableProperty] private string _detailTitle = "Kein Dokument ausgewählt";
+
+    /// <summary>Dokument im Detailbereich (Kopf mit Nummer, Status-Etikett, Index ...); null bei Bibliotheksartikeln.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(LinkDocumentCommand))]
+    private DocumentSummary? _currentDoc;
     [ObservableProperty] private ImageSource? _preview;
     [ObservableProperty] private string _previewHint = "";
 
@@ -357,6 +363,8 @@ public sealed partial class MainViewModel : ObservableObject
         CurrentArticle = null;
         if (doc.ArticleId is not { } id)
         {
+            ArticleName = "";
+            ArticleStandard = "";
             ArticleHint = doc.Kind == DocumentKind.Drawing
                 ? "Zeichnungen beschreiben keinen eigenen Artikel. Den Artikel zeigt das Modell (Reiter „Modelle“)."
                 : "Dieses Dokument beschreibt keinen Artikel.";
@@ -367,6 +375,23 @@ public sealed partial class MainViewModel : ObservableObject
         ShowArticleDetail(detail);
     }
 
+    private void ShowRelations(RelationsInfo relations)
+    {
+        Targets.Clear(); Sources.Clear();
+        foreach (var r in relations.Targets) Targets.Add(new RelationRow(r));
+        foreach (var r in relations.Sources) Sources.Add(new RelationRow(r));
+        TargetsHeader = $"Ziele ({relations.Targets.Count})";
+        SourcesHeader = $"Quellen ({relations.Sources.Count})";
+    }
+
+    private async Task LoadArticleLinksAsync(Guid articleId)
+    {
+        var relations = await _client.GetArticleRelationsAsync(articleId);
+        if (CurrentArticle?.Id != articleId) return;
+        ArticleLinks.Clear();
+        foreach (var r in relations.Targets.Where(t => t.Manual)) ArticleLinks.Add(new RelationRow(r));
+    }
+
     private void ShowArticleDetail(ArticleDetail detail)
     {
         ShowArticle(detail.Article);
@@ -374,6 +399,71 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var d in detail.Documents) ArticleDocuments.Add(d);
         foreach (var d in detail.Drawings) ArticleDrawings.Add(d);
         foreach (var u in detail.Usage ?? []) ArticleUsage.Add(u);
+        _ = LoadArticleLinksAsync(detail.Article.Id);
+    }
+
+    // ------------------------------------------------------------------ Verknuepfen (E10)
+
+    [RelayCommand(CanExecute = nameof(HasCurrentDoc))]
+    private Task LinkDocumentAsync() => LinkAsync(CurrentDoc!.Id, null, $"{CurrentDoc!.Number} {CurrentDoc.FileName}");
+
+    private bool HasCurrentDoc() => CurrentDoc is not null;
+
+    [RelayCommand(CanExecute = nameof(HasCurrentArticle))]
+    private Task LinkArticleAsync() => LinkAsync(null, CurrentArticle!.Id, $"Artikel {CurrentArticle!.Number} „{CurrentArticle.Name}“");
+
+    private bool HasCurrentArticle() => CurrentArticle is not null;
+
+    private Task LinkAsync(Guid? sourceDocument, Guid? sourceArticle, string sourceText) => RunAsync("Verknüpfe ...", async () =>
+    {
+        var dialog = new LinkDialog(_client, sourceText) { Owner = Application.Current.MainWindow };
+        if (dialog.ShowDialog() != true || dialog.Target is not { } target) { Status = "Abgebrochen."; return; }
+        await _client.AddRelationAsync(new RelationCreateRequest(sourceDocument, sourceArticle, target.Id, dialog.RelationType, dialog.Note));
+        Status = $"{RelationTypes.Text(dialog.RelationType)} verknüpft: {target.Number} {target.FileName}";
+        await ReloadRelationsAsync();
+    });
+
+    [RelayCommand]
+    private Task UnlinkAsync(RelationRow? row) => RunAsync("Löse Verknüpfung ...", async () =>
+    {
+        if (row?.Info.Id is not { } id)
+        {
+            Status = "Nur frei gesetzte Verknüpfungen (orange) lassen sich lösen. Referenzen, Ableitungen und Struktur kommen aus den Daten.";
+            return;
+        }
+        if (MessageBox.Show($"Verknüpfung „{row.TypeText}“ zu {row.Number} {row.Name} lösen?", "PDM W+E",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        await _client.RemoveRelationAsync(id);
+        Status = $"Verknüpfung gelöst: {row.Number} {row.Name}";
+        await ReloadRelationsAsync();
+    });
+
+    private async Task ReloadRelationsAsync()
+    {
+        if (CurrentDoc is { } doc) ShowRelations(await _client.GetRelationsAsync(doc.Id));
+        if (CurrentArticle is { } article) await LoadArticleLinksAsync(article.Id);
+    }
+
+    /// <summary>Doppelklick in Ziele/Quellen: Dokument rechts anzeigen, Ableitung oeffnen, Artikel anzeigen.</summary>
+    public void OpenRelation(RelationRow row)
+    {
+        if (row.Info.Document is { } doc)
+        {
+            var listRow = Documents.FirstOrDefault(d => d.Id == doc.Id);
+            if (listRow is not null) { Selected = listRow; return; }
+            _selection = [doc];
+            _ = LoadDetailAsync(doc);
+        }
+        else if (row.Info.Derivative is { } d)
+        {
+            SelectedDerivative = new DerivativeRow(d);
+            OpenDerivativeCommand.Execute(null);
+        }
+        else if (row.Info.Article is { } a)
+        {
+            if (a.MainDocument is { } main) { _selection = [main]; _ = LoadDetailAsync(main); }
+            else _ = ShowLibraryArticleAsync(a);
+        }
     }
 
     /// <summary>Bibliotheksartikel (Normteil, Kaufteil) hat kein Hauptdokument: nur den Reiter „Artikel“ fuellen.</summary>
@@ -384,6 +474,7 @@ public sealed partial class MainViewModel : ObservableObject
         ClearDetails();
         Preview = null;
         PreviewHint = "Bibliotheksteil ohne Dokument";
+        CurrentDoc = null;
         DetailTitle = $"{article.Number}  {article.Name}   ({Texts.Kind(article.Kind)}{(article.StandardDesignation is { } n ? ", " + n : "")})";
         NotifyCommands();
         try
@@ -550,28 +641,28 @@ public sealed partial class MainViewModel : ObservableObject
             Preview = null;
             PreviewHint = "";
             DetailTitle = "Kein Dokument ausgewählt";
+            CurrentDoc = null;
             return;
         }
 
+        CurrentDoc = doc;
         DetailTitle = $"{doc.Number}  {doc.FileName}   ({StateTextConverter.Text(doc.State)}, Index {doc.Revision}, Version {doc.LatestVersion})"
                       + (doc.ProjectNumber is null ? "" : $"   · Projekt {doc.ProjectNumber}");
         try
         {
             var detailTask = _client.GetDocumentAsync(doc.Id);
-            var whereUsedTask = _client.GetWhereUsedAsync(doc.Id);
+            var relationsTask = _client.GetRelationsAsync(doc.Id);
             var auditTask = _client.GetAuditAsync(doc.Id);
             var fieldsTask = _client.GetFieldsAsync(doc.Id);
             var previewTask = LoadImageAsync(doc.Id, doc.PreviewHash);
-            var drawingsTask = _client.GetDrawingsAsync(doc.Id);
             var sheetsTask = doc.Kind == DocumentKind.Drawing ? _client.GetSheetsAsync(doc.Id) : Task.FromResult<IReadOnlyList<SheetInfo>>([]);
             var structureTask = doc.Kind == DocumentKind.Assembly ? _client.GetStructureAsync(doc.Id) : Task.FromResult<IReadOnlyList<StructureNode>>([]);
             HookJobPoll();
             var detail = await detailTask;
-            var whereUsed = await whereUsedTask;
+            var relations = await relationsTask;
             var audit = await auditTask;
             var fields = await fieldsTask;
             var preview = await previewTask;
-            var drawings = await drawingsTask;
             var sheets = await sheetsTask;
             var structure = await structureTask;
             if (token != _loadToken) return;   // inzwischen neuer Ladevorgang gestartet
@@ -584,12 +675,9 @@ public sealed partial class MainViewModel : ObservableObject
             if (latest is not null)
             {
                 foreach (var p in latest.Properties.OrderBy(p => p.Key)) Properties.Add(new PropertyRow(p.Key, p.Value));
-                foreach (var r in latest.References) References.Add(r);
             }
             ShowFields(fields);
-            foreach (var w in whereUsed) WhereUsed.Add(w);
-            DrawingsHeader = doc.Kind == DocumentKind.Drawing ? $"Modelle ({drawings.Count})" : $"Zeichnungen ({drawings.Count})";
-            foreach (var d in drawings) Drawings.Add(new DrawingRow(d));
+            ShowRelations(relations);
             foreach (var s in sheets) Sheets.Add(new SheetRow(s));
             foreach (var a in audit) Audit.Add(a);
             foreach (var n in structure) Structure.Add(new StructureRow(n));
@@ -607,8 +695,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void ClearDetails()
     {
-        Versions.Clear(); Properties.Clear(); Fields.Clear(); References.Clear(); WhereUsed.Clear(); Audit.Clear();
-        Drawings.Clear(); Sheets.Clear(); Derivatives.Clear(); DocumentJobs.Clear();
+        Versions.Clear(); Properties.Clear(); Fields.Clear(); Audit.Clear();
+        Targets.Clear(); Sources.Clear(); ArticleLinks.Clear(); TargetsHeader = "Ziele"; SourcesHeader = "Quellen";
+        Sheets.Clear(); Derivatives.Clear(); DocumentJobs.Clear();
         ArticleDocuments.Clear(); ArticleDrawings.Clear(); ArticleUsage.Clear(); CurrentArticle = null; ArticleHint = "";
         Structure.Clear(); BomRows.Clear(); Bom = null; BomHint = ""; StructureHeader = "Struktur";
         _jobPoll.Stop();
