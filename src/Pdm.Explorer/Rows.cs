@@ -102,6 +102,36 @@ public static class Texts
     };
 
     public static string Quantity(decimal q) => q.ToString("0.###", System.Globalization.CultureInfo.CurrentCulture);
+
+    public static string Channel(IssueChannel c) => c switch
+    {
+        IssueChannel.Download => "Download",
+        IssueChannel.Email => "E-Mail",
+        IssueChannel.Print => "Druck",
+        _ => "manuell",
+    };
+
+    /// <summary>"WAGNER\mwagn" -> "mwagn".</summary>
+    public static string ShortUser(string? user) => user is null ? "" : user[(user.LastIndexOf('\\') + 1)..];
+}
+
+/// <summary>Zeile im Umlauf (E5): Ausgabe mit Stand aktuell / ueberholt / erledigt.</summary>
+public sealed record IssueRow(IssueInfo Info)
+{
+    public string Stand => Info.Released ? $"Index {Info.Revision}" : $"Entwurf V{Info.Version}";
+
+    public string What => Info.Format is { } f ? $"{Texts.Format(f)} · {Info.IssuedFile}" : Info.IssuedFile ?? "";
+
+    public string ChannelText => Texts.Channel(Info.Channel);
+
+    public string By => Texts.ShortUser(Info.IssuedBy);
+
+    public string StatusText => Info.Outstanding ? $"überholt (aktuell {Info.CurrentRevision})" : Info.Replaced ? "erledigt" : "aktuell";
+
+    /// <summary>Fuer die Farbe: Ueberholt = Stahl-Orange, erledigt = grau, aktuell = gruen.</summary>
+    public LifecycleState StatusColor => Info.Outstanding ? LifecycleState.InReview : Info.Replaced ? LifecycleState.Obsolete : LifecycleState.Released;
+
+    public string Document => $"{Info.DocumentNumber}  {Info.FileName}";
 }
 
 /// <summary>Knoten im Reiter "Struktur" (Baum).</summary>

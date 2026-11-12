@@ -35,6 +35,14 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<DocumentVersionInfo> Versions { get; } = new();
     public ObservableCollection<PropertyRow> Properties { get; } = new();
     public ObservableCollection<FieldRow> Fields { get; } = new();
+    // ---- Umlauf-Vermerk (E5)
+    public ObservableCollection<IssueRow> Issues { get; } = new();
+    [ObservableProperty] private string? _circulationSummary;
+    [ObservableProperty] private bool _hasOutstanding;
+
+    /// <summary>"3 überholte Ausgaben" in der Statuszeile (null = keine).</summary>
+    [ObservableProperty] private string? _outstandingText;
+
     // ---- Beziehungen (E10)
     public ObservableCollection<RelationRow> Targets { get; } = new();
     public ObservableCollection<RelationRow> Sources { get; } = new();
@@ -84,7 +92,7 @@ public sealed partial class MainViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(OpenDerivativeCommand), nameof(SaveDerivativeCommand))]
     private DerivativeRow? _selectedDerivative;
 
-    [ObservableProperty] private string _derivativesHeader = "Ableitungen";
+    [ObservableProperty] private string _derivativesHeader = "Ableitungen & Umlauf";
 
     /// <summary>Fuer das Fenster „Aufträge“.</summary>
     public PdmClient Client => _client;
@@ -100,7 +108,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>Dokument im Detailbereich (Kopf mit Nummer, Status-Etikett, Index ...); null bei Bibliotheksartikeln.</summary>
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(LinkDocumentCommand))]
+    [NotifyCanExecuteChangedFor(nameof(LinkDocumentCommand), nameof(IssueCommand), nameof(RecordIssueCommand))]
     private DocumentSummary? _currentDoc;
     [ObservableProperty] private ImageSource? _preview;
     [ObservableProperty] private string _previewHint = "";
@@ -119,6 +127,7 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnSelectedProjectChanged(ProjectItem? value)
     {
         EditProjectCommand.NotifyCanExecuteChanged();
+        ExportDrawingListCommand.NotifyCanExecuteChanged();
         if (!_suppressProjectSearch && value is not null) SearchCommand.Execute(null);
     }
 
@@ -165,7 +174,147 @@ public sealed partial class MainViewModel : ObservableObject
         Selected = Documents.FirstOrDefault(d => d.Id == keepId) ?? Documents.FirstOrDefault();
         Status = $"{result.Count} Dokument(e) gefunden" + (SelectedProject?.Project is { } p ? $" in Projekt {p.Number}." : ".");
         _ = LoadThumbnailsAsync(Documents.ToList());
+        await RefreshOutstandingAsync();
     }
+
+    // ------------------------------------------------------------------ Umlauf-Vermerk (E5)
+
+    private async Task RefreshOutstandingAsync()
+    {
+        try
+        {
+            var count = (await _client.GetOutstandingIssuesAsync()).Count;
+            OutstandingText = count == 0 ? null : count == 1 ? "1 überholte Ausgabe" : $"{count} überholte Ausgaben";
+        }
+        catch (Exception) { OutstandingText = null; }
+    }
+
+    [RelayCommand]
+    private Task ShowOutstandingAsync() => RunAsync("Lade überholte Ausgaben ...", async () =>
+    {
+        var project = SelectedProject?.Project;
+        var issues = await _client.GetOutstandingIssuesAsync(project?.Id);
+        new OutstandingWindow(issues, project?.Number, ShowDocument) { Owner = Application.Current.MainWindow }.Show();
+        Status = $"{issues.Count} überholte Ausgabe(n)" + (project is null ? "." : $" in Projekt {project.Number}.");
+    });
+
+    /// <summary>Dokument rechts anzeigen (aus Fenstern wie „Überholte Ausgaben“).</summary>
+    private async void ShowDocument(Guid id)
+    {
+        try
+        {
+            var row = Documents.FirstOrDefault(d => d.Id == id);
+            if (row is not null) { Selected = row; return; }
+            var doc = (await _client.GetDocumentAsync(id)).Summary;
+            _selection = [doc];
+            await LoadDetailAsync(doc);
+        }
+        catch (Exception ex) { Status = "Dokument nicht ladbar: " + ex.Message; }
+    }
+
+    /// <summary>
+    /// Ausgeben: gewaehlte aktuelle Ableitung (sonst die Datei des neuesten freigegebenen Stands) per Outlook-Entwurf,
+    /// Speichern oder Druck herausgeben und dabei im Umlauf vermerken.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(HasCurrentDoc))]
+    private Task IssueAsync() => RunAsync("Gebe aus ...", async () =>
+    {
+        var doc = CurrentDoc!;
+        var derivative = SelectedDerivative?.Info is { Current: true } d ? d : null;
+        string fileName, blobHash, what;
+        int? version = null;
+        if (derivative is not null)
+        {
+            fileName = derivative.FileName;
+            blobHash = derivative.BlobHash;
+            what = $"{Texts.Format(derivative.Format)}: {fileName} · " + (derivative.Released ? $"Index {derivative.Revision}" : $"Entwurf (Version {derivative.Version})");
+        }
+        else
+        {
+            var versions = (await _client.GetDocumentAsync(doc.Id)).Versions;
+            var v = versions.FirstOrDefault(x => x.ReleasedRevision is not null) ?? versions.First();
+            version = v.Version;
+            fileName = doc.FileName;
+            blobHash = v.BlobHash;
+            what = $"Datei {fileName} · " + (v.ReleasedRevision is { } r ? $"Index {r}" : $"Entwurf (Version {v.Version})")
+                   + "   (für eine PDF-Ableitung diese zuerst oben auswählen)";
+        }
+        var dialog = new IssueDialog(what, await _client.GetRecipientsAsync(), recordOnly: false) { Owner = Application.Current.MainWindow };
+        if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
+
+        var temp = Path.Combine(Path.GetTempPath(), "PDM W+E", "Ausgaben", Guid.NewGuid().ToString("N"), fileName);
+        string done;
+        switch (dialog.Channel)
+        {
+            case IssueChannel.Download:
+                var save = new SaveFileDialog { FileName = fileName, Title = $"{fileName} für {dialog.Recipient} speichern" };
+                if (save.ShowDialog() != true) { Status = "Abgebrochen, nichts vermerkt."; return; }
+                await _client.DownloadBlobAsync(blobHash, save.FileName);
+                done = "gespeichert: " + save.FileName;
+                break;
+            case IssueChannel.Email:
+                await _client.DownloadBlobAsync(blobHash, temp);
+                done = MailDraft.TryOpen(temp, $"{doc.Number} {fileName}", $"Anbei {fileName}.")
+                    ? "Outlook-Entwurf geöffnet (bitte dort senden)"
+                    : MailDraft.ShowInFolder(temp);
+                break;
+            default:
+                await _client.DownloadBlobAsync(blobHash, temp);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(temp) { Verb = "print", UseShellExecute = true });
+                done = "an den Drucker geschickt";
+                break;
+        }
+        var issue = await _client.AddIssueAsync(new IssueCreateRequest(doc.Id, dialog.Recipient, dialog.Channel, derivative?.Id, version, dialog.Note));
+        Status = $"Ausgabe an {issue.Recipient} vermerkt ({(issue.Released ? "Index " + issue.Revision : "Entwurf")}), {done}.";
+        await LoadDerivativesAsync(doc);
+        await RefreshOutstandingAsync();
+    });
+
+    [RelayCommand(CanExecute = nameof(HasCurrentDoc))]
+    private Task RecordIssueAsync() => RunAsync("Vermerke Ausgabe ...", async () =>
+    {
+        var doc = CurrentDoc!;
+        var derivative = SelectedDerivative?.Info is { Current: true } d ? d : null;
+        var what = derivative is not null
+            ? $"{Texts.Format(derivative.Format)}: {derivative.FileName} · " + (derivative.Released ? $"Index {derivative.Revision}" : $"Entwurf (Version {derivative.Version})")
+            : $"{doc.FileName} · neuester freigegebener Stand" + (doc.Revision == "-" ? " (noch keiner: neueste Version)" : $" (Index {doc.Revision})");
+        var dialog = new IssueDialog(what, await _client.GetRecipientsAsync(), recordOnly: true) { Owner = Application.Current.MainWindow };
+        if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
+        var issue = await _client.AddIssueAsync(new IssueCreateRequest(doc.Id, dialog.Recipient, dialog.Channel, derivative?.Id, null, dialog.Note, dialog.IssuedAtUtc));
+        Status = $"Ausgabe an {issue.Recipient} nachgetragen ({(issue.Released ? "Index " + issue.Revision : "Entwurf")}).";
+        await LoadDerivativesAsync(doc);
+        await RefreshOutstandingAsync();
+    });
+
+    /// <summary>Zeichnungsliste des gewaehlten Projekts in eure Excel-Vorlage schreiben (neue Datei, Vorlage bleibt unveraendert).</summary>
+    [RelayCommand(CanExecute = nameof(HasProject))]
+    private Task ExportDrawingListAsync() => RunAsync("Erstelle Zeichnungsliste ...", async () =>
+    {
+        var project = SelectedProject!.Project!;
+        var list = await _client.GetDrawingListAsync(project.Id);
+        var orderFolder = DrawingListExcel.FindOrderFolder(project.Number);
+        var template = DrawingListExcel.FindTemplate(orderFolder);
+        var folder = orderFolder is null ? null : Path.Combine(orderFolder, "06_Zeichnungen");
+        var dialog = new SaveFileDialog
+        {
+            FileName = $"Zeichnungsliste_{project.Number}_{DateTime.Today:yyyy-MM-dd}.xlsx",
+            Filter = "Excel-Arbeitsmappe (*.xlsx)|*.xlsx",
+            InitialDirectory = folder is not null && Directory.Exists(folder) ? folder : orderFolder ?? "",
+            Title = $"Zeichnungsliste {project.Number} speichern",
+        };
+        if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
+        if (template is not null && string.Equals(Path.GetFullPath(dialog.FileName), Path.GetFullPath(template), StringComparison.OrdinalIgnoreCase))
+        {
+            Status = "Die Vorlage wird nicht überschrieben. Bitte einen anderen Dateinamen wählen.";
+            return;
+        }
+        DrawingListExcel.Write(list, template, dialog.FileName);
+        Status = $"Zeichnungsliste mit {list.Rows.Count} Zeichnung(en) gespeichert: {dialog.FileName}"
+                 + (template is null ? " (ohne Vorlage – keine Zeichnungsliste_Vorlage.xlsx gefunden)." : $" (Vorlage: {Path.GetFileName(template)}).");
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dialog.FileName) { UseShellExecute = true });
+    });
+
+    private bool HasProject() => SelectedProject?.Project is not null;
 
     private async Task ReloadProjectsAsync(Guid? select)
     {
@@ -600,11 +749,16 @@ public sealed partial class MainViewModel : ObservableObject
         if (doc is null) return;
         var derivatives = await _client.GetDerivativesAsync(doc.Id);
         var jobs = await _client.GetJobsAsync(doc.Id, take: 50);
+        var circulation = await _client.GetCirculationAsync(doc.Id);
         if (_detailDocId != doc.Id) return;
+        Issues.Clear();
+        foreach (var i in circulation.Issues) Issues.Add(new IssueRow(i));
+        CirculationSummary = circulation.Summary;
+        HasOutstanding = circulation.Issues.Any(i => i.Outstanding);
         foreach (var d in derivatives) Derivatives.Add(new DerivativeRow(d));
         foreach (var j in jobs) DocumentJobs.Add(new JobRow(j));
         var open = jobs.Count(j => j.Status is JobStatus.Queued or JobStatus.Running);
-        DerivativesHeader = $"Ableitungen ({derivatives.Count(d => d.Current)})" + (open > 0 ? $" · {open} offen" : "");
+        DerivativesHeader = $"Ableitungen & Umlauf ({derivatives.Count(d => d.Current)})" + (open > 0 ? $" · {open} offen" : "");
         if (open > 0) _jobPoll.Start(); else _jobPoll.Stop();
     }
 
@@ -698,6 +852,7 @@ public sealed partial class MainViewModel : ObservableObject
         Versions.Clear(); Properties.Clear(); Fields.Clear(); Audit.Clear();
         Targets.Clear(); Sources.Clear(); ArticleLinks.Clear(); TargetsHeader = "Ziele"; SourcesHeader = "Quellen";
         Sheets.Clear(); Derivatives.Clear(); DocumentJobs.Clear();
+        Issues.Clear(); CirculationSummary = null; HasOutstanding = false;
         ArticleDocuments.Clear(); ArticleDrawings.Clear(); ArticleUsage.Clear(); CurrentArticle = null; ArticleHint = "";
         Structure.Clear(); BomRows.Clear(); Bom = null; BomHint = ""; StructureHeader = "Struktur";
         _jobPoll.Stop();

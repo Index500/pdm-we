@@ -306,6 +306,75 @@ public sealed record RelationsInfo(IReadOnlyList<RelationInfo> Targets, IReadOnl
 /// <summary>Freie Verknuepfung anlegen: Quelle ist ein Dokument ODER ein Artikel, Ziel ist ein Dokument (z. B. Datenblatt-PDF).</summary>
 public sealed record RelationCreateRequest(Guid? SourceDocumentId, Guid? SourceArticleId, Guid TargetDocumentId, RelationType Type, string? Note = null);
 
+// ------------------------------------------------------------------ Umlauf-Vermerk (Erweiterung E5)
+
+/// <summary>Wie eine Ausgabe herausging.</summary>
+public enum IssueChannel { Download, Email, Print, Manual }
+
+/// <summary>
+/// Ausgabe erfassen: Dokument (bzw. eine seiner Ableitungen) an einen Empfaenger. Ohne Version gilt die Version der
+/// Ableitung, sonst der neueste freigegebene Stand, sonst die neueste Version. Empfaenger frei, Vorschlaege ueber
+/// <c>GET /api/issues/recipients</c> (Entscheidung 7).
+/// </summary>
+public sealed record IssueCreateRequest(
+    Guid DocumentId,
+    string Recipient,
+    IssueChannel Channel,
+    Guid? DerivativeId = null,
+    int? Version = null,
+    string? Note = null,
+    DateTime? IssuedAtUtc = null);
+
+/// <summary>
+/// Ausgabe ("Umlauf-Vermerk"). <see cref="Superseded"/>: inzwischen ist ein neuerer Index freigegeben (bzw. bei einem
+/// ausgegebenen Entwurf: eine neuere Version da) - der Empfaenger hat einen alten Stand. <see cref="Replaced"/>: derselbe
+/// Empfaenger hat danach einen neueren Stand bekommen, die Ausgabe ist erledigt.
+/// </summary>
+public sealed record IssueInfo(
+    Guid Id,
+    Guid DocumentId,
+    string DocumentNumber,
+    string FileName,
+    int Version,
+    string Revision,
+    bool Released,
+    DerivativeFormat? Format,
+    string? IssuedFile,
+    string Recipient,
+    IssueChannel Channel,
+    string? Note,
+    DateTime IssuedAtUtc,
+    string IssuedBy,
+    bool Superseded,
+    bool Replaced,
+    string CurrentRevision,
+    Guid? ProjectId = null,
+    string? ProjectNumber = null)
+{
+    /// <summary>Empfaenger hat einen alten Stand und muss informiert werden.</summary>
+    public bool Outstanding => Superseded && !Replaced;
+}
+
+/// <summary>Umlauf eines Dokuments: alle Ausgaben und ein Satz fuer die Anzeige ("Im Umlauf: Index 001 bei Fertigung, Kunde").</summary>
+public sealed record CirculationInfo(IReadOnlyList<IssueInfo> Issues, string Summary);
+
+/// <summary>Zeile der Zeichnungsliste eines Projekts (Spalten wie in der Vorlage von W+E).</summary>
+public sealed record DrawingListRow(
+    Guid DocumentId,
+    string DrawingNumber,
+    string DocumentNumber,
+    string Title,
+    LifecycleState State,
+    string Revision,
+    DateTime? ReleasedAtUtc,
+    string? ReleasedBy,
+    DateTime? LastIssuedAtUtc,
+    string? PreviousRevision,
+    DateTime? PreviousReleasedAtUtc,
+    string? Remarks);
+
+public sealed record DrawingListInfo(ProjectInfo Project, IReadOnlyList<DrawingListRow> Rows);
+
 /// <summary>Stuecklistenart: Strukturiert (erste Ebene wie im CAD, Phantome aufgeloest) oder Teileliste (alle Ebenen, Mengen multipliziert).</summary>
 public enum BomMode { Structured, PartsOnly }
 
@@ -420,7 +489,7 @@ public sealed record ServerInfo(string Product, string Version, int ApiLevel, st
 /// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
 public static class PdmApiInfo
 {
-    public const int ApiLevel = 5;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10)
+    public const int ApiLevel = 6;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5)
 }
 
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>

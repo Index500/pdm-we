@@ -97,6 +97,11 @@ public sealed class DocumentVersion
     /// <summary>Index, unter dem genau diese Version freigegeben wurde (null = nie freigegeben).</summary>
     public string? ReleasedRevision { get; set; }
 
+    /// <summary>Wann und von wem diese Version freigegeben wurde (E5, fuer "ersetzt Index ... vom").</summary>
+    public DateTime? ReleasedAtUtc { get; set; }
+
+    public string? ReleasedBy { get; set; }
+
     /// <summary>Vorschaubild (PNG im Tresor) dieser Version.</summary>
     public string? PreviewHash { get; set; }
 
@@ -383,6 +388,39 @@ public sealed class Relation
     public DateTime CreatedAtUtc { get; set; }
 
     public string CreatedBy { get; set; } = "";
+}
+
+/// <summary>Ausgabe (Umlauf-Vermerk, E5): welcher Stand eines Dokuments an wen ging.</summary>
+public sealed class Issue
+{
+    public Guid Id { get; set; }
+
+    public Guid DocumentId { get; set; }
+
+    public Document? Document { get; set; }
+
+    public int Version { get; set; }
+
+    /// <summary>Index zum Zeitpunkt der Ausgabe ("-" bei einem Entwurf).</summary>
+    public string Revision { get; set; } = "-";
+
+    public bool Released { get; set; }
+
+    public Guid? DerivativeId { get; set; }
+
+    public DerivativeFormat? Format { get; set; }
+
+    public string? IssuedFile { get; set; }
+
+    public string Recipient { get; set; } = "";
+
+    public IssueChannel Channel { get; set; }
+
+    public string? Note { get; set; }
+
+    public DateTime IssuedAtUtc { get; set; }
+
+    public string IssuedBy { get; set; } = "";
 }
 
 /// <summary>Revisionssicheres Protokoll: Eintraege werden nur angehaengt, nie geaendert.</summary>

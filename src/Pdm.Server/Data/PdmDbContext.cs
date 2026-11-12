@@ -19,6 +19,7 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
     public DbSet<Article> Articles => Set<Article>();
     public DbSet<StructureItem> StructureItems => Set<StructureItem>();
     public DbSet<Relation> Relations => Set<Relation>();
+    public DbSet<Issue> Issues => Set<Issue>();
 
     public DbSet<Job> Jobs => Set<Job>();
 
@@ -145,6 +146,22 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.HasIndex(x => x.MainDocumentId).IsUnique();
             e.Property(x => x.LibraryKey).HasMaxLength(256);
             e.HasIndex(x => x.LibraryKey).IsUnique();
+        });
+
+        b.Entity<Issue>(e =>
+        {
+            e.ToTable("issues");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.DocumentId, x.Recipient });
+            e.HasIndex(x => x.IssuedAtUtc);
+            e.Property(x => x.Revision).HasMaxLength(8);
+            e.Property(x => x.Format).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Channel).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.IssuedFile).HasMaxLength(260);
+            e.Property(x => x.Recipient).HasMaxLength(128).IsRequired();
+            e.Property(x => x.Note).HasMaxLength(512);
+            e.Property(x => x.IssuedBy).HasMaxLength(128);
+            e.HasOne(x => x.Document).WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<Relation>(e =>

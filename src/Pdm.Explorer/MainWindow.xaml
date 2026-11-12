@@ -96,6 +96,10 @@
             <DockPanel>
                 <ProgressBar DockPanel.Dock="Right" Width="140" IsIndeterminate="True" VerticalAlignment="Center"
                              Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+                <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Tag="&#xE7BA;" Content="{Binding OutstandingText}"
+                        Command="{Binding ShowOutstandingCommand}" Foreground="{StaticResource Accent}" Margin="0,0,12,0" Padding="8,2"
+                        Visibility="{Binding OutstandingText, Converter={StaticResource NullToVisibility}}"
+                        ToolTip="Empfänger, die noch einen alten Index haben und informiert werden müssen" />
                 <TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{StaticResource MutedFg}" />
             </DockPanel>
         </Border>
@@ -113,6 +117,8 @@
             <Border Background="{StaticResource Muted}" CornerRadius="{StaticResource CardRadius}" Padding="8,10">
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="8,0,2,6">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE9F9;" Command="{Binding ExportDrawingListCommand}"
+                                ToolTip="Zeichnungsliste des Projekts als Excel (aus eurer Vorlage)" />
                         <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE70F;" Command="{Binding EditProjectCommand}" ToolTip="Projekt bearbeiten" />
                         <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE710;" Command="{Binding NewProjectCommand}" ToolTip="Neues Projekt" />
                         <TextBlock Text="PROJEKTE" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center" />
@@ -257,6 +263,23 @@
                                 <Run Text="   Artikel" /> <Run Text="{Binding CurrentDoc.ArticleNumber, Mode=OneWay, TargetNullValue=–}" FontWeight="SemiBold" Foreground="{StaticResource Fg}" />
                             </TextBlock>
                         </WrapPanel>
+                        <Border CornerRadius="5" Padding="9,5" Margin="0,8,0,0" HorizontalAlignment="Left"
+                                Visibility="{Binding CirculationSummary, Converter={StaticResource NullToVisibility}}">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="{StaticResource Muted}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasOutstanding}" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource AccentSoft}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE724;" Style="{StaticResource Icon}" FontSize="12" Foreground="{StaticResource MutedFg}" Margin="0,0,7,0" />
+                                <TextBlock Text="{Binding CirculationSummary}" FontSize="12" TextWrapping="Wrap" MaxWidth="560" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                     <TextBlock Text="{Binding DetailTitle}" FontFamily="{StaticResource DisplayFont}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"
                                Visibility="{Binding CurrentDoc, Converter={StaticResource NullToVisibility}, ConverterParameter=invert}" />
@@ -626,7 +649,9 @@
                                 <RowDefinition Height="*" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
-                                <RowDefinition Height="*" />
+                                <RowDefinition Height="1.3*" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="0.8*" />
                             </Grid.RowDefinitions>
                             <DataGrid ItemsSource="{Binding Derivatives}" SelectedItem="{Binding SelectedDerivative}">
                                 <DataGrid.Columns>
@@ -639,12 +664,36 @@
                                     <DataGridTextColumn Header="Mit" Binding="{Binding Info.Generator}" Width="*" />
                                 </DataGrid.Columns>
                             </DataGrid>
-                            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,6,0,6">
+                            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,8,0,6">
+                                <Button Content="Ausgeben …" Command="{Binding IssueCommand}" Style="{StaticResource PrimaryButton}"
+                                        ToolTip="Gewählte Ableitung (sonst die Datei) per E-Mail-Entwurf, Speichern oder Druck herausgeben und im Umlauf vermerken" />
+                                <Button Content="Ausgabe nachtragen …" Command="{Binding RecordIssueCommand}"
+                                        ToolTip="Ausgabe vermerken, die außerhalb des PDM passiert ist" />
                                 <Button Content="Öffnen" Command="{Binding OpenDerivativeCommand}" />
                                 <Button Content="Speichern unter …" Command="{Binding SaveDerivativeCommand}" />
                             </StackPanel>
-                            <TextBlock Grid.Row="2" Text="AUFTRÄGE ZU DIESEM DOKUMENT" Style="{StaticResource SectionTitle}" />
-                            <DataGrid Grid.Row="3" ItemsSource="{Binding DocumentJobs}">
+                            <TextBlock Grid.Row="2" Text="UMLAUF (AUSGABEN)" Style="{StaticResource SectionTitle}" />
+                            <DataGrid Grid.Row="3" ItemsSource="{Binding Issues}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Datum" Binding="{Binding Info.IssuedAtUtc, Converter={StaticResource LocalTime}}" Width="110" />
+                                    <DataGridTextColumn Header="Empfänger" Binding="{Binding Info.Recipient}" Width="1.1*" />
+                                    <DataGridTextColumn Header="Stand" Binding="{Binding Stand}" Width="85" />
+                                    <DataGridTextColumn Header="Was" Binding="{Binding What}" Width="1.6*" />
+                                    <DataGridTextColumn Header="Weg" Binding="{Binding ChannelText}" Width="65" />
+                                    <DataGridTextColumn Header="Von" Binding="{Binding By}" Width="70" />
+                                    <DataGridTemplateColumn Header="Status" Width="150">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding StatusText}" FontWeight="SemiBold" FontSize="12"
+                                                           Foreground="{Binding StatusColor, Converter={StaticResource StateBrush}}" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="Notiz" Binding="{Binding Info.Note}" Width="1.2*" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock Grid.Row="4" Text="AUFTRÄGE ZU DIESEM DOKUMENT" Style="{StaticResource SectionTitle}" />
+                            <DataGrid Grid.Row="5" ItemsSource="{Binding DocumentJobs}">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Format" Binding="{Binding FormatText}" Width="90" />
                                     <DataGridTextColumn Header="Vers." Binding="{Binding Info.Version}" Width="45" />

@@ -107,6 +107,8 @@ public sealed class LifecycleService(PdmDbContext db, TimeProvider time, Microso
                 doc.ReleasedBy = user;
                 doc.ReleasedAtUtc = now;
                 latest[doc.Id].ReleasedRevision = doc.Revision;
+                latest[doc.Id].ReleasedAtUtc = now;
+                latest[doc.Id].ReleasedBy = user;
                 details += $", Index {doc.Revision} (Version {latest[doc.Id].VersionNumber})";
             }
             if (!string.IsNullOrWhiteSpace(request.Comment)) details += $" - {request.Comment}";
@@ -254,6 +256,21 @@ public sealed class LifecycleService(PdmDbContext db, TimeProvider time, Microso
             var viaOther = nested.Any(n => n.ChildVersionId == l.ModelVersionId && inDrawing.Contains(n.ParentVersionId));
             return l.Link with { Primary = !viaOther };
         }).ToList();
+    }
+
+    /// <summary>Wie <see cref="DrawingLinksAsync"/>, aber von den Zeichnungen aus: die Modelle, die sie zeigen.</summary>
+    public static async Task<List<DrawingLink>> DrawingLinksForDrawingsAsync(PdmDbContext db, IReadOnlyCollection<Guid> drawingIds, CancellationToken ct)
+    {
+        if (drawingIds.Count == 0) return [];
+        var modelIds = await (
+                from pd in db.Documents
+                where drawingIds.Contains(pd.Id)
+                join pv in db.DocumentVersions on new { Id = pd.Id, N = pd.LatestVersion } equals new { Id = pv.DocumentId, N = pv.VersionNumber }
+                join r in db.VersionReferences on pv.Id equals r.ParentVersionId
+                join cv in db.DocumentVersions on r.ChildVersionId equals cv.Id
+                select cv.DocumentId)
+            .Distinct().ToListAsync(ct);
+        return (await DrawingLinksAsync(db, modelIds, ct)).Where(l => drawingIds.Contains(l.DrawingId)).ToList();
     }
 }
 

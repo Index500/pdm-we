@@ -158,6 +158,28 @@ public sealed class PdmClient(HttpClient http)
     public Task<ArticleSummary> UpdateArticleAsync(Guid id, ArticleSaveRequest request, CancellationToken ct = default) =>
         SendAsync<ArticleSummary>(HttpMethod.Put, $"api/articles/{id}", request, ct);
 
+    // ------------------------------------------------------------------ Umlauf-Vermerk (E5)
+
+    /// <summary>Ausgabe vermerken (an wen, wie, welcher Stand).</summary>
+    public Task<IssueInfo> AddIssueAsync(IssueCreateRequest request, CancellationToken ct = default) =>
+        PostAsync<IssueInfo>("api/issues", request, ct);
+
+    /// <summary>Alle Ausgaben eines Dokuments mit Stand und Satz fuer die Anzeige.</summary>
+    public Task<CirculationInfo> GetCirculationAsync(Guid documentId, CancellationToken ct = default) =>
+        GetAsync<CirculationInfo>($"api/documents/{documentId}/issues", ct);
+
+    /// <summary>Ueberholte Ausgaben (Empfaenger mit altem Stand), optional je Projekt.</summary>
+    public Task<IReadOnlyList<IssueInfo>> GetOutstandingIssuesAsync(Guid? projectId = null, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<IssueInfo>>("api/issues/outstanding" + (projectId is null ? "" : $"?projectId={projectId}"), ct);
+
+    /// <summary>Empfaenger-Vorschlaege: feste Liste plus bisher verwendete.</summary>
+    public Task<IReadOnlyList<string>> GetRecipientsAsync(CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<string>>("api/issues/recipients", ct);
+
+    /// <summary>Zeichnungsliste eines Projekts.</summary>
+    public Task<DrawingListInfo> GetDrawingListAsync(Guid projectId, CancellationToken ct = default) =>
+        GetAsync<DrawingListInfo>($"api/projects/{projectId}/drawing-list", ct);
+
     // ------------------------------------------------------------------ Beziehungen (E10)
 
     /// <summary>Ziele und Quellen eines Dokuments.</summary>

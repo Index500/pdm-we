@@ -25,7 +25,7 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 | [src/HiCad.PdmSpike](src/HiCad.PdmSpike/README.md) | Technischer Spike HiCAD 2026 inkl. Prüfprotokoll |
 | [src/Inventor.PdmSpike](src/Inventor.PdmSpike/README.md) | Technischer Spike Inventor 2025 inkl. Prüfprotokoll |
 
-## Stand (13.11.2026, Version 0.9.0)
+## Stand (13.11.2026, Version 0.10.0)
 
 - Konzept v0.3, beide CAD-Anbindungen technisch nachgewiesen
 - **Phase 1 (Kern & Tresor) begonnen:** Server mit Datenmodell, inhaltsadressiertem Tresor, transaktionalem Check-in, Versionen, Referenzen „wie gespeichert“, Verwendungsnachweis, Sperren, Nummernkreisen und Protokoll. Rauchtest mit Windows-Anmeldung und echten Inventor-Dateien bestanden.
@@ -39,7 +39,8 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 - **Struktur und Stückliste (E9, Version 0.8.0):** Baugruppen bringen beim Einchecken ihre Struktur aus Inventor mit (Mengen, Pos.-Nr., Stücklistenstruktur). Normteile und Kaufteile werden einmal als Bibliotheksartikel geführt und in allen Aufträgen wiederverwendet. Explorer: Reiter „Struktur“ und „Stückliste“ (strukturiert oder Teileliste, CSV-Export für Excel), Verwendung je Artikel.
 - **Beziehungen (E10, Version 0.9.0):** Reiter „Ziele“ und „Quellen“ zeigen je Dokument alles, worauf es verweist und was darauf verweist (Referenzen, Zeichnung ↔ Modell, Ableitungen, Artikel, Struktur). Datenblätter, Prüfberichte und Zeugnisse lassen sich frei an Dokumente oder Artikel hängen.
 - **Neues Design:** Explorer im Stil des Wagner-ERP (warmes Off-White, Engineering-Tiefblau), Theme in `src/Pdm.Explorer/Theme.xaml`.
-- **143 Tests grün** (89 Server-E2E, 31 Windows-Client, 6 Worker, 17 Setup), Build ohne Warnungen.
+- **Umlauf-Vermerk (E5, Version 0.10.0):** Ausgaben (PDF an Fertigung, Kunde …) werden beim Ausgeben aus dem PDM vermerkt oder nachgetragen. Nach einem neuen Index zeigt das PDM, wer noch den alten Stand hat („Fertigung hat noch Index 001“); Liste „überholte Ausgaben“. Zeichnungsliste je Projekt in eure Excel-Vorlage.
+- **149 Tests grün** (95 Server-E2E, 31 Windows-Client, 6 Worker, 17 Setup), Build ohne Warnungen.
 
 ## Bauen, testen, starten
 
@@ -79,6 +80,8 @@ Die Spikes werden separat mit dem Compiler des .NET Frameworks gebaut (`build.ps
 | `GET` | `/api/documents/{id}/drawings` | Zeichnungen eines Modells bzw. Modelle einer Zeichnung, mit „aktuell“ und Hauptmodell |
 | `GET` | `/api/documents/{id}/sheets?version=` | Blätter einer Zeichnung |
 | `GET`/`PUT` | `/api/articles`, `/api/articles/{id}` | Artikel suchen, mit Dokumenten, Zeichnungen und Verwendung anzeigen, Stammdaten ändern |
+| `POST`/`GET` | `/api/issues`, `/api/documents/{id}/issues`, `/api/issues/outstanding`, `/api/issues/recipients` | Ausgabe vermerken, Umlauf eines Dokuments, überholte Ausgaben, Empfänger-Vorschläge |
+| `GET` | `/api/projects/{id}/drawing-list` | Zeichnungsliste eines Projekts |
 | `GET` | `/api/documents/{id}/relations`, `/api/articles/{id}/relations` | Ziele und Quellen eines Dokuments bzw. Artikels |
 | `POST`/`DELETE` | `/api/relations`, `/api/relations/{id}` | Freie Verknüpfung (Datenblatt, Prüfbericht …) anlegen bzw. lösen |
 | `GET` | `/api/documents/{id}/structure`, `/api/documents/{id}/bom?mode=Structured\|PartsOnly` | Modellstruktur (Baum) und Stückliste einer Baugruppe |

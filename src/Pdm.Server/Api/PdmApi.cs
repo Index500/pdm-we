@@ -241,6 +241,18 @@ public static class PdmApi
         api.MapPut("/articles/{id:guid}", (Guid id, ArticleSaveRequest req, ArticleService svc, ClaimsPrincipal user, CancellationToken ct) =>
             svc.UpdateAsync(id, req, UserName(user), ct));
 
+        // ---------------------------------------------------------------- Umlauf-Vermerk (E5)
+        api.MapPost("/issues", (IssueCreateRequest req, IssueService svc, ClaimsPrincipal user, CancellationToken ct) =>
+            svc.CreateAsync(req, UserName(user), ct));
+
+        api.MapGet("/issues/recipients", (IssueService svc, CancellationToken ct) => svc.RecipientsAsync(ct));
+
+        api.MapGet("/issues/outstanding", (Guid? projectId, IssueService svc, CancellationToken ct) => svc.OutstandingAsync(projectId, ct));
+
+        api.MapGet("/documents/{id:guid}/issues", (Guid id, IssueService svc, CancellationToken ct) => svc.ForDocumentAsync(id, ct));
+
+        api.MapGet("/projects/{id:guid}/drawing-list", (Guid id, IssueService svc, CancellationToken ct) => svc.DrawingListAsync(id, ct));
+
         // ---------------------------------------------------------------- Beziehungen: Ziele und Quellen (E10)
         api.MapGet("/documents/{id:guid}/relations", (Guid id, RelationService svc, CancellationToken ct) => svc.ForDocumentAsync(id, ct));
 
