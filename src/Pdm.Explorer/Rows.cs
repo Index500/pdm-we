@@ -77,6 +77,75 @@ public static class Texts
         DerivativeFormat.Step => "STEP",
         _ => "DXF-Abwicklung",
     };
+
+    public static string Bom(BomStructure b) => b switch
+    {
+        BomStructure.Phantom => "Phantom",
+        BomStructure.Reference => "Referenz",
+        BomStructure.Purchased => "Kaufteil",
+        BomStructure.Inseparable => "Untrennbar",
+        _ => "",
+    };
+
+    public static string Quantity(decimal q) => q.ToString("0.###", System.Globalization.CultureInfo.CurrentCulture);
+}
+
+/// <summary>Knoten im Reiter "Struktur" (Baum).</summary>
+public sealed class StructureRow(StructureNode node)
+{
+    public StructureNode Node => node;
+
+    public IReadOnlyList<StructureRow> Children { get; } = node.Children.Select(c => new StructureRow(c)).ToList();
+
+    public string Position => node.ItemNumber ?? "";
+
+    public string QuantityText => Texts.Quantity(node.Quantity) + (node.TotalQuantity is null ? "" : $" ({node.TotalQuantity})");
+
+    public string ArticleNumber => node.Article?.Number ?? "";
+
+    public string Name => node.Article?.Name ?? Path.GetFileNameWithoutExtension(node.Document?.FileName ?? "");
+
+    public string Source => node.Document is { } d ? $"{d.Number}  {d.FileName}" : node.Article?.StandardDesignation ?? "Bibliothek";
+
+    public string KindText => node.Article is { } a ? Texts.Kind(a.Kind) : "";
+
+    public string StateText => node.Document is { } d
+        ? $"{StateTextConverter.Text(d.State)} {d.Revision}"
+        : node.Article is { } a ? StateTextConverter.Text(a.State) : "";
+
+    public string BomText => Texts.Bom(node.BomStructure);
+
+    /// <summary>Nicht stuecklistenrelevant (Referenz, Phantom): grau anzeigen.</summary>
+    public bool Muted => !node.BomRelevant;
+}
+
+/// <summary>Stueckliste als CSV fuer Excel (Semikolon, UTF-8 mit BOM, deutsche Zahlen).</summary>
+public static class BomCsv
+{
+    public static string Create(BomInfo bom)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine($"Stückliste;{Cell(bom.Assembly.Number)};{Cell(bom.Assembly.FileName)};Version {bom.Version};"
+                      + (bom.Mode == BomMode.Structured ? "strukturiert" : "Teileliste"));
+        sb.AppendLine("Pos.;Menge;Gesamtmenge;Artikel;Teiletyp;Benennung;Sachnummer;Normbezeichnung;Dokument;Datei;Status;Index;Stücklistenstruktur");
+        foreach (var r in bom.Rows)
+        {
+            sb.AppendLine(string.Join(";",
+                Cell(r.Position), Cell(Texts.Quantity(r.Quantity)), Cell(r.TotalQuantity), Cell(r.ArticleNumber),
+                Cell(r.Kind is { } k ? Texts.Kind(k) : null), Cell(r.Name), Cell(r.PartNumber), Cell(r.StandardDesignation),
+                Cell(r.DocumentNumber), Cell(r.FileName), Cell(r.State is { } s ? StateTextConverter.Text(s) : null), Cell(r.Revision),
+                Cell(Texts.Bom(r.BomStructure))));
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>Zelle maskieren: Semikolon, Anfuehrungszeichen, Zeilenumbruch; fuehrendes =,+,-,@ entschaerfen (keine Formeln in Excel).</summary>
+    public static string Cell(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        if (value[0] is '=' or '+' or '@' || (value[0] == '-' && !decimal.TryParse(value, out _))) value = "'" + value;
+        return value.IndexOfAny([';', '"', '\n', '\r']) >= 0 ? "\"" + value.Replace("\"", "\"\"") + "\"" : value;
+    }
 }
 
 /// <summary>Zeile im Reiter "Blätter".</summary>

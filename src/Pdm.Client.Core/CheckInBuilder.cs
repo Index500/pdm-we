@@ -92,6 +92,30 @@ public sealed class CheckInBuilder
         return this;
     }
 
+    /// <summary>
+    /// Strukturposition (E9): <paramref name="parentPath"/> enthaelt <paramref name="childPath"/> (beide hinzugefuegt).
+    /// Mengen und Pos.-Nr. wie im CAD; mehrfacher Aufruf fuer dasselbe Kind ersetzt die Position.
+    /// </summary>
+    public CheckInBuilder AddStructure(string parentPath, string childPath, int occurrences, BomStructure bomStructure = BomStructure.Normal,
+        string? itemNumber = null, decimal? quantity = null, string? totalQuantity = null)
+    {
+        var parent = Get(parentPath);
+        var child = Get(childPath);
+        parent.Structure.RemoveAll(p => p.Child == child.FullPath);
+        parent.Structure.Add(new StructureEntry(child.FullPath, null, occurrences, bomStructure, itemNumber, quantity, totalQuantity));
+        return this;
+    }
+
+    /// <summary>Strukturposition mit einem Bibliotheksteil (Normteil/Kaufteil, das nicht eingecheckt wird).</summary>
+    public CheckInBuilder AddLibraryPart(string parentPath, LibraryPart part, int occurrences, BomStructure bomStructure = BomStructure.Purchased,
+        string? itemNumber = null, decimal? quantity = null, string? totalQuantity = null)
+    {
+        var parent = Get(parentPath);
+        parent.Structure.RemoveAll(p => p.Library is not null && LibraryParts.NormalizeKey(p.Library.Key) == LibraryParts.NormalizeKey(part.Key));
+        parent.Structure.Add(new StructureEntry(null, part, occurrences, bomStructure, itemNumber, quantity, totalQuantity));
+        return this;
+    }
+
     public int Count => _entries.Count;
 
     /// <summary>Berechnet Hashes und baut den Request (ohne Serverkontakt).</summary>
@@ -120,7 +144,8 @@ public sealed class CheckInBuilder
                 Properties: e.Properties,
                 References: e.References.Count == 0 ? null : e.References.ToList(),
                 PreviewHash: e.PreviewHash,
-                Sheets: e.Sheets is { Count: > 0 } ? e.Sheets : null));
+                Sheets: e.Sheets is { Count: > 0 } ? e.Sheets : null,
+                Structure: e.Structure.Count == 0 ? null : e.Structure.ToList()));
         }
         return new CheckInRequest(files, comment, keepLocked);
     }
@@ -167,6 +192,7 @@ public sealed class CheckInBuilder
         public bool PreviewTried { get; set; }
         public string? PreviewHash { get; set; }
         public IReadOnlyList<SheetInfo>? Sheets { get; set; }
+        public List<StructureEntry> Structure { get; } = new();
     }
 }
 

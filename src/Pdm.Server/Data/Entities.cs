@@ -107,6 +107,41 @@ public sealed class DocumentVersion
 
     /// <summary>Blaetter (nur Zeichnungen), wie beim Check-in gemeldet.</summary>
     public List<DocumentSheet> Sheets { get; set; } = new();
+
+    /// <summary>Struktur (nur Baugruppen, E9): Positionen wie im CAD.</summary>
+    public List<StructureItem> Structure { get; set; } = new();
+}
+
+/// <summary>
+/// Position der Struktur einer Baugruppenversion (E9): Kind-Dokument ODER Bibliotheksartikel (Normteil/Kaufteil ohne Dokument),
+/// Vorkommen, Stuecklistenstruktur und - sofern im CAD vorhanden - Pos.-Nr. und Menge aus der strukturierten Stueckliste.
+/// </summary>
+public sealed class StructureItem
+{
+    public Guid Id { get; set; }
+
+    public Guid ParentVersionId { get; set; }
+
+    /// <summary>Reihenfolge wie im CAD.</summary>
+    public int Sort { get; set; }
+
+    public Guid? ChildDocumentId { get; set; }
+
+    public Document? ChildDocument { get; set; }
+
+    public Guid? ChildArticleId { get; set; }
+
+    public Article? ChildArticle { get; set; }
+
+    public int Occurrences { get; set; }
+
+    public BomStructure BomStructure { get; set; }
+
+    public string? ItemNumber { get; set; }
+
+    public decimal? Quantity { get; set; }
+
+    public string? TotalQuantity { get; set; }
 }
 
 /// <summary>Blatt einer Zeichnungsversion (Unterobjekt, z. B. fuer blattspezifische Felder und Ableitungen je Blatt).</summary>
@@ -246,6 +281,12 @@ public sealed class Article
     public Project? Project { get; set; }
 
     public Guid? MainDocumentId { get; set; }
+
+    /// <summary>
+    /// Bibliotheksartikel (Normteil, Kaufteil; Entscheidung 10): Schluessel zum Wiedererkennen ueber alle Auftraege
+    /// (Normbezeichnung bzw. Sachnummer, gross geschrieben). null bei Artikeln mit Hauptdokument.
+    /// </summary>
+    public string? LibraryKey { get; set; }
 
     public DateTime CreatedAtUtc { get; set; }
 

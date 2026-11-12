@@ -11,7 +11,8 @@ public sealed record WorkspaceCheckInPlan(CheckInBuilder Builder, IReadOnlyList<
 /// Stellt einen Check-in aus ausgewaehlten Dateien im Arbeitsordner zusammen (Uebergangsloesung bis zu den Add-ins):
 /// Inventor-Referenzen werden ueber Apprentice aufgeloest und mit eingecheckt (auch Zeichnung -> Modell),
 /// Vorschaubilder kommen aus der Windows-Shell. Dateien ausserhalb des Arbeitsbereichs (z. B. Content Center)
-/// werden nicht eingecheckt, sondern als Hinweis gemeldet.
+/// werden nicht eingecheckt: In einer Baugruppe werden sie zu Bibliotheksteilen der Struktur (E9, Entscheidung 10),
+/// sonst als Hinweis gemeldet.
 /// </summary>
 public static partial class WorkspaceCheckIn
 {
@@ -39,6 +40,9 @@ public static partial class WorkspaceCheckIn
         var warnings = new List<string>();
         var queue = new Queue<string>(files.Select(Path.GetFullPath));
         var references = new List<(string Parent, string Child)>();
+        var structures = new List<(string Parent, InventorStructureEntry Entry)>();
+        var outside = new List<(string Parent, string Child)>();
+        var library = new Dictionary<string, LibraryPart?>(StringComparer.OrdinalIgnoreCase);
         using var reader = InventorFileReader.IsAvailable ? new InventorFileReader() : null;
         if (reader is null) warnings.Add("Inventor Apprentice nicht gefunden: Referenzen werden nicht erkannt.");
 
@@ -73,13 +77,14 @@ public static partial class WorkspaceCheckIn
                     continue;
                 }
                 builder.AddFile(path, CadSystem.Inventor, info.Kind, info.Properties, sheets: info.Sheets);
+                if (info.Structure is not null) structures.AddRange(info.Structure.Select(e => (path, e)));
                 foreach (var r in info.References)
                 {
                     if (r.Missing) { warnings.Add($"{Path.GetFileName(path)}: Referenz fehlt: {r.Path}"); continue; }
                     var child = Path.GetFullPath(r.Path);
                     if (!child.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                     {
-                        warnings.Add($"{Path.GetFileName(path)}: Referenz außerhalb des Arbeitsbereichs nicht verknüpft: {child}");
+                        outside.Add((path, child));
                         continue;
                     }
                     references.Add((path, child));
@@ -97,7 +102,47 @@ public static partial class WorkspaceCheckIn
         {
             builder.AddReference(parent, child);
         }
+
+        // Struktur (E9): Kinder im Arbeitsbereich als Datei, ausserhalb (Content Center, Bibliothek) als Bibliotheksteil
+        var asLibrary = new HashSet<(string, string)>();
+        foreach (var (parent, e) in structures)
+        {
+            var child = Path.GetFullPath(e.Path);
+            if (builder.Contains(child))
+            {
+                builder.AddStructure(parent, child, e.Occurrences, e.BomStructure, e.ItemNumber, e.Quantity, e.TotalQuantity);
+                continue;
+            }
+            if (child.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(child)) continue;
+            if (!library.TryGetValue(child, out var part))
+            {
+                progress?.Report("Lese Bibliotheksteil " + Path.GetFileName(child));
+                part = ReadLibraryPart(reader, child);
+                library[child] = part;
+            }
+            if (part is null) continue;
+            builder.AddLibraryPart(parent, part, e.Occurrences, e.BomStructure, e.ItemNumber, e.Quantity, e.TotalQuantity);
+            asLibrary.Add((parent, child));
+        }
+        foreach (var (parent, child) in outside.Where(o => !asLibrary.Contains(o)))
+        {
+            warnings.Add($"{Path.GetFileName(parent)}: Referenz außerhalb des Arbeitsbereichs nicht verknüpft: {child}");
+        }
         return new WorkspaceCheckInPlan(builder, warnings);
+    }
+
+    /// <summary>Datei ausserhalb des Arbeitsbereichs als Bibliotheksteil lesen (nur lesen, nie einchecken).</summary>
+    private static LibraryPart? ReadLibraryPart(InventorFileReader? reader, string path)
+    {
+        try
+        {
+            var props = reader?.Read(path).Properties;
+            return LibraryParts.FromProperties(Path.GetFileName(path), props, always: true, sourcePath: path);
+        }
+        catch (Exception)
+        {
+            return LibraryParts.FromProperties(Path.GetFileName(path), null, always: true, sourcePath: path);
+        }
     }
 
     private static DocumentKind KindFromExtension(string ext) => ext switch

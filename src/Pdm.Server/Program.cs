@@ -72,6 +72,7 @@ builder.Services.AddScoped<FieldService>();
 builder.Services.AddScoped<BackupService>();
 builder.Services.AddScoped<DerivativeService>();
 builder.Services.AddScoped<ArticleService>();
+builder.Services.AddScoped<StructureService>();
 builder.Services.Configure<DerivativeOptions>(config.GetSection("Pdm:Derivatives"));
 builder.Services.Configure<LifecycleOptions>(config.GetSection("Pdm:Lifecycle"));
 

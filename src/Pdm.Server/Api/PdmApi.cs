@@ -241,6 +241,17 @@ public static class PdmApi
         api.MapPut("/articles/{id:guid}", (Guid id, ArticleSaveRequest req, ArticleService svc, ClaimsPrincipal user, CancellationToken ct) =>
             svc.UpdateAsync(id, req, UserName(user), ct));
 
+        // ---------------------------------------------------------------- Struktur und Stueckliste (E9)
+        api.MapGet("/documents/{id:guid}/structure", (Guid id, int? version, StructureService svc, CancellationToken ct) =>
+            svc.TreeAsync(id, version, ct));
+
+        api.MapGet("/documents/{id:guid}/bom", (Guid id, string? mode, StructureService svc, CancellationToken ct) =>
+        {
+            BomMode m = BomMode.Structured;
+            if (mode is not null && !Enum.TryParse(mode, ignoreCase: true, out m)) throw PdmException.BadRequest($"Unbekannte Stücklistenart '{mode}' (Structured oder PartsOnly).");
+            return svc.BomAsync(id, m, ct);
+        });
+
         // ---------------------------------------------------------------- Ableitungen und Auftraege (E4)
         api.MapPost("/derivatives", async (DeriveRequest req, DerivativeService svc, ClaimsPrincipal user, CancellationToken ct) =>
             (await svc.RequestAsync(req, UserName(user), ct)).Select(DerivativeService.ToInfo).ToList());

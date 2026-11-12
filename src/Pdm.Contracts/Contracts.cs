@@ -39,7 +39,34 @@ public sealed record CheckInFile(
     IReadOnlyDictionary<string, string>? Properties = null,
     IReadOnlyList<string>? References = null,
     string? PreviewHash = null,
-    IReadOnlyList<SheetInfo>? Sheets = null);
+    IReadOnlyList<SheetInfo>? Sheets = null,
+    IReadOnlyList<StructureEntry>? Structure = null);
+
+/// <summary>Stuecklistenstruktur aus dem CAD (Inventor BOMStructureEnum).</summary>
+public enum BomStructure { Normal, Phantom, Reference, Purchased, Inseparable }
+
+/// <summary>
+/// Bibliotheksteil, das nicht eingecheckt wird (Content Center, Kaufteil ausserhalb des Auftrags). Entscheidung 10:
+/// Es wird EINMAL als Artikel gefuehrt und ueber alle Auftraege wiederverwendet; <see cref="Key"/> erkennt es wieder
+/// (die Normbezeichnung bzw. Sachnummer, z. B. "DIN EN 14399-4 - M12 x 45").
+/// </summary>
+public sealed record LibraryPart(string Key, ArticleKind Kind, string Name, string? StandardDesignation = null, string? PartNumber = null, string? SourcePath = null);
+
+/// <summary>
+/// Position in der Struktur einer Baugruppe (Erweiterung E9), je Kind-Datei zusammengefasst. Kind ist entweder eine Datei
+/// desselben Check-ins (<see cref="Child"/> = ClientId) oder ein Bibliotheksteil (<see cref="Library"/>).
+/// <see cref="Occurrences"/> = Vorkommen direkt in der Baugruppe (0: steht nur in der Stueckliste, z. B. aus einer Phantom-Baugruppe hochgezogen).
+/// <see cref="ItemNumber"/>, <see cref="Quantity"/> und <see cref="TotalQuantity"/> kommen aus der strukturierten CAD-Stueckliste,
+/// sofern vorhanden (TotalQuantity mit Einheit, z. B. "234.000 mm" bei Profilen).
+/// </summary>
+public sealed record StructureEntry(
+    string? Child,
+    LibraryPart? Library,
+    int Occurrences,
+    BomStructure BomStructure = BomStructure.Normal,
+    string? ItemNumber = null,
+    decimal? Quantity = null,
+    string? TotalQuantity = null);
 
 /// <summary>
 /// Blatt einer Zeichnung (Inventor-Blatt bzw. HiCAD-Blatt). <see cref="Index"/> ist die Reihenfolge ab 1,
@@ -217,8 +244,57 @@ public sealed record ArticleSummary(
     string? ProjectNumber,
     DocumentSummary? MainDocument);
 
-/// <summary>Artikel mit allen beschreibenden Dokumenten und den Zeichnungen seines Hauptdokuments.</summary>
-public sealed record ArticleDetail(ArticleSummary Article, IReadOnlyList<DocumentSummary> Documents, IReadOnlyList<DocumentSummary> Drawings);
+/// <summary>
+/// Artikel mit allen beschreibenden Dokumenten, den Zeichnungen seines Hauptdokuments und seiner Verwendung
+/// (Baugruppen, deren neueste Version ihn enthaelt).
+/// </summary>
+public sealed record ArticleDetail(ArticleSummary Article, IReadOnlyList<DocumentSummary> Documents, IReadOnlyList<DocumentSummary> Drawings,
+    IReadOnlyList<ArticleUsage>? Usage = null);
+
+/// <summary>Verwendung eines Artikels: in welcher Baugruppe, mit welcher Menge und Position.</summary>
+public sealed record ArticleUsage(DocumentSummary Assembly, string? AssemblyArticleNumber, string? ItemNumber, decimal Quantity);
+
+// ------------------------------------------------------------------ Struktur und Stueckliste (Erweiterung E9)
+
+/// <summary>
+/// Knoten der Modellstruktur einer Baugruppenversion: Kind-Dokument (mit Artikel) oder Bibliotheksteil (nur Artikel).
+/// <see cref="Children"/> ist die Struktur der neuesten Version des Kind-Dokuments.
+/// </summary>
+public sealed record StructureNode(
+    string? ItemNumber,
+    int Occurrences,
+    decimal Quantity,
+    string? TotalQuantity,
+    BomStructure BomStructure,
+    DocumentSummary? Document,
+    ArticleSummary? Article,
+    IReadOnlyList<StructureNode> Children)
+{
+    /// <summary>Gehoert in die Stueckliste (Referenz- und Phantomteile nicht).</summary>
+    public bool BomRelevant => BomStructure is not (BomStructure.Reference or BomStructure.Phantom);
+}
+
+/// <summary>Stuecklistenart: Strukturiert (erste Ebene wie im CAD, Phantome aufgeloest) oder Teileliste (alle Ebenen, Mengen multipliziert).</summary>
+public enum BomMode { Structured, PartsOnly }
+
+/// <summary>Zeile einer Stueckliste.</summary>
+public sealed record BomRow(
+    string Position,
+    decimal Quantity,
+    string? TotalQuantity,
+    string? ArticleNumber,
+    ArticleKind? Kind,
+    string Name,
+    string? PartNumber,
+    string? StandardDesignation,
+    string? DocumentNumber,
+    string? FileName,
+    LifecycleState? State,
+    string? Revision,
+    BomStructure BomStructure);
+
+/// <summary>Stueckliste einer Baugruppe (neueste Version).</summary>
+public sealed record BomInfo(DocumentSummary Assembly, int Version, BomMode Mode, IReadOnlyList<BomRow> Rows);
 
 /// <summary>Stammdaten eines Artikels aendern (nur solange er in Arbeit ist).</summary>
 public sealed record ArticleSaveRequest(string Name, ArticleKind Kind, string? StandardDesignation = null);
@@ -312,7 +388,7 @@ public sealed record ServerInfo(string Product, string Version, int ApiLevel, st
 /// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
 public static class PdmApiInfo
 {
-    public const int ApiLevel = 3;   // 2: Ableitungen und Auftraege (E4), 3: Artikel (E8)
+    public const int ApiLevel = 4;   // 2: Ableitungen und Auftraege (E4), 3: Artikel (E8), 4: Struktur und Stueckliste (E9)
 }
 
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>

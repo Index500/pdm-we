@@ -114,6 +114,41 @@ public sealed class WindowsClientTests : IDisposable
         Assert.Equal(expected, InventorFileReader.SheetFormat(width, height));
 
     [Theory]
+    [InlineData(51970, BomStructure.Normal)]
+    [InlineData(51971, BomStructure.Phantom)]
+    [InlineData(51972, BomStructure.Reference)]
+    [InlineData(51973, BomStructure.Purchased)]
+    [InlineData(51974, BomStructure.Inseparable)]
+    [InlineData(51969, null)]          // Standard
+    [InlineData(51975, null)]          // variiert
+    public void Stuecklistenstruktur_aus_Inventor(int value, BomStructure? expected) =>
+        Assert.Equal(expected, InventorFileReader.MapBom(value));
+
+    [Fact]
+    public void Normteil_Kaufteil_und_gefertigtes_Profil_werden_unterschieden()
+    {
+        var screw = LibraryParts.FromProperties("DIN EN 14399-4 - M12 x 45.ipt", new Dictionary<string, string>
+        {
+            ["Part Number"] = "DIN EN 14399-4 - M12 x 45", ["Description"] = "Sechskantschraube",
+            [PdmPropertyNames.BomStructure] = "Purchased", [PdmPropertyNames.ContentFamily] = "DIN EN 14399-4",
+        });
+        var bought = LibraryParts.FromProperties("Wuerth_0450114.ipt", new Dictionary<string, string> { [PdmPropertyNames.BomStructure] = "Purchased" });
+        var profile = LibraryParts.FromProperties("DIN EN 10219-2 - 26,9 x 3 - 117.ipt", new Dictionary<string, string>
+        {
+            [PdmPropertyNames.BomStructure] = "Normal", [PdmPropertyNames.ContentFamily] = "DIN EN 10219-2 (Kreisförmiges Hohlprofil - Kaltgeformt)",
+        });
+
+        Assert.Equal(ArticleKind.StandardPart, screw!.Kind);
+        Assert.Equal("Sechskantschraube", screw.Name);
+        Assert.Equal("DIN EN 14399-4 - M12 x 45", screw.StandardDesignation);
+        Assert.Equal(ArticleKind.Purchased, bought!.Kind);
+        Assert.Equal("Wuerth_0450114", bought.Key);
+        Assert.Null(profile);                                                    // wird gefertigt: eigenes Teil mit Dokument
+        Assert.Equal(ArticleKind.Other, LibraryParts.FromProperties("x.ipt", null, always: true)!.Kind);
+        Assert.Equal(LibraryParts.NormalizeKey("DIN EN 14399-4 -  m12 x 45 "), LibraryParts.NormalizeKey(screw.Key));
+    }
+
+    [Theory]
     [InlineData(0.1, "1:10")]
     [InlineData(0.04, "1:25")]
     [InlineData(1, "1:1")]

@@ -17,6 +17,7 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
     public DbSet<DocumentSheet> DocumentSheets => Set<DocumentSheet>();
 
     public DbSet<Article> Articles => Set<Article>();
+    public DbSet<StructureItem> StructureItems => Set<StructureItem>();
 
     public DbSet<Job> Jobs => Set<Job>();
 
@@ -103,6 +104,7 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.Property(x => x.Properties).HasConversion(props, propsComparer);
             e.HasMany(x => x.References).WithOne(r => r.ParentVersion!).HasForeignKey(r => r.ParentVersionId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(x => x.Sheets).WithOne().HasForeignKey(s => s.DocumentVersionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Structure).WithOne().HasForeignKey(s => s.ParentVersionId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<DocumentSheet>(e =>
@@ -140,6 +142,23 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.Property(x => x.ReleasedBy).HasMaxLength(128);
             e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(x => x.MainDocumentId).IsUnique();
+            e.Property(x => x.LibraryKey).HasMaxLength(256);
+            e.HasIndex(x => x.LibraryKey).IsUnique();
+        });
+
+        b.Entity<StructureItem>(e =>
+        {
+            e.ToTable("structure_items");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.ParentVersionId);
+            e.HasIndex(x => x.ChildDocumentId);
+            e.HasIndex(x => x.ChildArticleId);
+            e.Property(x => x.BomStructure).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.ItemNumber).HasMaxLength(32);
+            e.Property(x => x.Quantity).HasPrecision(18, 4);
+            e.Property(x => x.TotalQuantity).HasMaxLength(64);
+            e.HasOne(x => x.ChildDocument).WithMany().HasForeignKey(x => x.ChildDocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.ChildArticle).WithMany().HasForeignKey(x => x.ChildArticleId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<Job>(e =>

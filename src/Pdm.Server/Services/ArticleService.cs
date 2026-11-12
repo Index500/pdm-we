@@ -12,8 +12,13 @@ namespace Pdm.Server.Services;
 public sealed class ArticleService(PdmDbContext db, NumberService numbers, TimeProvider time, ILogger<ArticleService> log)
 {
     /// <summary>Dateieigenschaften, aus denen Benennung und Sachnummer kommen (Inventor-iProperties, Vorlagen von W+E).</summary>
-    private static readonly string[] NameProperties = ["Description", "BENENNUNG3", "Title"];
-    private const string PartNumberProperty = "Part Number";
+    private static readonly string[] NameProperties = LibraryParts.NameProperties;
+    private const string PartNumberProperty = LibraryParts.PartNumberProperty;
+
+    /// <summary>Revision von Bibliotheksartikeln: Sie haben keinen eigenen Index, sondern sind direkt freigegeben.</summary>
+    public const string LibraryRevision = "-";
+
+    private readonly Dictionary<string, Article> _library = new(StringComparer.Ordinal);
 
     public static bool DescribesArticle(Document doc) =>
         doc.CadSystem == CadSystem.Inventor && doc.Kind is DocumentKind.Part or DocumentKind.Assembly;
@@ -24,6 +29,7 @@ public sealed class ArticleService(PdmDbContext db, NumberService numbers, TimeP
     /// </summary>
     public async Task SyncAsync(IEnumerable<(Document Doc, DocumentVersion Version, bool NewVersion)> files, string user, CancellationToken ct)
     {
+        _library.Clear();       // bei Wiederholung des Check-ins (Konflikt) ist der Change-Tracker leer
         var list = files.Where(f => DescribesArticle(f.Doc)).ToList();
         if (list.Count == 0) return;
         var articleIds = list.Where(f => f.Doc.ArticleId is not null).Select(f => f.Doc.ArticleId!.Value).Distinct().ToList();
@@ -37,9 +43,60 @@ public sealed class ArticleService(PdmDbContext db, NumberService numbers, TimeP
                 article.ProjectId ??= doc.ProjectId;
                 continue;
             }
+            if (LibraryParts.FromProperties(doc.FileName, version.Properties) is { } part)
+            {
+                // Normteil/Kaufteil im Auftragsordner (z. B. 03_Normteile): gemeinsamer Bibliotheksartikel statt eigener Nummer je Datei
+                doc.ArticleId = (await LibraryArticleAsync(part, user, ct)).Id;
+                continue;
+            }
             Create(doc, version, await numbers.ReserveInTransactionAsync(NumberService.ArticleKey, ct), user, now);
         }
     }
+
+    /// <summary>
+    /// Bibliotheksartikel (Normteil, Kaufteil; Entscheidung 10) zum Schluessel finden oder anlegen - in der laufenden
+    /// Transaktion, ohne Speichern. Er hat kein Hauptdokument und ist direkt freigegeben.
+    /// </summary>
+    public async Task<Article> LibraryArticleAsync(LibraryPart part, string user, CancellationToken ct)
+    {
+        var key = LibraryParts.NormalizeKey(part.Key);
+        if (key.Length == 0) throw PdmException.BadRequest("Bibliotheksteil ohne Schlüssel.");
+        if (_library.TryGetValue(key, out var article)) return article;
+        article = db.Articles.Local.FirstOrDefault(a => a.LibraryKey == key)
+                  ?? await db.Articles.FirstOrDefaultAsync(a => a.LibraryKey == key, ct);
+        if (article is null)
+        {
+            var now = time.GetUtcNow().UtcDateTime;
+            article = new Article
+            {
+                Id = Guid.NewGuid(),
+                Number = await numbers.ReserveInTransactionAsync(NumberService.ArticleKey, ct),
+                Kind = part.Kind,
+                Name = Limit(string.IsNullOrWhiteSpace(part.Name) ? part.Key.Trim() : part.Name.Trim(), 256),
+                PartNumber = Trimmed(part.PartNumber, 128),
+                StandardDesignation = Trimmed(part.StandardDesignation, 256),
+                State = LifecycleState.Released,
+                Revision = LibraryRevision,
+                LibraryKey = Limit(key, 256),
+                CreatedAtUtc = now,
+                CreatedBy = user,
+                ReleasedAtUtc = now,
+                ReleasedBy = user,
+            };
+            db.Articles.Add(article);
+            db.AuditEntries.Add(new AuditEntry
+            {
+                TimestampUtc = now, User = user, Action = "ArticleCreated",
+                Details = $"Artikel {article.Number} „{article.Name}“ ({article.Kind}) aus der Bibliothek: {part.Key}",
+            });
+        }
+        _library[key] = article;
+        return article;
+    }
+
+    private static string Limit(string s, int max) => s.Length <= max ? s : s.Substring(0, max);
+
+    private static string? Trimmed(string? s, int max) => string.IsNullOrWhiteSpace(s) ? null : Limit(s!.Trim(), max);
 
     private Article Create(Document doc, DocumentVersion? version, string number, string user, DateTime now)
     {
@@ -50,6 +107,8 @@ public sealed class ArticleService(PdmDbContext db, NumberService numbers, TimeP
             Kind = doc.Kind == DocumentKind.Assembly ? ArticleKind.Assembly : ArticleKind.Part,
             Name = Name(doc, version),
             PartNumber = version is null ? null : PartNumber(version),
+            // Content-Center-Profil, das gefertigt wird (z. B. Rohr auf Laenge): eigenes Teil, Normbezeichnung = Sachnummer
+            StandardDesignation = version is not null && version.Properties.ContainsKey(PdmPropertyNames.ContentFamily) ? PartNumber(version) : null,
             State = doc.State,
             Revision = doc.Revision,
             ProjectId = doc.ProjectId,
@@ -95,7 +154,13 @@ public sealed class ArticleService(PdmDbContext db, NumberService numbers, TimeP
         var now = time.GetUtcNow().UtcDateTime;
         foreach (var doc in docs.OrderBy(d => d.Number, StringComparer.Ordinal))
         {
-            Create(doc, latest.GetValueOrDefault(doc.Id), await numbers.ReserveInTransactionAsync(NumberService.ArticleKey, ct), "PDM (Bestand)", now);
+            var version = latest.GetValueOrDefault(doc.Id);
+            if (version is not null && LibraryParts.FromProperties(doc.FileName, version.Properties) is { } part)
+            {
+                doc.ArticleId = (await LibraryArticleAsync(part, "PDM (Bestand)", ct)).Id;
+                continue;
+            }
+            Create(doc, version, await numbers.ReserveInTransactionAsync(NumberService.ArticleKey, ct), "PDM (Bestand)", now);
         }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -129,7 +194,9 @@ public sealed class ArticleService(PdmDbContext db, NumberService numbers, TimeP
         if (!string.IsNullOrWhiteSpace(q))
         {
             var term = q.Trim().ToUpperInvariant();
-            query = query.Where(a => a.Number.ToUpper().Contains(term) || a.Name.ToUpper().Contains(term) || (a.PartNumber != null && a.PartNumber.ToUpper().Contains(term)));
+            query = query.Where(a => a.Number.ToUpper().Contains(term) || a.Name.ToUpper().Contains(term)
+                                     || (a.PartNumber != null && a.PartNumber.ToUpper().Contains(term))
+                                     || (a.StandardDesignation != null && a.StandardDesignation.ToUpper().Contains(term)));
         }
         var articles = await query.OrderBy(a => a.Number).Take(Math.Clamp(take, 1, 1000)).ToListAsync(ct);
         var mainIds = articles.Where(a => a.MainDocumentId != null).Select(a => a.MainDocumentId!.Value).ToList();
@@ -153,14 +220,37 @@ public sealed class ArticleService(PdmDbContext db, NumberService numbers, TimeP
                 .Where(d => drawingIds.Contains(d.Id)).OrderBy(d => d.Number).ToListAsync(ct);
         }
         return new ArticleDetail(ToSummary(article, docs.FirstOrDefault(d => d.Id == article.MainDocumentId)),
-            docs.Select(ToDocumentSummary).ToList(), drawings.Select(ToDocumentSummary).ToList());
+            docs.Select(ToDocumentSummary).ToList(), drawings.Select(ToDocumentSummary).ToList(), await UsageAsync(id, ct));
+    }
+
+    /// <summary>Verwendung (E9): Baugruppen, deren NEUESTE Version den Artikel enthaelt - direkt oder ueber ein Dokument des Artikels.</summary>
+    public async Task<List<ArticleUsage>> UsageAsync(Guid articleId, CancellationToken ct)
+    {
+        var hits = await (
+                from s in db.StructureItems
+                join v in db.DocumentVersions on s.ParentVersionId equals v.Id
+                join d in db.Documents on v.DocumentId equals d.Id
+                where v.VersionNumber == d.LatestVersion
+                      && (s.ChildArticleId == articleId || (s.ChildDocument != null && s.ChildDocument.ArticleId == articleId))
+                select new { ParentId = d.Id, s.ItemNumber, s.Quantity, s.Occurrences })
+            .AsNoTracking().ToListAsync(ct);
+        if (hits.Count == 0) return [];
+        var parentIds = hits.Select(h => h.ParentId).Distinct().ToList();
+        var parents = await db.Documents.AsNoTracking().Include(d => d.Project).Include(d => d.Article)
+            .Where(d => parentIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, ct);
+        return hits.GroupBy(h => h.ParentId)
+            .Select(g => new ArticleUsage(ToDocumentSummary(parents[g.Key]), parents[g.Key].Article?.Number,
+                g.Select(h => h.ItemNumber).FirstOrDefault(n => n is not null),
+                g.Sum(h => h.Quantity ?? h.Occurrences)))
+            .OrderBy(u => u.Assembly.Number, StringComparer.Ordinal)
+            .ToList();
     }
 
     public async Task<ArticleSummary> UpdateAsync(Guid id, ArticleSaveRequest request, string user, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.Name)) throw PdmException.BadRequest("Die Benennung darf nicht leer sein.");
         var article = await db.Articles.Include(a => a.Project).FirstOrDefaultAsync(a => a.Id == id, ct) ?? throw PdmException.NotFound("Artikel nicht gefunden.");
-        if (article.State != LifecycleState.InWork)
+        if (article.MainDocumentId is not null && article.State != LifecycleState.InWork)     // Bibliotheksartikel bleiben pflegbar
         {
             throw new PdmException(StatusCodes.Status409Conflict, PdmProblemCodes.NotEditable,
                 $"Artikel {article.Number} ist {Texts.State(article.State)} (Index {article.Revision}). Zum Ändern zuerst einen neuen Index anlegen.");

@@ -24,7 +24,7 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
     ILogger<DerivativeService> log)
 {
     /// <summary>Kennung in den Eigenschaften einer Version fuer Blechteile (vom Client beim Check-in gesetzt).</summary>
-    public const string SubTypeProperty = "PDM:SubType";
+    public const string SubTypeProperty = PdmPropertyNames.SubType;
 
     // ------------------------------------------------------------------ Welche Formate passen?
 

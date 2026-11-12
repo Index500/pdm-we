@@ -257,10 +257,88 @@
                                 </DataGrid.Columns>
                             </DataGrid>
                             <TextBlock DockPanel.Dock="Top" Text="Zeichnungen" FontWeight="SemiBold" Margin="0,8,0,2" />
-                            <DataGrid ItemsSource="{Binding ArticleDrawings}">
+                            <DataGrid DockPanel.Dock="Top" ItemsSource="{Binding ArticleDrawings}" MaxHeight="90">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Nummer" Binding="{Binding Number}" Width="80" />
                                     <DataGridTextColumn Header="Datei" Binding="{Binding FileName}" Width="2*" />
+                                    <DataGridTextColumn Header="Status" Binding="{Binding State, Converter={StaticResource StateText}}" Width="85" />
+                                    <DataGridTextColumn Header="Index" Binding="{Binding Revision}" Width="45" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock DockPanel.Dock="Top" Text="Verwendung (Baugruppen, neueste Version)" FontWeight="SemiBold" Margin="0,8,0,2" />
+                            <DataGrid ItemsSource="{Binding ArticleUsage}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Projekt" Binding="{Binding Assembly.ProjectNumber}" Width="60" />
+                                    <DataGridTextColumn Header="Baugruppe" Binding="{Binding Assembly.FileName}" Width="2*" />
+                                    <DataGridTextColumn Header="Artikel" Binding="{Binding AssemblyArticleNumber}" Width="70" />
+                                    <DataGridTextColumn Header="Pos." Binding="{Binding ItemNumber}" Width="40" />
+                                    <DataGridTextColumn Header="Menge" Binding="{Binding Quantity, StringFormat=0.###}" Width="50" />
+                                    <DataGridTextColumn Header="Status" Binding="{Binding Assembly.State, Converter={StaticResource StateText}}" Width="85" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </TabItem>
+                    <TabItem Header="{Binding StructureHeader}">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Bottom" Foreground="#666" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"
+                                       Text="Struktur wie im CAD (neueste Version je Baugruppe). Grau: Phantom bzw. Referenz, nicht in der Stückliste." />
+                            <Border DockPanel.Dock="Top" Background="#F0F0F0" Padding="22,3,4,3">
+                                <StackPanel Orientation="Horizontal" TextElement.FontWeight="SemiBold">
+                                    <TextBlock Text="Pos." Width="40" />
+                                    <TextBlock Text="Menge" Width="110" />
+                                    <TextBlock Text="Artikel" Width="72" />
+                                    <TextBlock Text="Benennung" Width="190" />
+                                    <TextBlock Text="Teiletyp" Width="75" />
+                                    <TextBlock Text="Stückl." Width="65" />
+                                    <TextBlock Text="Status" Width="100" />
+                                    <TextBlock Text="Dokument / Normbezeichnung" />
+                                </StackPanel>
+                            </Border>
+                            <TreeView ItemsSource="{Binding Structure}" BorderThickness="0">
+                                <TreeView.ItemTemplate>
+                                    <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <StackPanel.Style>
+                                                <Style TargetType="StackPanel">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Muted}" Value="True">
+                                                            <Setter Property="TextElement.Foreground" Value="#999" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </StackPanel.Style>
+                                            <TextBlock Text="{Binding Position}" Width="40" />
+                                            <TextBlock Text="{Binding QuantityText}" Width="110" />
+                                            <TextBlock Text="{Binding ArticleNumber}" Width="72" />
+                                            <TextBlock Text="{Binding Name}" Width="190" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                                            <TextBlock Text="{Binding KindText}" Width="75" />
+                                            <TextBlock Text="{Binding BomText}" Width="65" />
+                                            <TextBlock Text="{Binding StateText}" Width="100" />
+                                            <TextBlock Text="{Binding Source}" />
+                                        </StackPanel>
+                                    </HierarchicalDataTemplate>
+                                </TreeView.ItemTemplate>
+                            </TreeView>
+                        </DockPanel>
+                    </TabItem>
+                    <TabItem Header="Stückliste">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                                <ComboBox ItemsSource="{Binding BomModes}" SelectedIndex="{Binding BomModeIndex}" Width="200" Margin="0,0,8,0" />
+                                <Button DockPanel.Dock="Right" Content="Als CSV exportieren …" Command="{Binding ExportBomCommand}" Margin="0" />
+                                <TextBlock Text="{Binding BomHint}" Foreground="#666" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <DataGrid ItemsSource="{Binding BomRows}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Pos." Binding="{Binding Position}" Width="40" />
+                                    <DataGridTextColumn Header="Menge" Binding="{Binding Quantity, StringFormat=0.###}" Width="50" />
+                                    <DataGridTextColumn Header="Gesamt" Binding="{Binding TotalQuantity}" Width="75" />
+                                    <DataGridTextColumn Header="Artikel" Binding="{Binding ArticleNumber}" Width="72" />
+                                    <DataGridTextColumn Header="Teiletyp" Binding="{Binding Kind, Converter={StaticResource ArticleKind}}" Width="75" />
+                                    <DataGridTextColumn Header="Benennung" Binding="{Binding Name}" Width="2*" />
+                                    <DataGridTextColumn Header="Sachnummer" Binding="{Binding PartNumber}" Width="1.3*" />
+                                    <DataGridTextColumn Header="Normbezeichnung" Binding="{Binding StandardDesignation}" Width="1.3*" />
+                                    <DataGridTextColumn Header="Dokument" Binding="{Binding DocumentNumber}" Width="75" />
                                     <DataGridTextColumn Header="Status" Binding="{Binding State, Converter={StaticResource StateText}}" Width="85" />
                                     <DataGridTextColumn Header="Index" Binding="{Binding Revision}" Width="45" />
                                 </DataGrid.Columns>

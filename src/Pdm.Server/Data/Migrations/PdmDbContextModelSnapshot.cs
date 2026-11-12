@@ -41,6 +41,10 @@ namespace Pdm.Server.Data.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
+                    b.Property<string>("LibraryKey")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
                     b.Property<Guid?>("MainDocumentId")
                         .HasColumnType("uuid");
 
@@ -83,6 +87,9 @@ namespace Pdm.Server.Data.Migrations
                         .HasColumnType("character varying(16)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("LibraryKey")
+                        .IsUnique();
 
                     b.HasIndex("MainDocumentId")
                         .IsUnique();
@@ -668,6 +675,55 @@ namespace Pdm.Server.Data.Migrations
                     b.ToTable("projects", (string)null);
                 });
 
+            modelBuilder.Entity("Pdm.Server.Data.StructureItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BomStructure")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid?>("ChildArticleId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ChildDocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ItemNumber")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("Occurrences")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ParentVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("Quantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<int>("Sort")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TotalQuantity")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChildArticleId");
+
+                    b.HasIndex("ChildDocumentId");
+
+                    b.HasIndex("ParentVersionId");
+
+                    b.ToTable("structure_items", (string)null);
+                });
+
             modelBuilder.Entity("Pdm.Server.Data.VersionReference", b =>
                 {
                     b.Property<Guid>("Id")
@@ -757,6 +813,29 @@ namespace Pdm.Server.Data.Migrations
                     b.Navigation("Document");
                 });
 
+            modelBuilder.Entity("Pdm.Server.Data.StructureItem", b =>
+                {
+                    b.HasOne("Pdm.Server.Data.Article", "ChildArticle")
+                        .WithMany()
+                        .HasForeignKey("ChildArticleId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Pdm.Server.Data.Document", "ChildDocument")
+                        .WithMany()
+                        .HasForeignKey("ChildDocumentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Pdm.Server.Data.DocumentVersion", null)
+                        .WithMany("Structure")
+                        .HasForeignKey("ParentVersionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ChildArticle");
+
+                    b.Navigation("ChildDocument");
+                });
+
             modelBuilder.Entity("Pdm.Server.Data.VersionReference", b =>
                 {
                     b.HasOne("Pdm.Server.Data.DocumentVersion", "ChildVersion")
@@ -786,6 +865,8 @@ namespace Pdm.Server.Data.Migrations
                     b.Navigation("References");
 
                     b.Navigation("Sheets");
+
+                    b.Navigation("Structure");
                 });
 #pragma warning restore 612, 618
         }

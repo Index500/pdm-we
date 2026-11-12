@@ -10,7 +10,8 @@ namespace Pdm.Server.Services;
 /// Datenbanktransaktion uebernommen. Inhalte müssen vorher in den Tresor geladen sein. Unveraenderte
 /// Dateien (gleicher Hash wie die letzte Version) erzeugen keine neue Version.
 /// </summary>
-public sealed class CheckInService(PdmDbContext db, NumberService numbers, ProjectService projects, ArticleService articles, TimeProvider time,
+public sealed class CheckInService(PdmDbContext db, NumberService numbers, ProjectService projects, ArticleService articles,
+    StructureService structure, TimeProvider time,
     ILogger<CheckInService> log)
 {
     public const int MaxFilesPerCheckIn = 5000;
@@ -183,6 +184,14 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, Proje
         // ---- 5. Artikel: jedes Inventor-Modell beschreibt einen Artikel (E8), Sachnummer aus der neuen Version
         await articles.SyncAsync(resolved.Values.Select(r => (r.Doc, r.Version, r.NewVersion)), user, ct);
 
+        // ---- 5b. Struktur der Baugruppen (E9): fuer neue Versionen; unveraenderte Versionen ohne Struktur bekommen sie nachgereicht
+        foreach (var file in request.Files.Where(f => f.Structure is { Count: > 0 }))
+        {
+            var parent = resolved[file.ClientId];
+            if (!parent.NewVersion && await db.StructureItems.AnyAsync(s => s.ParentVersionId == parent.Version.Id, ct)) continue;
+            await structure.AddAsync(parent.Version.Id, file.Structure!, id => resolved[id].Doc, user, ct);
+        }
+
         // ---- 6. Sperren und Protokoll
         foreach (var (doc, version, _, newVersion) in resolved.Values)
         {
@@ -276,6 +285,18 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, Proje
             {
                 if (r == f.ClientId) errors.Add($"{f.FileName} referenziert sich selbst.");
                 else if (!clientIds.Contains(r)) errors.Add($"{f.FileName} referenziert '{r}', die nicht im Check-in enthalten ist.");
+            }
+        }
+
+        foreach (var f in request.Files.Where(f => f.Structure is not null))
+        {
+            foreach (var s in f.Structure!)
+            {
+                if (s is null || (s.Child is null) == (s.Library is null)) errors.Add($"Strukturposition bei {f.FileName}: genau ein Kind (Datei oder Bibliotheksteil) angeben.");
+                else if (s.Child == f.ClientId) errors.Add($"{f.FileName} enthält sich selbst.");
+                else if (s.Child is not null && !clientIds.Contains(s.Child)) errors.Add($"{f.FileName} enthält '{s.Child}', die nicht im Check-in enthalten ist.");
+                else if (s.Library is not null && LibraryParts.NormalizeKey(s.Library.Key).Length == 0) errors.Add($"Bibliotheksteil ohne Schlüssel bei {f.FileName}.");
+                else if (s.Occurrences < 0 || s.Quantity < 0) errors.Add($"Negative Menge bei {f.FileName}.");
             }
         }
 

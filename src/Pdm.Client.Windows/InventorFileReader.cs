@@ -10,9 +10,17 @@ public sealed record InventorFileInfo(
     DocumentKind Kind,
     IReadOnlyDictionary<string, string> Properties,
     IReadOnlyList<InventorReference> References,
-    IReadOnlyList<SheetInfo>? Sheets = null);
+    IReadOnlyList<SheetInfo>? Sheets = null,
+    IReadOnlyList<InventorStructureEntry>? Structure = null);
 
 public sealed record InventorReference(string Path, bool Missing);
+
+/// <summary>
+/// Position einer Baugruppe je Kind-Datei (E9): Vorkommen (ohne unterdrueckte) und - falls die strukturierte Stueckliste
+/// aktiviert ist - Pos.-Nr., Menge und Gesamtmenge daraus. Occurrences = 0: nur in der Stueckliste (aus Phantom hochgezogen).
+/// </summary>
+public sealed record InventorStructureEntry(string Path, int Occurrences, BomStructure BomStructure, string? ItemNumber = null,
+    decimal? Quantity = null, string? TotalQuantity = null);
 
 /// <summary>
 /// Liest Inventor-Dateien OHNE laufendes Inventor ueber den Apprentice Server (im Spike belegt):
@@ -25,7 +33,7 @@ public sealed class InventorFileReader : IDisposable
         ["Part Number", "Description", "Project", "Designer", "Material", "Stock Number", "Engr Approved By", "Engr Date Approved", "Revision Number"];
 
     /// <summary>Eigenschaft fuer den Untertyp (gleicher Schluessel wie im Server).</summary>
-    public const string SubTypeProperty = "PDM:SubType";
+    public const string SubTypeProperty = PdmPropertyNames.SubType;
 
     /// <summary>Inventor ObjectTypeEnum.kSheetMetalComponentDefinitionObject.</summary>
     public const int SheetMetalDefinitionType = 150995200;
@@ -86,6 +94,19 @@ public sealed class InventorFileReader : IDisposable
                 props[SubTypeProperty] = "SheetMetal";
             }
 
+            // Stuecklistenstruktur und Content Center (E9): Normteile/Kaufteile werden Bibliotheksartikel
+            if (kind is DocumentKind.Part or DocumentKind.Assembly)
+            {
+                if (Try<int?>(() => (int)doc.ComponentDefinition.BOMStructure) is { } bom && MapBom(bom) is { } structure)
+                {
+                    props[PdmPropertyNames.BomStructure] = structure.ToString();
+                }
+                if (Try<string>(() => FormatValue((object?)sets.Item("Content Library Component Properties").Item("Family").Value)) is { } family)
+                {
+                    props[PdmPropertyNames.ContentFamily] = family;
+                }
+            }
+
             var refs = new List<InventorReference>();
             dynamic descriptors = doc.File.ReferencedFileDescriptors;
             for (var i = 1; i <= (int)descriptors.Count; i++)
@@ -93,7 +114,8 @@ public sealed class InventorFileReader : IDisposable
                 dynamic fd = descriptors.Item(i);
                 refs.Add(new InventorReference((string)fd.FullFileName, (bool)fd.ReferenceMissing));
             }
-            return new InventorFileInfo(path, kind, props, refs, kind == DocumentKind.Drawing ? ReadSheets(doc) : null);
+            return new InventorFileInfo(path, kind, props, refs, kind == DocumentKind.Drawing ? ReadSheets(doc) : null,
+                kind == DocumentKind.Assembly ? ReadStructure(doc) : null);
         }
         finally
         {
@@ -136,6 +158,70 @@ public sealed class InventorFileReader : IDisposable
             result.Add(new SheetInfo(i, name, attrs));
         }
         return result;
+    }
+
+    /// <summary>Inventor BOMStructureEnum -> PDM (Standard/Variiert = keine Aussage).</summary>
+    public static BomStructure? MapBom(int value) => value switch
+    {
+        51970 => BomStructure.Normal,
+        51971 => BomStructure.Phantom,
+        51972 => BomStructure.Reference,
+        51973 => BomStructure.Purchased,
+        51974 => BomStructure.Inseparable,
+        _ => null,
+    };
+
+    /// <summary>
+    /// Struktur einer Baugruppe: Vorkommen je Kind-Datei (wie im Spike an 25005 belegt), ergaenzt um die strukturierte
+    /// Stueckliste (ViewType kStructuredBOMViewType = 62466), sofern sie in der Datei aktiviert ist. Rein lesend - die
+    /// Stueckliste wird NICHT aktiviert, sonst muesste die Datei veraendert werden.
+    /// </summary>
+    private static List<InventorStructureEntry> ReadStructure(dynamic doc)
+    {
+        var order = new List<string>();
+        var entries = new Dictionary<string, (int Occ, BomStructure Bom, string? Item, decimal? Qty, string? Total)>(StringComparer.OrdinalIgnoreCase);
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+
+        int count = Try<int?>(() => (int)doc.ComponentDefinition.Occurrences.Count) ?? 0;
+        for (var i = 1; i <= count; i++)
+        {
+            dynamic? o = Try<object>(() => doc.ComponentDefinition.Occurrences.Item(i));
+            if (o is null || Try<bool?>(() => (bool)o.Suppressed) == true) continue;
+            var file = Try<string>(() => (string)o.ReferencedDocumentDescriptor.ReferencedFileDescriptor.FullFileName)
+                       ?? Try<string>(() => (string)o.ReferencedDocumentDescriptor.FullDocumentName);
+            if (string.IsNullOrWhiteSpace(file)) continue;
+            var bom = (Try<int?>(() => (int)o.BOMStructure) is { } b ? MapBom(b) : null) ?? BomStructure.Normal;
+            if (entries.TryGetValue(file!, out var e)) entries[file!] = e with { Occ = e.Occ + 1 };
+            else { order.Add(file!); entries[file!] = (1, bom, null, null, null); }
+        }
+
+        if (Try<bool?>(() => (bool)doc.ComponentDefinition.BOM.StructuredViewEnabled) == true)
+        {
+            int views = Try<int?>(() => (int)doc.ComponentDefinition.BOM.BOMViews.Count) ?? 0;
+            for (var v = 1; v <= views; v++)
+            {
+                dynamic? view = Try<object>(() => doc.ComponentDefinition.BOM.BOMViews.Item(v));
+                if (view is null || Try<int?>(() => (int)view.ViewType) != 62466) continue;
+                int rows = Try<int?>(() => (int)view.BOMRows.Count) ?? 0;
+                for (var r = 1; r <= rows; r++)
+                {
+                    dynamic? row = Try<object>(() => view.BOMRows.Item(r));
+                    if (row is null) continue;
+                    var file = Try<string>(() => (string)row.ComponentDefinitions.Item(1).Document.FullFileName);
+                    if (string.IsNullOrWhiteSpace(file)) continue;
+                    var item = Try<string>(() => FormatValue((object?)row.ItemNumber));
+                    var qtyText = Try<string>(() => FormatValue((object?)row.ItemQuantity));
+                    decimal? qty = decimal.TryParse(qtyText, System.Globalization.NumberStyles.Number, inv, out var q) ? q : null;
+                    var total = Try<string>(() => FormatValue((object?)row.TotalQuantity));
+                    if (total is not null && !total.Any(char.IsLetter)) total = null;      // nur mit Einheit interessant ("234.000 mm")
+                    var bom = (Try<int?>(() => (int)row.BOMStructure) is { } b ? MapBom(b) : null) ?? BomStructure.Normal;
+                    if (entries.TryGetValue(file!, out var e)) entries[file!] = e with { Item = item, Qty = qty, Total = total };
+                    else { order.Add(file!); entries[file!] = (0, bom, item, qty, total); }
+                }
+                break;
+            }
+        }
+        return order.Select(f => entries[f]).Zip(order, (e, f) => new InventorStructureEntry(f, e.Occ, e.Bom, e.Item, e.Qty, e.Total)).ToList();
     }
 
     private static T? Try<T>(Func<T?> read)

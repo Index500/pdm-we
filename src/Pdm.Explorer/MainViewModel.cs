@@ -58,6 +58,20 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _articleStandard = "";
     [ObservableProperty] private string _articleHint = "";
     [ObservableProperty] private string _articlesHeader = "Artikel";
+    public ObservableCollection<ArticleUsage> ArticleUsage { get; } = new();
+
+    // ---- Struktur und Stueckliste (E9)
+    public ObservableCollection<StructureRow> Structure { get; } = new();
+    public ObservableCollection<BomRow> BomRows { get; } = new();
+    public IReadOnlyList<string> BomModes { get; } = ["Strukturiert (wie im CAD)", "Teileliste (alle Ebenen)"];
+    [ObservableProperty] private string _structureHeader = "Struktur";
+    [ObservableProperty] private string _bomHint = "";
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ExportBomCommand))]
+    private BomInfo? _bom;
+
+    [ObservableProperty] private int _bomModeIndex;
 
     /// <summary>Dokument, dessen Details rechts angezeigt werden (auch wenn es ueber die Artikelliste gewaehlt wurde).</summary>
     private Guid? _detailDocId;
@@ -319,7 +333,12 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Artikel in der Liste gewaehlt: sein Hauptdokument rechts anzeigen.</summary>
     partial void OnSelectedArticleChanged(ArticleRow? value)
     {
-        if (value?.Summary.MainDocument is not { } main) return;
+        if (value is null) return;
+        if (value.Summary.MainDocument is not { } main)
+        {
+            _ = ShowLibraryArticleAsync(value.Summary);       // Normteil/Kaufteil ohne Dokument (E9)
+            return;
+        }
         var row = Documents.FirstOrDefault(d => d.Id == main.Id);
         if (row is not null)
         {
@@ -334,6 +353,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         ArticleDocuments.Clear();
         ArticleDrawings.Clear();
+        ArticleUsage.Clear();
         CurrentArticle = null;
         if (doc.ArticleId is not { } id)
         {
@@ -344,9 +364,38 @@ public sealed partial class MainViewModel : ObservableObject
         }
         var detail = await _client.GetArticleAsync(id);
         if (_detailDocId != doc.Id) return;
+        ShowArticleDetail(detail);
+    }
+
+    private void ShowArticleDetail(ArticleDetail detail)
+    {
         ShowArticle(detail.Article);
+        ArticleDocuments.Clear(); ArticleDrawings.Clear(); ArticleUsage.Clear();
         foreach (var d in detail.Documents) ArticleDocuments.Add(d);
         foreach (var d in detail.Drawings) ArticleDrawings.Add(d);
+        foreach (var u in detail.Usage ?? []) ArticleUsage.Add(u);
+    }
+
+    /// <summary>Bibliotheksartikel (Normteil, Kaufteil) hat kein Hauptdokument: nur den Reiter „Artikel“ fuellen.</summary>
+    private async Task ShowLibraryArticleAsync(ArticleSummary article)
+    {
+        _detailDocId = null;
+        var token = ++_loadToken;
+        ClearDetails();
+        Preview = null;
+        PreviewHint = "Bibliotheksteil ohne Dokument";
+        DetailTitle = $"{article.Number}  {article.Name}   ({Texts.Kind(article.Kind)}{(article.StandardDesignation is { } n ? ", " + n : "")})";
+        NotifyCommands();
+        try
+        {
+            var detail = await _client.GetArticleAsync(article.Id);
+            if (token != _loadToken) return;     // inzwischen anderes gewaehlt
+            ShowArticleDetail(detail);
+        }
+        catch (Exception ex)
+        {
+            Status = "Fehler beim Laden des Artikels: " + ex.Message;
+        }
     }
 
     private void ShowArticle(ArticleSummary a)
@@ -355,7 +404,9 @@ public sealed partial class MainViewModel : ObservableObject
         ArticleName = a.Name;
         ArticleKind = a.Kind;
         ArticleStandard = a.StandardDesignation ?? "";
-        ArticleHint = a.State == LifecycleState.InWork
+        ArticleHint = a.MainDocument is null && a.State == LifecycleState.Released
+            ? "Bibliotheksartikel (Normteil/Kaufteil): einmal geführt, in allen Aufträgen wiederverwendet, direkt freigegeben. Benennung und Teiletyp bleiben pflegbar."
+            : a.State == LifecycleState.InWork
             ? "Benennung, Teiletyp und Normbezeichnung werden im PDM gepflegt. Die Sachnummer kommt aus der Datei (Part Number)."
             : $"{StateTextConverter.Text(a.State)} mit Index {a.Revision}: Änderungen erst nach „Neuer Index“ am Hauptdokument.";
     }
@@ -370,7 +421,46 @@ public sealed partial class MainViewModel : ObservableObject
         Status = $"Artikel {saved.Number} gespeichert.";
     });
 
-    private bool CanSaveArticle() => CurrentArticle is { State: LifecycleState.InWork };
+    private bool CanSaveArticle() => CurrentArticle is { State: LifecycleState.InWork } or { MainDocument: null };
+
+    // ------------------------------------------------------------------ Struktur und Stueckliste (E9)
+
+    partial void OnBomModeIndexChanged(int value)
+    {
+        if (Bom is { } current) _ = LoadBomAsync(current.Assembly);
+    }
+
+    private async Task LoadBomAsync(DocumentSummary doc)
+    {
+        var mode = BomModeIndex == 1 ? BomMode.PartsOnly : BomMode.Structured;
+        var bom = await _client.GetBomAsync(doc.Id, mode);
+        if (_detailDocId != doc.Id) return;
+        Bom = bom;
+        BomRows.Clear();
+        foreach (var r in bom.Rows) BomRows.Add(r);
+        BomHint = bom.Rows.Count == 0
+            ? "Keine Struktur gespeichert. Die Baugruppe einmal neu einchecken (auch unverändert), dann wird die Struktur nachgetragen."
+            : $"{bom.Rows.Count} Positionen aus Version {bom.Version}"
+              + (mode == BomMode.Structured ? ". Pos.-Nr. und Mengen wie in der Inventor-Stückliste." : ". Mengen über alle Ebenen multipliziert.");
+    }
+
+    [RelayCommand(CanExecute = nameof(HasBom))]
+    private void ExportBom()
+    {
+        var bom = Bom!;
+        var suffix = bom.Mode == BomMode.Structured ? "Stueckliste" : "Teileliste";
+        var dialog = new SaveFileDialog
+        {
+            FileName = $"{Path.GetFileNameWithoutExtension(bom.Assembly.FileName)}_{suffix}_v{bom.Version}.csv",
+            Filter = "CSV für Excel (*.csv)|*.csv",
+            Title = "Stückliste exportieren",
+        };
+        if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
+        File.WriteAllText(dialog.FileName, BomCsv.Create(bom), new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        Status = $"Stückliste gespeichert: {dialog.FileName} ({bom.Rows.Count} Positionen)";
+    }
+
+    private bool HasBom() => Bom is { Rows.Count: > 0 };
 
     // ------------------------------------------------------------------ Ableitungen (E4)
 
@@ -474,6 +564,7 @@ public sealed partial class MainViewModel : ObservableObject
             var previewTask = LoadImageAsync(doc.Id, doc.PreviewHash);
             var drawingsTask = _client.GetDrawingsAsync(doc.Id);
             var sheetsTask = doc.Kind == DocumentKind.Drawing ? _client.GetSheetsAsync(doc.Id) : Task.FromResult<IReadOnlyList<SheetInfo>>([]);
+            var structureTask = doc.Kind == DocumentKind.Assembly ? _client.GetStructureAsync(doc.Id) : Task.FromResult<IReadOnlyList<StructureNode>>([]);
             HookJobPoll();
             var detail = await detailTask;
             var whereUsed = await whereUsedTask;
@@ -482,6 +573,7 @@ public sealed partial class MainViewModel : ObservableObject
             var preview = await previewTask;
             var drawings = await drawingsTask;
             var sheets = await sheetsTask;
+            var structure = await structureTask;
             if (token != _loadToken) return;   // inzwischen neuer Ladevorgang gestartet
 
             ClearDetails();
@@ -500,6 +592,10 @@ public sealed partial class MainViewModel : ObservableObject
             foreach (var d in drawings) Drawings.Add(new DrawingRow(d));
             foreach (var s in sheets) Sheets.Add(new SheetRow(s));
             foreach (var a in audit) Audit.Add(a);
+            foreach (var n in structure) Structure.Add(new StructureRow(n));
+            StructureHeader = doc.Kind == DocumentKind.Assembly ? $"Struktur ({structure.Count})" : "Struktur";
+            if (doc.Kind == DocumentKind.Assembly) await LoadBomAsync(doc);
+            else BomHint = "Stücklisten gibt es für Baugruppen.";
             await LoadDerivativesAsync(doc);
             await LoadArticleAsync(doc);
         }
@@ -513,7 +609,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         Versions.Clear(); Properties.Clear(); Fields.Clear(); References.Clear(); WhereUsed.Clear(); Audit.Clear();
         Drawings.Clear(); Sheets.Clear(); Derivatives.Clear(); DocumentJobs.Clear();
-        ArticleDocuments.Clear(); ArticleDrawings.Clear(); CurrentArticle = null; ArticleHint = "";
+        ArticleDocuments.Clear(); ArticleDrawings.Clear(); ArticleUsage.Clear(); CurrentArticle = null; ArticleHint = "";
+        Structure.Clear(); BomRows.Clear(); Bom = null; BomHint = ""; StructureHeader = "Struktur";
         _jobPoll.Stop();
     }
 

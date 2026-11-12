@@ -158,6 +158,16 @@ public sealed class PdmClient(HttpClient http)
     public Task<ArticleSummary> UpdateArticleAsync(Guid id, ArticleSaveRequest request, CancellationToken ct = default) =>
         SendAsync<ArticleSummary>(HttpMethod.Put, $"api/articles/{id}", request, ct);
 
+    // ------------------------------------------------------------------ Struktur und Stueckliste (E9)
+
+    /// <summary>Modellstruktur einer Baugruppe (Version, sonst die neueste).</summary>
+    public Task<IReadOnlyList<StructureNode>> GetStructureAsync(Guid documentId, int? version = null, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<StructureNode>>($"api/documents/{documentId}/structure" + (version is null ? "" : $"?version={version}"), ct);
+
+    /// <summary>Stueckliste der neuesten Version (strukturiert oder als Teileliste).</summary>
+    public Task<BomInfo> GetBomAsync(Guid documentId, BomMode mode = BomMode.Structured, CancellationToken ct = default) =>
+        GetAsync<BomInfo>($"api/documents/{documentId}/bom?mode={mode}", ct);
+
     // ------------------------------------------------------------------ Ableitungen und Auftraege (E4)
 
     /// <summary>Ableitungen anfordern; ohne Formate gilt der Standard je Dokumentart.</summary>
