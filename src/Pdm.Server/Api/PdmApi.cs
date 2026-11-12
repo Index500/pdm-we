@@ -137,7 +137,7 @@ public static class PdmApi
 
         // Felder in die Dateien uebertragen (E6): was weicht ab, darf geschrieben werden, welcher Stand muss lokal vorliegen
         api.MapPost("/documents/transfer-plan", (TransferRequest req, FieldService fields, ClaimsPrincipal user, CancellationToken ct) =>
-            fields.TransferPlanAsync(req.DocumentIds, UserName(user), ct));
+            fields.TransferPlanAsync(req.DocumentIds, UserName(user), ct, req.ForSubmit));
 
         api.MapGet("/fields", async (FieldService fields, CancellationToken ct) =>
             (await fields.DefinitionsAsync(ct)).Select(f => new FieldDefinitionInfo(f.Key, f.Label, f.Level, f.Source, f.SourceField, f.InventorTarget, f.HiCadTarget, f.SortOrder)).ToList());

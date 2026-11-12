@@ -193,8 +193,11 @@ public sealed record SetFieldsRequest(IReadOnlyDictionary<string, string?> Value
 
 // ------------------------------------------------------------------ Felder in die Dateien uebertragen (Erweiterung E6)
 
-/// <summary>Fuer welche Dokumente ein Uebertragungsplan gewuenscht ist.</summary>
-public sealed record TransferRequest(IReadOnlyList<Guid> DocumentIds);
+/// <summary>
+/// Fuer welche Dokumente ein Uebertragungsplan gewuenscht ist. <see cref="ForSubmit"/>: vor "Zur Pruefung" - dann gehoert
+/// der KOMMENDE Index dazu (Entscheidung 14: der Index steht ab der Pruefung im Schriftkopf).
+/// </summary>
+public sealed record TransferRequest(IReadOnlyList<Guid> DocumentIds, bool ForSubmit = false);
 
 /// <summary>Ein Wert, der in die Datei muss: iProperty-Satz und Name aus dem Inventor-Ziel der Felddefinition.</summary>
 public sealed record TransferValue(string Key, string Label, string PropertySet, string Name, string Value, string? FileValue);
@@ -513,7 +516,7 @@ public sealed record ServerInfo(string Product, string Version, int ApiLevel, st
 /// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
 public static class PdmApiInfo
 {
-    public const int ApiLevel = 7;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6)
+    public const int ApiLevel = 8;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung
 }
 
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>

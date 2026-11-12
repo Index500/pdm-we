@@ -9,7 +9,7 @@ namespace Pdm.Server.Services;
 /// verglichen mit dem Wert, der beim letzten Check-in in der Datei stand.
 /// Das Zurueckschreiben in die Dateien folgt in Etappe E6/E7 (Job-Server bzw. Add-in).
 /// </summary>
-public sealed class FieldService(PdmDbContext db, TimeProvider time)
+public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.Extensions.Options.IOptions<LifecycleOptions> lifecycle)
 {
     public Task<List<FieldDefinition>> DefinitionsAsync(CancellationToken ct) =>
         db.FieldDefinitions.AsNoTracking().OrderBy(f => f.SortOrder).ThenBy(f => f.Key).ToListAsync(ct);
@@ -25,9 +25,12 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time)
         var result = new List<DocumentFieldInfo>();
         foreach (var def in await DefinitionsAsync(ct))
         {
-            var (value, origin) = Resolve(def, doc);
+            var (value, origin) = Resolve(def, doc, NextRevision);
             var fileValue = FileValue(def, fileProps);
-            bool? inSync = value is null ? null : string.Equals(Norm(value), Norm(fileValue), StringComparison.Ordinal);
+            // Freigabedatum und Freigegeben von werden nicht in die Datei uebertragen (stehen im PDF-Stempel): kein Abgleich
+            var notTransferred = IsReleaseField(def) && def.SourceField != "Revision";
+            if (notTransferred && value is not null) origin = "PDM · steht im PDF-Stempel";
+            bool? inSync = value is null || notTransferred ? null : string.Equals(Norm(value), Norm(fileValue), StringComparison.Ordinal);
             result.Add(new DocumentFieldInfo(def.Key, def.Label, def.Source, value, origin, fileValue, def.InventorTarget, def.HiCadTarget,
                 inSync, Editable: def.Source == FieldSource.Manual && doc.State == LifecycleState.InWork));
         }
@@ -86,7 +89,11 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time)
     /// Uebertragungsplan (E6): je Dokument die PDM-Werte, die von der Datei abweichen, mit iProperty-Ziel. Uebertragen
     /// wird nur in Arbeit und nicht von anderen ausgecheckt; nur Inventor-Dateien (HiCAD folgt mit dem Add-in, E7).
     /// </summary>
-    public async Task<List<TransferPlan>> TransferPlanAsync(IReadOnlyList<Guid> documentIds, string user, CancellationToken ct)
+    /// <summary>Index, den die naechste Freigabe vergibt (Schema und Stellen wie im Freigabewesen eingestellt).</summary>
+    private string NextRevision(string current) =>
+        LifecycleService.NextRevision(current, lifecycle.Value.RevisionScheme, lifecycle.Value.RevisionDigits);
+
+    public async Task<List<TransferPlan>> TransferPlanAsync(IReadOnlyList<Guid> documentIds, string user, CancellationToken ct, bool forSubmit = false)
     {
         if (documentIds is null || documentIds.Count == 0) throw PdmException.BadRequest("Keine Dokumente angegeben.");
         var defs = (await DefinitionsAsync(ct)).ToDictionary(d => d.Key, StringComparer.OrdinalIgnoreCase);
@@ -95,14 +102,18 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time)
         foreach (var doc in docs.OrderBy(d => d.Number, StringComparer.Ordinal))
         {
             var latest = await db.DocumentVersions.AsNoTracking().FirstAsync(v => v.DocumentId == doc.Id && v.VersionNumber == doc.LatestVersion, ct);
-            var values = (await GetAsync(doc.Id, ct))
+            var fields = await GetAsync(doc.Id, ct);
+            var values = fields
                 .Where(f => f.InventorTarget is not null && f.Value is not null && f.InSync == false && !IsReleaseField(defs[f.Key]))
-                .Select(f =>
-                {
-                    var parts = f.InventorTarget!.Split('|', 2);
-                    return new TransferValue(f.Key, f.Label, parts[0], parts.Length > 1 ? parts[1] : parts[0], f.Value!, f.FileValue);
-                })
+                .Select(f => Value(f, f.Value!))
                 .ToList();
+            // Vor "Zur Pruefung" (Entscheidung 14): der kommende Index in den Schriftkopf
+            if (forSubmit && doc.State == LifecycleState.InWork
+                && fields.FirstOrDefault(f => defs[f.Key] is { Source: FieldSource.Pdm, SourceField: "Revision" } && f.InventorTarget is not null) is { } index)
+            {
+                var next = NextRevision(doc.Revision);
+                if (!string.Equals(Norm(index.FileValue), next, StringComparison.Ordinal)) values.Add(Value(index, next) with { Label = "Index (kommend)" });
+            }
             string? reason = null;
             if (doc.CadSystem != CadSystem.Inventor || doc.Kind is not (DocumentKind.Part or DocumentKind.Assembly or DocumentKind.Drawing))
                 reason = "Nur Inventor-Teile, -Baugruppen und -Zeichnungen (HiCAD folgt mit dem Add-in).";
@@ -116,7 +127,13 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time)
         return plans;
     }
 
-    private static (string? Value, string Origin) Resolve(FieldDefinition def, Document doc)
+    private static TransferValue Value(DocumentFieldInfo f, string value)
+    {
+        var parts = f.InventorTarget!.Split('|', 2);
+        return new TransferValue(f.Key, f.Label, parts[0], parts.Length > 1 ? parts[1] : parts[0], value, f.FileValue);
+    }
+
+    private static (string? Value, string Origin) Resolve(FieldDefinition def, Document doc, Func<string, string> nextRevision)
     {
         switch (def.Source)
         {
@@ -132,6 +149,14 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time)
                     _ => null,
                 };
                 return (v, $"Projekt {p.Number}");
+            case FieldSource.Pdm when def.SourceField == "Revision":
+                // Entscheidung 14: In Arbeit steht der Index noch nicht fest, ab "Zur Pruefung" der kommende, danach der freigegebene
+                return doc.State switch
+                {
+                    LifecycleState.InWork => (null, "wird bei „Zur Prüfung“ gesetzt"),
+                    LifecycleState.InReview => (nextRevision(doc.Revision), "kommender Index (in Prüfung)"),
+                    _ => (doc.Revision == "-" ? null : doc.Revision, "PDM"),
+                };
             case FieldSource.Pdm:
                 var pdm = def.SourceField switch
                 {

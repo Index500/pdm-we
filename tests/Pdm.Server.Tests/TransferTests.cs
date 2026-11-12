@@ -69,6 +69,46 @@ public sealed class TransferTests
     }
 
     [Fact]
+    public async Task Vor_Zur_Pruefung_gehoert_der_kommende_Index_dazu()
+    {
+        using var server = new PdmTestServer(new Dictionary<string, string> { ["Pdm:Derivatives:OnRelease"] = "false" });
+        var client = server.ClientFor(Alice);
+        var (drawing, asm, ws) = await SetAsync(client);
+        using var _ = ws;
+
+        // In Arbeit steht der Index noch nicht fest: kein Sollwert, kein Abgleich
+        var inWork = (await client.GetFieldsAsync(drawing)).Single(f => f.Key == "index");
+        Assert.Null(inWork.Value);
+        Assert.Contains("Zur Prüfung", inWork.Origin);
+
+        var plan = (await client.GetTransferPlanAsync([drawing], forSubmit: true)).Single();
+        var index = Assert.Single(plan.Values, v => v.Key == "index");
+        Assert.Equal(("Inventor User Defined Properties", "CAK_INDEX", "001", "Index (kommend)"), (index.PropertySet, index.Name, index.Value, index.Label));
+
+        // Arbeitsplatz hat den Index geschrieben und neu eingecheckt, dann zur Pruefung
+        var d = ws.Write("25031 - Günster/06_Zeichnungen/25031.idw", "IDW v1 + Index");
+        await new CheckInBuilder(ws.Root).AddFile(d, CadSystem.Inventor, DocumentKind.Drawing, new Dictionary<string, string>
+        {
+            ["BENENNUNG1"] = "Autohaus Günster", ["BENENNUNG2"] = "Diagonale Abstützung", ["Project"] = "25031", ["Designer"] = "alice", ["CAK_INDEX"] = "001",
+        }).ExecuteAsync(client);
+        await client.ChangeStateAsync(LifecycleAction.Submit, [drawing]);
+        var inReview = (await client.GetFieldsAsync(drawing)).Single(f => f.Key == "index");
+        Assert.Equal("001", inReview.Value);
+        Assert.True(inReview.InSync);
+
+        await client.ChangeStateAsync(LifecycleAction.Submit, [asm]);
+        await client.ChangeStateAsync(LifecycleAction.Release, [drawing, asm]);
+        var released = (await client.GetFieldsAsync(drawing)).Single(f => f.Key == "index");
+        Assert.Equal("001", released.Value);
+        Assert.True(released.InSync);                                   // freigegebener Stand: Schriftkopf stimmt ohne neue Version
+
+        // Nach "Neuer Index": als naechstes kommt 002
+        await client.ChangeStateAsync(LifecycleAction.Revise, [drawing]);
+        Assert.Equal("002", (await client.GetTransferPlanAsync([drawing], forSubmit: true)).Single().Values.Single(v => v.Key == "index").Value);
+        Assert.DoesNotContain((await client.GetTransferPlanAsync([drawing])).Single().Values, v => v.Key == "index");
+    }
+
+    [Fact]
     public async Task Von_anderen_ausgecheckt_und_Nicht_Inventor_wird_nicht_beschrieben()
     {
         using var server = new PdmTestServer();

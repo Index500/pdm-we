@@ -424,8 +424,40 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ------------------------------------------------------------------ Freigabe- und Aenderungswesen
 
+    /// <summary>
+    /// Zur Pruefung (Entscheidung 14): vorher den kommenden Index und alle abweichenden PDM-Felder in die Dateien im
+    /// Auftragsordner schreiben und neu einchecken - der Pruefer sieht im Schriftkopf schon den richtigen Index.
+    /// </summary>
     [RelayCommand(CanExecute = nameof(CanSubmit))]
-    private Task SubmitAsync() => ChangeStateAsync(LifecycleAction.Submit, "zur Prüfung gegeben");
+    private Task SubmitAsync() => RunAsync("Zur Prüfung ...", async () =>
+    {
+        var ids = _selection.Select(d => d.Id).ToList();
+        var plans = await _client.GetTransferPlanAsync(ids, forSubmit: true);
+        var todo = plans.Where(p => p.Allowed && p.Values.Count > 0).ToList();
+        var written = 0;
+        if (todo.Count > 0)
+        {
+            var progress = new Progress<string>(m => Status = m);
+            var transfer = await Task.Run(() => FieldTransfer.RunAsync(_client, todo, progress: progress));
+            written = transfer.Written;
+            var failed = transfer.Outcomes.Where(o => !o.Written).ToList();
+            if (failed.Count > 0)
+            {
+                var text = "Bei diesen Dateien konnten Index und Felder nicht in den Schriftkopf geschrieben werden:" + Environment.NewLine + Environment.NewLine
+                           + string.Join(Environment.NewLine, failed.Select(f => $"{f.Number} {f.FileName}: {f.Message}"))
+                           + Environment.NewLine + Environment.NewLine + "Trotzdem zur Prüfung geben?";
+                if (MessageBox.Show(text, "PDM W+E – Zur Prüfung", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                {
+                    await SearchCoreAsync();
+                    Status = "Nicht zur Prüfung gegeben.";
+                    return;
+                }
+            }
+        }
+        var result = await _client.ChangeStateAsync(LifecycleAction.Submit, ids);
+        await RefreshAfterChangeAsync(result);
+        Status = $"{result.Count} Dokument(e) zur Prüfung gegeben" + (written > 0 ? $", Index und Felder in {written} Datei(en) geschrieben." : ".");
+    });
 
     [RelayCommand(CanExecute = nameof(CanReviewAction))]
     private Task RejectAsync() => ChangeStateAsync(LifecycleAction.Reject, "zurückgewiesen");
