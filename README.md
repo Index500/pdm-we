@@ -25,7 +25,7 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 | [src/HiCad.PdmSpike](src/HiCad.PdmSpike/README.md) | Technischer Spike HiCAD 2026 inkl. Prüfprotokoll |
 | [src/Inventor.PdmSpike](src/Inventor.PdmSpike/README.md) | Technischer Spike Inventor 2025 inkl. Prüfprotokoll |
 
-## Stand (11.11.2026, Version 0.6.0)
+## Stand (12.11.2026, Version 0.7.0)
 
 - Konzept v0.3, beide CAD-Anbindungen technisch nachgewiesen
 - **Phase 1 (Kern & Tresor) begonnen:** Server mit Datenmodell, inhaltsadressiertem Tresor, transaktionalem Check-in, Versionen, Referenzen „wie gespeichert“, Verwendungsnachweis, Sperren, Nummernkreisen und Protokoll. Rauchtest mit Windows-Anmeldung und echten Inventor-Dateien bestanden.
@@ -35,7 +35,8 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 - **Zeichnungen (E3):** Modellbezug der Inventor-Zeichnung (aktuell / veraltet), Freigabe eines Modells nur zusammen mit seiner Zeichnung (abschaltbar über `Pdm:Lifecycle:RequireDrawingsWithModel`), Blätter je Version (Format, Lage, Maßstab, Ansichten). Explorer-Reiter „Zeichnungen“/„Modelle“ und „Blätter“. Praxistest mit Auftrag 25031 bestanden.
 - **Installationspaket (I1):** `PDM-WE-Setup-0.5.0.exe` installiert Server (Windows-Dienst) und Explorer ohne vorinstalliertes .NET; Sichern/Wiederherstellen/Prüfen per `PdmServer.exe backup|restore|verify`. Probeinstallation bestanden, die echte Installation mit Adminrechten steht noch aus.
 - **Ableitungen (E4, Version 0.6.0):** Bei Freigabe automatisch PDF + DWG (Zeichnung), STEP (Modell) und DXF-Abwicklung (Blech), manuell über „Ableiten ▾“. Der Worker erzeugt sie mit einer eigenen unsichtbaren Inventor-Instanz, stempelt PDFs (Fußzeile, „ENTWURF“ bei nicht Freigegebenem) und legt freigegebene Stände zusätzlich in den Auftragsordner. Explorer: Reiter „Ableitungen“ (aktuell/veraltet) und Fenster „Aufträge“.
-- **105 Tests grün** (67 Server-E2E, 17 Windows-Client, 6 Worker, 15 Setup), Build ohne Warnungen.
+- **Artikelstamm (E8, Version 0.7.0):** Jedes Inventor-Modell beschreibt automatisch einen Artikel mit eigener Nummer (A000001 …), Sachnummer aus der Datei, Benennung und Teiletyp im PDM gepflegt; Status und Index folgen dem Modell. Explorer: Reiter „Artikel“ in der Liste und im Detail.
+- **112 Tests grün** (73 Server-E2E, 17 Windows-Client, 6 Worker, 16 Setup), Build ohne Warnungen.
 
 ## Bauen, testen, starten
 
@@ -74,6 +75,7 @@ Die Spikes werden separat mit dem Compiler des .NET Frameworks gebaut (`build.ps
 | `GET` | `/api/documents/{id}/preview?version=` | Vorschaubild (PNG) |
 | `GET` | `/api/documents/{id}/drawings` | Zeichnungen eines Modells bzw. Modelle einer Zeichnung, mit „aktuell“ und Hauptmodell |
 | `GET` | `/api/documents/{id}/sheets?version=` | Blätter einer Zeichnung |
+| `GET`/`PUT` | `/api/articles`, `/api/articles/{id}` | Artikel suchen, mit Dokumenten und Zeichnungen anzeigen, Stammdaten ändern |
 | `POST` | `/api/derivatives` | Ableitungen anfordern (ohne Formate: Standard je Dokumentart) |
 | `GET` | `/api/documents/{id}/derivatives` | Ableitungen eines Dokuments mit „aktuell/veraltet“ |
 | `GET` | `/api/jobs?documentId=&open=` | Aufträge; `POST /api/jobs/{id}/cancel` bricht einen wartenden ab |

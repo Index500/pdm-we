@@ -71,6 +71,7 @@ builder.Services.AddScoped<ProjectService>();
 builder.Services.AddScoped<FieldService>();
 builder.Services.AddScoped<BackupService>();
 builder.Services.AddScoped<DerivativeService>();
+builder.Services.AddScoped<ArticleService>();
 builder.Services.Configure<DerivativeOptions>(config.GetSection("Pdm:Derivatives"));
 builder.Services.Configure<LifecycleOptions>(config.GetSection("Pdm:Lifecycle"));
 
@@ -119,6 +120,7 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<PdmDbContext>();
     if (db.Database.IsSqlite()) await db.Database.EnsureCreatedAsync();
     else if (config.GetValue("Pdm:Database:MigrateOnStartup", false)) await db.Database.MigrateAsync();
+    await scope.ServiceProvider.GetRequiredService<ArticleService>().BackfillAsync(CancellationToken.None);   // Bestand vor E8
 }
 
 var serverVersion = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "?";

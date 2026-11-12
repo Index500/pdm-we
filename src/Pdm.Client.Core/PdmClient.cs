@@ -147,6 +147,17 @@ public sealed class PdmClient(HttpClient http)
     public Task<IReadOnlyList<AuditEntryInfo>> GetAuditAsync(Guid? documentId = null, CancellationToken ct = default) =>
         GetAsync<IReadOnlyList<AuditEntryInfo>>("api/audit" + (documentId is null ? "" : "?documentId=" + documentId), ct);
 
+    // ------------------------------------------------------------------ Artikel (E8)
+
+    public Task<IReadOnlyList<ArticleSummary>> SearchArticlesAsync(string? query = null, Guid? projectId = null, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<ArticleSummary>>("api/articles?take=500" + (string.IsNullOrWhiteSpace(query) ? "" : "&q=" + Uri.EscapeDataString(query))
+                                                + (projectId is null ? "" : "&projectId=" + projectId), ct);
+
+    public Task<ArticleDetail> GetArticleAsync(Guid id, CancellationToken ct = default) => GetAsync<ArticleDetail>($"api/articles/{id}", ct);
+
+    public Task<ArticleSummary> UpdateArticleAsync(Guid id, ArticleSaveRequest request, CancellationToken ct = default) =>
+        SendAsync<ArticleSummary>(HttpMethod.Put, $"api/articles/{id}", request, ct);
+
     // ------------------------------------------------------------------ Ableitungen und Auftraege (E4)
 
     /// <summary>Ableitungen anfordern; ohne Formate gilt der Standard je Dokumentart.</summary>

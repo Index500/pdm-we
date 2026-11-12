@@ -48,8 +48,28 @@ public sealed record JobRow(JobInfo Info)
     public bool IsOpen => Info.Status is JobStatus.Queued or JobStatus.Running;
 }
 
+/// <summary>Zeile der Artikelliste.</summary>
+public sealed record ArticleRow(ArticleSummary Summary)
+{
+    public Guid Id => Summary.Id;
+
+    public string KindText => Texts.Kind(Summary.Kind);
+
+    public string MainFile => Summary.MainDocument is { } d ? $"{d.Number} {d.FileName}" : "";
+}
+
 public static class Texts
 {
+    public static string Kind(ArticleKind k) => k switch
+    {
+        ArticleKind.Product => "Produkt",
+        ArticleKind.Assembly => "Baugruppe",
+        ArticleKind.Part => "Teil",
+        ArticleKind.StandardPart => "Normteil",
+        ArticleKind.Purchased => "Kaufteil",
+        _ => "Sonstiges",
+    };
+
     public static string Format(DerivativeFormat f) => f switch
     {
         DerivativeFormat.Pdf => "PDF",

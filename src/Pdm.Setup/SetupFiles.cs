@@ -153,10 +153,68 @@ public sealed class Payload : IDisposable
 
     public bool Has(string folder) => _zip.Entries.Any(e => NameOf(e).StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Entpackt einen Ordner der payload.zip; der Zielordner wird vorher geleert (Update ersetzt alles).</summary>
-    public int Extract(string folder, string target)
+    /// <summary>
+    /// Ersetzt einen Programmordner ohne halbfertige Zwischenstaende (Befund Update 0.5 → 0.6: Loeschen brach an einer
+    /// belegten Datei ab, der Server-Ordner war danach halb leer):
+    /// 1. neu in "&lt;Ziel&gt;.neu" entpacken, 2. alten Ordner per Umbenennen beiseite, 3. neuen an seine Stelle,
+    /// 4. alten loeschen (gelingt das nicht, raeumt das naechste Setup auf). Scheitert 2. oder 3., bleibt der alte Ordner.
+    /// </summary>
+    public int Extract(string folder, string target, Action<string>? log = null, int retries = 30)
     {
-        if (Directory.Exists(target)) Directory.Delete(target, recursive: true);
+        target = Path.GetFullPath(target).TrimEnd(Path.DirectorySeparatorChar);
+        CleanUpLeftovers(target, log);
+        var staging = target + ".neu";
+        if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+        var count = ExtractTo(folder, staging);
+        if (!Directory.Exists(target))
+        {
+            Directory.Move(staging, target);
+            return count;
+        }
+
+        var old = $"{target}.alt-{DateTime.Now:yyyyMMdd-HHmmss}";
+        if (!Retry(() => Directory.Move(target, old), retries))
+        {
+            Directory.Delete(staging, recursive: true);
+            throw new InvalidOperationException($"{target} ist noch in Benutzung (Programm läuft noch?). Nichts wurde geändert - bitte Setup erneut starten.");
+        }
+        try
+        {
+            Directory.Move(staging, target);
+        }
+        catch (IOException)
+        {
+            Directory.Move(old, target);   // zurueck auf den alten Stand
+            throw;
+        }
+        if (!Retry(() => Directory.Delete(old, recursive: true), retries)) log?.Invoke($"Alter Ordner {old} wird beim nächsten Setup entfernt.");
+        return count;
+    }
+
+    private static void CleanUpLeftovers(string target, Action<string>? log)
+    {
+        var parent = Path.GetDirectoryName(target);
+        if (parent is null || !Directory.Exists(parent)) return;
+        foreach (var leftover in Directory.GetDirectories(parent, Path.GetFileName(target) + ".alt-*"))
+        {
+            try { Directory.Delete(leftover, recursive: true); log?.Invoke("Aufgeräumt: " + leftover); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>Kurz belegte Dateien (Prozess beendet sich gerade, Virenscanner) bis zu 15 s abwarten.</summary>
+    private static bool Retry(Action action, int retries)
+    {
+        for (var i = 0; i < retries; i++)
+        {
+            try { action(); return true; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Thread.Sleep(500); }
+        }
+        return false;
+    }
+
+    private int ExtractTo(string folder, string target)
+    {
         Directory.CreateDirectory(target);
         var root = Path.GetFullPath(target) + Path.DirectorySeparatorChar;
         var count = 0;

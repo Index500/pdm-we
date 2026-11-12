@@ -1,0 +1,145 @@
+using Microsoft.Extensions.DependencyInjection;
+using Pdm.Client;
+using Pdm.Contracts;
+using Pdm.Server.Data;
+using Pdm.Server.Services;
+
+namespace Pdm.Server.Tests;
+
+/// <summary>Erweiterung E8: Artikelstamm (eigene Nummer, automatisch beim Einchecken, folgt dem Hauptdokument).</summary>
+public sealed class ArticleTests
+{
+    private const string Alice = "WAGNER\\alice";
+
+    private static CheckInBuilder Set(TestWorkspace ws, string partNumber = "Blech_1000", string asm = "ASM v1")
+    {
+        var d = ws.Write("25031/06_Zeichnungen/25031.idw", "IDW v1");
+        var a = ws.Write("25031/01_Baugruppe/25031.iam", asm);
+        var p = ws.Write("25031/02_Bauteile/Blech_1000.ipt", "PART " + partNumber);
+        return new CheckInBuilder(ws.Root)
+            .AddFile(d, CadSystem.Inventor, DocumentKind.Drawing)
+            .AddFile(a, CadSystem.Inventor, DocumentKind.Assembly, new Dictionary<string, string> { ["Part Number"] = "25031", ["BENENNUNG3"] = "Diagonale Abstützung" })
+            .AddFile(p, CadSystem.Inventor, DocumentKind.Part, new Dictionary<string, string> { ["Part Number"] = partNumber, ["Description"] = "Blech 300x350x6" })
+            .AddReference(d, a)
+            .AddReference(a, p);
+    }
+
+    [Fact]
+    public async Task Einchecken_legt_je_Modell_einen_Artikel_an()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+
+        await Set(ws).ExecuteAsync(client);
+
+        var articles = await client.SearchArticlesAsync();
+        Assert.Equal(2, articles.Count);                                   // Baugruppe und Blech, keine Zeichnung
+        var asm = articles.Single(a => a.Kind == ArticleKind.Assembly);
+        var part = articles.Single(a => a.Kind == ArticleKind.Part);
+        Assert.Matches("^A\\d{6}$", asm.Number);
+        Assert.Equal("Diagonale Abstützung", asm.Name);
+        Assert.Equal("Blech 300x350x6", part.Name);
+        Assert.Equal("Blech_1000", part.PartNumber);
+        Assert.Equal("Blech_1000.ipt", part.MainDocument!.FileName);
+        Assert.Equal(part.Number, part.MainDocument.ArticleNumber);
+
+        var docs = await client.SearchAsync("25031");
+        Assert.Null(docs.Single(d => d.Kind == DocumentKind.Drawing).ArticleNumber);
+        Assert.Equal(asm.Number, docs.Single(d => d.Kind == DocumentKind.Assembly).ArticleNumber);
+        Assert.Single(await client.SearchAsync(part.Number));              // Suche findet auch die Artikelnummer
+    }
+
+    [Fact]
+    public async Task Artikel_zeigt_Dokumente_und_Zeichnung_des_Hauptdokuments()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        await Set(ws).ExecuteAsync(client);
+        var asm = (await client.SearchArticlesAsync("Diagonale")).Single();
+
+        var detail = await client.GetArticleAsync(asm.Id);
+
+        Assert.Equal("25031.iam", Assert.Single(detail.Documents).FileName);
+        Assert.Equal("25031.idw", Assert.Single(detail.Drawings).FileName);
+    }
+
+    [Fact]
+    public async Task Neue_Version_uebernimmt_Sachnummer_aber_nicht_die_gepflegte_Benennung()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        await Set(ws).ExecuteAsync(client);
+        var part = (await client.SearchArticlesAsync("Blech")).Single();
+        await client.UpdateArticleAsync(part.Id, new ArticleSaveRequest("Halteblech", ArticleKind.Part));
+
+        await Set(ws, partNumber: "BL-1000").ExecuteAsync(client);
+
+        var after = (await client.SearchArticlesAsync("Halteblech")).Single();
+        Assert.Equal(part.Number, after.Number);                           // derselbe Artikel, keine neue Nummer
+        Assert.Equal("BL-1000", after.PartNumber);
+        Assert.Equal("Halteblech", after.Name);
+        Assert.Equal(2, (await client.SearchArticlesAsync()).Count);
+    }
+
+    [Fact]
+    public async Task Status_und_Index_folgen_dem_Hauptdokument()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var ids = (await Set(ws).ExecuteAsync(client)).Result.Files.Select(f => f.DocumentId).ToList();
+
+        await client.ChangeStateAsync(LifecycleAction.Submit, ids);
+        await client.ChangeStateAsync(LifecycleAction.Release, ids);
+
+        var articles = await client.SearchArticlesAsync();
+        Assert.All(articles, a => { Assert.Equal(LifecycleState.Released, a.State); Assert.Equal("001", a.Revision); });
+        var locked = await Assert.ThrowsAsync<PdmClientException>(() =>
+            client.UpdateArticleAsync(articles[0].Id, new ArticleSaveRequest("Neu", ArticleKind.Part)));
+        Assert.Equal(PdmProblemCodes.NotEditable, locked.Problem.Code);
+
+        await client.ChangeStateAsync(LifecycleAction.Revise, [articles[0].MainDocument!.Id]);
+        Assert.Equal(LifecycleState.InWork, (await client.GetArticleAsync(articles[0].Id)).Article.State);
+    }
+
+    [Fact]
+    public async Task Bestand_ohne_Artikel_wird_beim_Start_nachgezogen()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        await Set(ws).ExecuteAsync(client);
+
+        // Zustand wie vor E8: Artikel entfernen
+        using (var scope = server.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PdmDbContext>();
+            foreach (var d in db.Documents) d.ArticleId = null;
+            db.Articles.RemoveRange(db.Articles);
+            await db.SaveChangesAsync();
+            Assert.Equal(2, await scope.ServiceProvider.GetRequiredService<ArticleService>().BackfillAsync(CancellationToken.None));
+            Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<ArticleService>().BackfillAsync(CancellationToken.None));
+        }
+
+        var articles = await client.SearchArticlesAsync();
+        Assert.Equal(2, articles.Count);
+        Assert.Contains(articles, a => a.PartNumber == "Blech_1000");
+    }
+
+    [Fact]
+    public async Task Leere_Benennung_wird_abgelehnt()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        await Set(ws).ExecuteAsync(client);
+        var part = (await client.SearchArticlesAsync("Blech")).Single();
+
+        var ex = await Assert.ThrowsAsync<PdmClientException>(() => client.UpdateArticleAsync(part.Id, new ArticleSaveRequest(" ", ArticleKind.Part)));
+
+        Assert.Equal(PdmProblemCodes.InvalidRequest, ex.Problem.Code);
+    }
+}

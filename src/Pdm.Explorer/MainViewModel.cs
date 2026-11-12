@@ -40,6 +40,27 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<DrawingRow> Drawings { get; } = new();
     public ObservableCollection<SheetRow> Sheets { get; } = new();
     public ObservableCollection<DerivativeRow> Derivatives { get; } = new();
+
+    // ---- Artikel (E8)
+    public ObservableCollection<ArticleRow> Articles { get; } = new();
+    public ObservableCollection<DocumentSummary> ArticleDocuments { get; } = new();
+    public ObservableCollection<DocumentSummary> ArticleDrawings { get; } = new();
+    public IReadOnlyList<ArticleKind> ArticleKinds { get; } = Enum.GetValues<ArticleKind>();
+
+    [ObservableProperty] private ArticleRow? _selectedArticle;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveArticleCommand))]
+    private ArticleSummary? _currentArticle;
+
+    [ObservableProperty] private string _articleName = "";
+    [ObservableProperty] private ArticleKind _articleKind;
+    [ObservableProperty] private string _articleStandard = "";
+    [ObservableProperty] private string _articleHint = "";
+    [ObservableProperty] private string _articlesHeader = "Artikel";
+
+    /// <summary>Dokument, dessen Details rechts angezeigt werden (auch wenn es ueber die Artikelliste gewaehlt wurde).</summary>
+    private Guid? _detailDocId;
     public ObservableCollection<JobRow> DocumentJobs { get; } = new();
 
     [ObservableProperty]
@@ -115,6 +136,10 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var keepId = Selected?.Id;
         var result = await _client.SearchAsync(Query, projectId: SelectedProject?.Project?.Id);
+        var articles = await _client.SearchArticlesAsync(Query, SelectedProject?.Project?.Id);
+        Articles.Clear();
+        foreach (var a in articles) Articles.Add(new ArticleRow(a));
+        ArticlesHeader = $"Artikel ({articles.Count})";
         Documents.Clear();
         foreach (var d in result) Documents.Add(new DocumentRow(d));
         Selected = Documents.FirstOrDefault(d => d.Id == keepId) ?? Documents.FirstOrDefault();
@@ -289,6 +314,64 @@ public sealed partial class MainViewModel : ObservableObject
 
     private bool CanDownload() => Selected?.Summary is { LatestVersion: > 0 };
 
+    // ------------------------------------------------------------------ Artikel (E8)
+
+    /// <summary>Artikel in der Liste gewaehlt: sein Hauptdokument rechts anzeigen.</summary>
+    partial void OnSelectedArticleChanged(ArticleRow? value)
+    {
+        if (value?.Summary.MainDocument is not { } main) return;
+        var row = Documents.FirstOrDefault(d => d.Id == main.Id);
+        if (row is not null)
+        {
+            Selected = row;
+            return;
+        }
+        _selection = [main];
+        _ = LoadDetailAsync(main);
+    }
+
+    private async Task LoadArticleAsync(DocumentSummary doc)
+    {
+        ArticleDocuments.Clear();
+        ArticleDrawings.Clear();
+        CurrentArticle = null;
+        if (doc.ArticleId is not { } id)
+        {
+            ArticleHint = doc.Kind == DocumentKind.Drawing
+                ? "Zeichnungen beschreiben keinen eigenen Artikel. Den Artikel zeigt das Modell (Reiter „Modelle“)."
+                : "Dieses Dokument beschreibt keinen Artikel.";
+            return;
+        }
+        var detail = await _client.GetArticleAsync(id);
+        if (_detailDocId != doc.Id) return;
+        ShowArticle(detail.Article);
+        foreach (var d in detail.Documents) ArticleDocuments.Add(d);
+        foreach (var d in detail.Drawings) ArticleDrawings.Add(d);
+    }
+
+    private void ShowArticle(ArticleSummary a)
+    {
+        CurrentArticle = a;
+        ArticleName = a.Name;
+        ArticleKind = a.Kind;
+        ArticleStandard = a.StandardDesignation ?? "";
+        ArticleHint = a.State == LifecycleState.InWork
+            ? "Benennung, Teiletyp und Normbezeichnung werden im PDM gepflegt. Die Sachnummer kommt aus der Datei (Part Number)."
+            : $"{StateTextConverter.Text(a.State)} mit Index {a.Revision}: Änderungen erst nach „Neuer Index“ am Hauptdokument.";
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSaveArticle))]
+    private Task SaveArticleAsync() => RunAsync("Speichere Artikel ...", async () =>
+    {
+        var saved = await _client.UpdateArticleAsync(CurrentArticle!.Id, new ArticleSaveRequest(ArticleName, ArticleKind, ArticleStandard));
+        ShowArticle(saved);
+        var row = Articles.FirstOrDefault(r => r.Id == saved.Id);
+        if (row is not null) Articles[Articles.IndexOf(row)] = new ArticleRow(saved);
+        Status = $"Artikel {saved.Number} gespeichert.";
+    });
+
+    private bool CanSaveArticle() => CurrentArticle is { State: LifecycleState.InWork };
+
     // ------------------------------------------------------------------ Ableitungen (E4)
 
     /// <summary>Ableitungen fuer die markierten Dokumente anfordern. Parameter: "Standard", "Pdf", "Dwg", "Step" oder "Dxf".</summary>
@@ -336,7 +419,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (doc is null) return;
         var derivatives = await _client.GetDerivativesAsync(doc.Id);
         var jobs = await _client.GetJobsAsync(doc.Id, take: 50);
-        if (Selected?.Summary.Id != doc.Id) return;
+        if (_detailDocId != doc.Id) return;
         foreach (var d in derivatives) Derivatives.Add(new DerivativeRow(d));
         foreach (var j in jobs) DocumentJobs.Add(new JobRow(j));
         var open = jobs.Count(j => j.Status is JobStatus.Queued or JobStatus.Running);
@@ -366,6 +449,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async Task LoadDetailAsync(DocumentSummary? doc)
     {
+        _detailDocId = doc?.Id;
         // Nur der zuletzt gestartete Ladevorgang darf die Anzeige fuellen (Auswahlwechsel und Aktualisierung
         // koennen sich ueberschneiden - sonst erscheinen Eintraege doppelt).
         var token = ++_loadToken;
@@ -417,6 +501,7 @@ public sealed partial class MainViewModel : ObservableObject
             foreach (var s in sheets) Sheets.Add(new SheetRow(s));
             foreach (var a in audit) Audit.Add(a);
             await LoadDerivativesAsync(doc);
+            await LoadArticleAsync(doc);
         }
         catch (Exception ex)
         {
@@ -428,6 +513,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         Versions.Clear(); Properties.Clear(); Fields.Clear(); References.Clear(); WhereUsed.Clear(); Audit.Clear();
         Drawings.Clear(); Sheets.Clear(); Derivatives.Clear(); DocumentJobs.Clear();
+        ArticleDocuments.Clear(); ArticleDrawings.Clear(); CurrentArticle = null; ArticleHint = "";
         _jobPoll.Stop();
     }
 

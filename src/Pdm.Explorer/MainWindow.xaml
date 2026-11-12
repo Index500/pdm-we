@@ -100,8 +100,10 @@
 
             <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" Background="Transparent" />
 
-            <!-- Trefferliste mit Miniaturen -->
-            <DataGrid x:Name="DocumentsGrid" Grid.Column="2" ItemsSource="{Binding Documents}" SelectedItem="{Binding Selected}"
+            <!-- Trefferliste: Dokumente (mit Miniaturen) und Artikel -->
+            <TabControl Grid.Column="2">
+            <TabItem Header="Dokumente">
+            <DataGrid x:Name="DocumentsGrid" ItemsSource="{Binding Documents}" SelectedItem="{Binding Selected}"
                       SelectionMode="Extended" SelectionChanged="DocumentsGrid_SelectionChanged" RowHeight="46">
                 <DataGrid.Columns>
                     <DataGridTemplateColumn Header="" Width="52" CanUserSort="False">
@@ -115,6 +117,7 @@
                     </DataGridTemplateColumn>
                     <DataGridTextColumn Header="Nummer" Binding="{Binding Summary.Number}" Width="80" />
                     <DataGridTextColumn Header="Datei" Binding="{Binding Summary.FileName}" Width="2*" />
+                    <DataGridTextColumn Header="Artikel" Binding="{Binding Summary.ArticleNumber}" Width="70" />
                     <DataGridTextColumn Header="Projekt" Binding="{Binding Summary.ProjectNumber}" Width="65" />
                     <DataGridTextColumn Header="Ordner" Binding="{Binding Summary.FolderPath}" Width="1.5*" />
                     <DataGridTextColumn Header="Art" Binding="{Binding Summary.Kind}" Width="75" />
@@ -131,6 +134,30 @@
                     <DataGridTextColumn Header="Ausgecheckt von" Binding="{Binding Summary.LockedBy}" Width="1.1*" />
                 </DataGrid.Columns>
             </DataGrid>
+            </TabItem>
+            <TabItem Header="{Binding ArticlesHeader}">
+                <DataGrid ItemsSource="{Binding Articles}" SelectedItem="{Binding SelectedArticle}" IsReadOnly="True" SelectionMode="Single">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Artikel" Binding="{Binding Summary.Number}" Width="75" />
+                        <DataGridTextColumn Header="Teiletyp" Binding="{Binding KindText}" Width="80" />
+                        <DataGridTextColumn Header="Benennung" Binding="{Binding Summary.Name}" Width="2*" />
+                        <DataGridTextColumn Header="Sachnummer" Binding="{Binding Summary.PartNumber}" Width="1.2*" />
+                        <DataGridTextColumn Header="Normbezeichnung" Binding="{Binding Summary.StandardDesignation}" Width="1.2*" />
+                        <DataGridTemplateColumn Header="Status" Width="95" SortMemberPath="Summary.State">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Summary.State, Converter={StaticResource StateText}}" VerticalAlignment="Center"
+                                               Foreground="{Binding Summary.State, Converter={StaticResource StateBrush}}" FontWeight="SemiBold" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Index" Binding="{Binding Summary.Revision}" Width="50" />
+                        <DataGridTextColumn Header="Projekt" Binding="{Binding Summary.ProjectNumber}" Width="65" />
+                        <DataGridTextColumn Header="Hauptdokument" Binding="{Binding MainFile}" Width="1.5*" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+            </TabControl>
 
             <GridSplitter Grid.Column="3" Width="6" HorizontalAlignment="Stretch" Background="Transparent" />
 
@@ -179,6 +206,63 @@
                                     <DataGridTextColumn Header="In Datei" Binding="{Binding Info.FileValue}" IsReadOnly="True" Width="*" />
                                     <DataGridTextColumn Header="Abgleich" Binding="{Binding Status}" IsReadOnly="True" Width="90" />
                                     <DataGridTextColumn Header="Ziel" Binding="{Binding Targets}" IsReadOnly="True" Width="1.4*" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </TabItem>
+                    <TabItem Header="Artikel">
+                        <DockPanel Margin="4">
+                            <TextBlock DockPanel.Dock="Top" Text="{Binding ArticleHint}" Foreground="#666" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8" />
+                            <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="120" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="Artikelnummer" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" FontWeight="SemiBold" Margin="0,3">
+                                    <Run Text="{Binding CurrentArticle.Number, Mode=OneWay}" />
+                                    <Run Text="   Index" Foreground="#666" /> <Run Text="{Binding CurrentArticle.Revision, Mode=OneWay}" />
+                                </TextBlock>
+                                <TextBlock Grid.Row="1" Text="Benennung" VerticalAlignment="Center" />
+                                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ArticleName, UpdateSourceTrigger=PropertyChanged}" Margin="0,2" Padding="4,2" />
+                                <TextBlock Grid.Row="2" Text="Teiletyp" VerticalAlignment="Center" />
+                                <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding ArticleKinds}" SelectedItem="{Binding ArticleKind}" Margin="0,2" Width="180" HorizontalAlignment="Left">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Converter={StaticResource ArticleKind}}" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <TextBlock Grid.Row="3" Text="Normbezeichnung" VerticalAlignment="Center" />
+                                <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding ArticleStandard, UpdateSourceTrigger=PropertyChanged}" Margin="0,2" Padding="4,2" />
+                                <TextBlock Grid.Row="4" Text="Sachnummer" VerticalAlignment="Center" />
+                                <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding CurrentArticle.PartNumber}" Margin="0,3" />
+                                <Button Grid.Row="5" Grid.Column="1" Content="Artikel speichern" Command="{Binding SaveArticleCommand}" HorizontalAlignment="Left" Margin="0,6,0,0" />
+                            </Grid>
+                            <TextBlock DockPanel.Dock="Top" Text="Dokumente des Artikels" FontWeight="SemiBold" Margin="0,4,0,2" />
+                            <DataGrid DockPanel.Dock="Top" ItemsSource="{Binding ArticleDocuments}" MaxHeight="110">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Nummer" Binding="{Binding Number}" Width="80" />
+                                    <DataGridTextColumn Header="Datei" Binding="{Binding FileName}" Width="2*" />
+                                    <DataGridTextColumn Header="Status" Binding="{Binding State, Converter={StaticResource StateText}}" Width="85" />
+                                    <DataGridTextColumn Header="Index" Binding="{Binding Revision}" Width="45" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock DockPanel.Dock="Top" Text="Zeichnungen" FontWeight="SemiBold" Margin="0,8,0,2" />
+                            <DataGrid ItemsSource="{Binding ArticleDrawings}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Nummer" Binding="{Binding Number}" Width="80" />
+                                    <DataGridTextColumn Header="Datei" Binding="{Binding FileName}" Width="2*" />
+                                    <DataGridTextColumn Header="Status" Binding="{Binding State, Converter={StaticResource StateText}}" Width="85" />
+                                    <DataGridTextColumn Header="Index" Binding="{Binding Revision}" Width="45" />
                                 </DataGrid.Columns>
                             </DataGrid>
                         </DockPanel>

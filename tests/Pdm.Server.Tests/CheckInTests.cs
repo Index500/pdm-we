@@ -240,7 +240,7 @@ public sealed class CheckInTests
 
         var audit = await client.GetAuditAsync(part.Id);
 
-        Assert.Equal(new[] { "Unlock", "Lock", "CheckIn" }, audit.Select(a => a.Action).ToArray());
+        Assert.Equal(new[] { "Unlock", "Lock", "CheckIn", "ArticleCreated" }, audit.Select(a => a.Action).ToArray());
         Assert.All(audit, a => Assert.Equal(Alice, a.User));
     }
 

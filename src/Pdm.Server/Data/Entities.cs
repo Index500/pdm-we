@@ -48,6 +48,11 @@ public sealed class Document
 
     public Project? Project { get; set; }
 
+    /// <summary>Artikel, den dieses Dokument beschreibt (Modell = Hauptdokument). Null bei Zeichnungen und Sonstigem.</summary>
+    public Guid? ArticleId { get; set; }
+
+    public Article? Article { get; set; }
+
     /// <summary>Vorschaubild der neuesten Version (fuer Listen ohne Versions-Join).</summary>
     public string? LatestPreviewHash { get; set; }
 
@@ -209,6 +214,46 @@ public sealed class Derivative
     public string? Generator { get; set; }
 
     public Guid JobId { get; set; }
+}
+
+/// <summary>
+/// Artikel (Erweiterung E8): was gefertigt oder gekauft wird, mit eigener Nummer (A000001, Entscheidung 9).
+/// Status und Index folgen dem Hauptdokument; die Sachnummer kommt aus der Datei ("Part Number").
+/// </summary>
+public sealed class Article
+{
+    public Guid Id { get; set; }
+
+    public string Number { get; set; } = "";
+
+    public ArticleKind Kind { get; set; }
+
+    /// <summary>Benennung. Beim Anlegen aus der Datei, danach im PDM gepflegt.</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>Sachnummer wie heute (Inventor "Part Number"), wird bei jedem Check-in aus der Datei uebernommen.</summary>
+    public string? PartNumber { get; set; }
+
+    /// <summary>Normbezeichnung, z. B. "DIN 625 - 6005" (bei Normteilen).</summary>
+    public string? StandardDesignation { get; set; }
+
+    public LifecycleState State { get; set; } = LifecycleState.InWork;
+
+    public string Revision { get; set; } = "-";
+
+    public Guid? ProjectId { get; set; }
+
+    public Project? Project { get; set; }
+
+    public Guid? MainDocumentId { get; set; }
+
+    public DateTime CreatedAtUtc { get; set; }
+
+    public string CreatedBy { get; set; } = "";
+
+    public string? ReleasedBy { get; set; }
+
+    public DateTime? ReleasedAtUtc { get; set; }
 }
 
 /// <summary>Projekt (= Auftrag), z. B. 25031 "Diagonale Abstützung" fuer "Autohaus Günster".</summary>

@@ -149,20 +149,31 @@ public sealed class Installer(SetupOptions o, ISystemActions sys, Action<string>
         if (o.HasServer && !o.Sandbox)
         {
             var target = Path.Combine(o.DataDirectory, "Sicherungen", "vor-update");
-            log("Sicherung vor dem Update nach " + target + " ...");
-            var (code, output) = await RunAsync(o.ServerExe, $"backup \"{target}\"", o.DataDirectory, ct);
-            foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) log("  " + line);
-            if (code != 0) throw new InvalidOperationException("Die Sicherung vor dem Update ist fehlgeschlagen. Update abgebrochen, nichts wurde geändert.");
+            if (File.Exists(o.ServerExe))
+            {
+                log("Sicherung vor dem Update nach " + target + " ...");
+                var (code, output) = await RunAsync(o.ServerExe, $"backup \"{target}\"", o.DataDirectory, ct);
+                foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) log("  " + line);
+                if (code != 0) throw new InvalidOperationException("Die Sicherung vor dem Update ist fehlgeschlagen. Update abgebrochen, nichts wurde geändert.");
+            }
+            else
+            {
+                // Abgebrochenes Update (Programmordner unvollstaendig): Der Dienst lief seitdem nicht, die Sicherung von damals ist aktuell.
+                var recent = RecentBackup(target, TimeSpan.FromDays(1))
+                             ?? throw new InvalidOperationException("Der Server-Programmordner ist unvollständig und es gibt keine Sicherung der letzten 24 Stunden. Bitte melden.");
+                log($"Server-Programmordner unvollständig (abgebrochenes Update). Verwende die Sicherung {Path.GetFileName(recent)}; der Dienst lief seitdem nicht.");
+            }
             sys.StopService(PdmPaths.ServiceName);
+            WaitForExit("PdmServer", o.ServerProgramDirectory);
         }
 
         using (var payload = Payload.Open(payloadFile))
         {
-            if (o.HasServer) log($"Server: {payload.Extract("server", o.ServerProgramDirectory)} Dateien ersetzt.");
-            if (o.HasExplorer) log($"Explorer: {payload.Extract("explorer", o.ExplorerProgramDirectory)} Dateien ersetzt.");
+            if (o.HasServer) log($"Server: {payload.Extract("server", o.ServerProgramDirectory, log)} Dateien ersetzt.");
+            if (o.HasExplorer) log($"Explorer: {payload.Extract("explorer", o.ExplorerProgramDirectory, log)} Dateien ersetzt.");
             if (o.HasWorker && payload.Has("worker"))
             {
-                log($"Worker: {payload.Extract("worker", o.WorkerProgramDirectory)} Dateien {(workerWasInstalled ? "ersetzt" : "neu installiert")}.");
+                log($"Worker: {payload.Extract("worker", o.WorkerProgramDirectory, log)} Dateien {(workerWasInstalled ? "ersetzt" : "neu installiert")}.");
             }
         }
 
@@ -193,6 +204,29 @@ public sealed class Installer(SetupOptions o, ISystemActions sys, Action<string>
     };
 
     // ------------------------------------------------------------------ Hilfen
+
+    /// <summary>Juengste Sicherung (Ordner mit sicherung.json) innerhalb der Frist, sonst null.</summary>
+    private static string? RecentBackup(string root, TimeSpan maxAge) =>
+        Directory.Exists(root)
+            ? Directory.GetDirectories(root)
+                .Where(d => File.Exists(Path.Combine(d, "sicherung.json")) && DateTime.Now - Directory.GetLastWriteTime(d) < maxAge)
+                .OrderByDescending(d => d, StringComparer.Ordinal)
+                .FirstOrDefault()
+            : null;
+
+    /// <summary>Wartet, bis alle Prozesse aus dem Programmordner wirklich beendet sind („STOPPED“ meldet der Dienst schon vorher).</summary>
+    private void WaitForExit(string processName, string directory)
+    {
+        foreach (var p in Process.GetProcessesByName(processName))
+        {
+            try
+            {
+                if (p.MainModule?.FileName?.StartsWith(directory, StringComparison.OrdinalIgnoreCase) != true) continue;
+                if (!p.WaitForExit(30000)) { p.Kill(); p.WaitForExit(10000); log($"{processName} musste beendet werden."); }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        }
+    }
 
     /// <summary>Worker beenden (ein laufender Auftrag wird vom Server spaeter erneut vergeben).</summary>
     private void StopWorker()

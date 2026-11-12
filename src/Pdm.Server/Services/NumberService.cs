@@ -13,6 +13,9 @@ public sealed class NumberService(PdmDbContext db)
     /// <summary>Nummernkreis für Dokumentnummern (D000001, D000002 ...).</summary>
     public const string DocumentKey = "DOC";
 
+    /// <summary>Artikelnummern A000001 … (Entscheidung 9).</summary>
+    public const string ArticleKey = "ART";
+
     /// <summary>
     /// Naechste Nummer ausserhalb einer laufenden Transaktion (eigener SaveChanges-Aufruf).
     /// Format: Dokumente "D000001", Auftraege "&lt;Key&gt;_&lt;lfd. Nr. zweistellig&gt;" wie im bestehenden Schema (z. B. 25007_29).
@@ -71,7 +74,10 @@ public sealed class NumberService(PdmDbContext db)
         return key.ToUpperInvariant();
     }
 
-    private static string Format(string key, long value) => key == DocumentKey
-        ? "D" + value.ToString("000000", CultureInfo.InvariantCulture)
-        : key + "_" + value.ToString("00", CultureInfo.InvariantCulture);
+    private static string Format(string key, long value) => key switch
+    {
+        DocumentKey => "D" + value.ToString("000000", CultureInfo.InvariantCulture),
+        ArticleKey => "A" + value.ToString("000000", CultureInfo.InvariantCulture),
+        _ => key + "_" + value.ToString("00", CultureInfo.InvariantCulture),
+    };
 }

@@ -75,7 +75,9 @@ public sealed record DocumentSummary(
     string? LockedBy,
     Guid? ProjectId = null,
     string? ProjectNumber = null,
-    string? PreviewHash = null);
+    string? PreviewHash = null,
+    Guid? ArticleId = null,
+    string? ArticleNumber = null);
 
 public sealed record ReferenceInfo(Guid DocumentId, string FolderPath, string FileName, int Version);
 
@@ -192,6 +194,35 @@ public sealed record NextNumberResponse(string Key, string Number);
 
 public sealed record AuditEntryInfo(DateTime TimestampUtc, string User, string Action, Guid? DocumentId, string? Details);
 
+// ------------------------------------------------------------------ Artikel (Erweiterung E8)
+
+/// <summary>Teiletyp eines Artikels (wie in HELiOS: Product, Assembly, Part, Others).</summary>
+public enum ArticleKind { Product, Assembly, Part, StandardPart, Purchased, Other }
+
+/// <summary>
+/// Artikel = das, was gefertigt oder gekauft wird (Entscheidung 9: eigene Nummer A000001 …). Beschrieben wird er von
+/// Dokumenten; das Hauptdokument ist das Modell ("Bauteil-Konstruktion"). Status und Index folgen dem Hauptdokument.
+/// <see cref="PartNumber"/> ist die heutige Sachnummer bzw. Inventor-"Part Number".
+/// </summary>
+public sealed record ArticleSummary(
+    Guid Id,
+    string Number,
+    ArticleKind Kind,
+    string Name,
+    string? PartNumber,
+    string? StandardDesignation,
+    LifecycleState State,
+    string Revision,
+    Guid? ProjectId,
+    string? ProjectNumber,
+    DocumentSummary? MainDocument);
+
+/// <summary>Artikel mit allen beschreibenden Dokumenten und den Zeichnungen seines Hauptdokuments.</summary>
+public sealed record ArticleDetail(ArticleSummary Article, IReadOnlyList<DocumentSummary> Documents, IReadOnlyList<DocumentSummary> Drawings);
+
+/// <summary>Stammdaten eines Artikels aendern (nur solange er in Arbeit ist).</summary>
+public sealed record ArticleSaveRequest(string Name, ArticleKind Kind, string? StandardDesignation = null);
+
 // ------------------------------------------------------------------ Ableitungen und Auftraege (Erweiterung E4)
 
 /// <summary>Ausgabeformate. Dxf = Blech-Abwicklung.</summary>
@@ -281,7 +312,7 @@ public sealed record ServerInfo(string Product, string Version, int ApiLevel, st
 /// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
 public static class PdmApiInfo
 {
-    public const int ApiLevel = 2;   // 2: Ableitungen und Auftraege (E4)
+    public const int ApiLevel = 3;   // 2: Ableitungen und Auftraege (E4), 3: Artikel (E8)
 }
 
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>

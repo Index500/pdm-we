@@ -8,6 +8,7 @@
         <local:LocalTimeConverter x:Key="LocalTime" />
         <local:SizeConverter x:Key="Size" />
         <local:AuditActionConverter x:Key="AuditAction" />
+        <local:ArticleKindConverter x:Key="ArticleKind" />
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
 
         <Style TargetType="Button">

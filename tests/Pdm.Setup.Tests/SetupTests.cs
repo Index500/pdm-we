@@ -189,6 +189,37 @@ public sealed class SetupTests : IDisposable
     }
 
     [Fact]
+    public void Belegte_Datei_laesst_den_alten_Programmordner_vollstaendig_stehen()
+    {
+        // Befund beim Update 0.5 -> 0.6: clrjit.dll belegt, der Server-Ordner war danach halb geloescht
+        var target = Path.Combine(_root, "Server");
+        Directory.CreateDirectory(Path.Combine(target, "runtimes"));
+        File.WriteAllText(Path.Combine(target, "PdmServer.exe"), "alt");
+        File.WriteAllText(Path.Combine(target, "runtimes", "a.dll"), "alt");
+        var locked = Path.Combine(target, "clrjit.dll");
+        File.WriteAllText(locked, "alt");
+
+        using (var payload = Payload.Open(FakePayload("server")))
+        using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Throws<InvalidOperationException>(() => payload.Extract("server", target, retries: 2));
+        }
+
+        Assert.Equal("alt", File.ReadAllText(Path.Combine(target, "PdmServer.exe")));
+        Assert.True(File.Exists(Path.Combine(target, "runtimes", "a.dll")));
+        Assert.False(Directory.Exists(target + ".neu"));
+
+        // Danach (Datei frei) klappt der Austausch, Reste werden aufgeraeumt
+        using (var payload = Payload.Open(FakePayload("server")))
+        {
+            Assert.Equal(2, payload.Extract("server", target, retries: 2));
+        }
+        Assert.Equal("exe server", File.ReadAllText(Path.Combine(target, "PdmServer.exe")));
+        Assert.False(File.Exists(locked));
+        Assert.Equal(Array.Empty<string>(), Directory.GetDirectories(_root).Select(Path.GetFileName).Where(n => n!.StartsWith("Server.")).ToArray());
+    }
+
+    [Fact]
     public void Payload_mit_Pfad_ausserhalb_des_Ziels_wird_abgelehnt()
     {
         Directory.CreateDirectory(_root);

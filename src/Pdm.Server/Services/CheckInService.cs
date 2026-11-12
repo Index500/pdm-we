@@ -10,7 +10,8 @@ namespace Pdm.Server.Services;
 /// Datenbanktransaktion uebernommen. Inhalte müssen vorher in den Tresor geladen sein. Unveraenderte
 /// Dateien (gleicher Hash wie die letzte Version) erzeugen keine neue Version.
 /// </summary>
-public sealed class CheckInService(PdmDbContext db, NumberService numbers, ProjectService projects, TimeProvider time, ILogger<CheckInService> log)
+public sealed class CheckInService(PdmDbContext db, NumberService numbers, ProjectService projects, ArticleService articles, TimeProvider time,
+    ILogger<CheckInService> log)
 {
     public const int MaxFilesPerCheckIn = 5000;
     private const int MaxAttempts = 5;
@@ -179,7 +180,10 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, Proje
             }
         }
 
-        // ---- 5. Sperren und Protokoll
+        // ---- 5. Artikel: jedes Inventor-Modell beschreibt einen Artikel (E8), Sachnummer aus der neuen Version
+        await articles.SyncAsync(resolved.Values.Select(r => (r.Doc, r.Version, r.NewVersion)), user, ct);
+
+        // ---- 6. Sperren und Protokoll
         foreach (var (doc, version, _, newVersion) in resolved.Values)
         {
             if (request.KeepLocked)

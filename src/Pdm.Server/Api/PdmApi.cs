@@ -42,12 +42,12 @@ public static class PdmApi
         // ---------------------------------------------------------------- Dokumente
         api.MapGet("/documents", async (string? q, string? folder, Guid? projectId, int? take, PdmDbContext db, CancellationToken ct) =>
         {
-            var query = db.Documents.AsNoTracking().Include(d => d.Project).AsQueryable();
+            var query = db.Documents.AsNoTracking().Include(d => d.Project).Include(d => d.Article).AsQueryable();
             if (projectId is not null) query = query.Where(d => d.ProjectId == projectId);
             if (!string.IsNullOrWhiteSpace(q))
             {
                 var term = q.Trim().ToUpperInvariant();
-                query = query.Where(d => d.PathKey.Contains(term) || d.Number.Contains(term));
+                query = query.Where(d => d.PathKey.Contains(term) || d.Number.Contains(term) || (d.Article != null && d.Article.Number.Contains(term)));
             }
             if (!string.IsNullOrWhiteSpace(folder))
             {
@@ -61,7 +61,7 @@ public static class PdmApi
         api.MapGet("/documents/{id:guid}", async (Guid id, PdmDbContext db, CancellationToken ct) =>
         {
             var doc = await db.Documents.AsNoTracking()
-                          .Include(d => d.Project)
+                          .Include(d => d.Project).Include(d => d.Article)
                           .Include(d => d.Versions).ThenInclude(v => v.References).ThenInclude(r => r.ChildVersion!).ThenInclude(cv => cv.Document)
                           .AsSplitQuery()
                           .FirstOrDefaultAsync(d => d.Id == id, ct)
@@ -191,7 +191,7 @@ public static class PdmApi
         api.MapPost("/documents/{id:guid}/lock", async (Guid id, PdmDbContext db, ClaimsPrincipal principal, TimeProvider time, CancellationToken ct) =>
         {
             var user = UserName(principal);
-            var doc = await db.Documents.Include(d => d.Project).FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw PdmException.NotFound("Dokument nicht gefunden.");
+            var doc = await db.Documents.Include(d => d.Project).Include(d => d.Article).FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw PdmException.NotFound("Dokument nicht gefunden.");
             if (doc.LockedBy is not null && !string.Equals(doc.LockedBy, user, StringComparison.OrdinalIgnoreCase))
             {
                 throw new PdmException(StatusCodes.Status409Conflict, PdmProblemCodes.Locked, $"Bereits ausgecheckt von {doc.LockedBy}.");
@@ -211,7 +211,7 @@ public static class PdmApi
         api.MapDelete("/documents/{id:guid}/lock", async (Guid id, PdmDbContext db, ClaimsPrincipal principal, TimeProvider time, CancellationToken ct) =>
         {
             var user = UserName(principal);
-            var doc = await db.Documents.Include(d => d.Project).FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw PdmException.NotFound("Dokument nicht gefunden.");
+            var doc = await db.Documents.Include(d => d.Project).Include(d => d.Article).FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw PdmException.NotFound("Dokument nicht gefunden.");
             if (doc.LockedBy is null) return ToSummary(doc);
             if (!string.Equals(doc.LockedBy, user, StringComparison.OrdinalIgnoreCase))
             {
@@ -228,9 +228,18 @@ public static class PdmApi
         api.MapPost("/documents/lifecycle", async (LifecycleRequest req, LifecycleService svc, PdmDbContext db, ClaimsPrincipal user, CancellationToken ct) =>
         {
             var ids = (await svc.ApplyAsync(req, UserName(user), ct)).Select(d => d.Id).ToList();
-            var docs = await db.Documents.AsNoTracking().Include(d => d.Project).Where(d => ids.Contains(d.Id)).ToListAsync(ct);
+            var docs = await db.Documents.AsNoTracking().Include(d => d.Project).Include(d => d.Article).Where(d => ids.Contains(d.Id)).ToListAsync(ct);
             return docs.Select(ToSummary).ToList();
         });
+
+        // ---------------------------------------------------------------- Artikel (E8)
+        api.MapGet("/articles", (string? q, Guid? projectId, int? take, ArticleService svc, CancellationToken ct) =>
+            svc.SearchAsync(q, projectId, take ?? 500, ct));
+
+        api.MapGet("/articles/{id:guid}", (Guid id, ArticleService svc, CancellationToken ct) => svc.DetailAsync(id, ct));
+
+        api.MapPut("/articles/{id:guid}", (Guid id, ArticleSaveRequest req, ArticleService svc, ClaimsPrincipal user, CancellationToken ct) =>
+            svc.UpdateAsync(id, req, UserName(user), ct));
 
         // ---------------------------------------------------------------- Ableitungen und Auftraege (E4)
         api.MapPost("/derivatives", async (DeriveRequest req, DerivativeService svc, ClaimsPrincipal user, CancellationToken ct) =>
@@ -312,7 +321,5 @@ public static class PdmApi
             ? name
             : throw new PdmException(StatusCodes.Status401Unauthorized, "unauthenticated", "Nicht angemeldet.");
 
-    private static DocumentSummary ToSummary(Document d) =>
-        new(d.Id, d.Number, d.FolderPath, d.FileName, d.CadSystem, d.Kind, d.State, d.Revision, d.LatestVersion, d.LockedBy,
-            d.ProjectId, d.Project?.Number, d.LatestPreviewHash);
+    private static DocumentSummary ToSummary(Document d) => ArticleService.ToDocumentSummary(d);
 }

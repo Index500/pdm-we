@@ -16,6 +16,8 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
 
     public DbSet<DocumentSheet> DocumentSheets => Set<DocumentSheet>();
 
+    public DbSet<Article> Articles => Set<Article>();
+
     public DbSet<Job> Jobs => Set<Job>();
 
     public DbSet<Derivative> Derivatives => Set<Derivative>();
@@ -81,6 +83,8 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.Property(x => x.Fields).HasConversion(props, propsComparer);
             e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(x => x.ProjectId);
+            e.HasOne(x => x.Article).WithMany().HasForeignKey(x => x.ArticleId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => x.ArticleId);
             e.HasMany(x => x.Versions).WithOne(v => v.Document!).HasForeignKey(v => v.DocumentId).OnDelete(DeleteBehavior.Restrict);
         });
 
@@ -117,6 +121,25 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.HasIndex(x => x.ChildVersionId);
             e.HasIndex(x => new { x.ParentVersionId, x.ChildVersionId }).IsUnique();
             e.HasOne(x => x.ChildVersion).WithMany().HasForeignKey(x => x.ChildVersionId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<Article>(e =>
+        {
+            e.ToTable("articles");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(32).IsRequired();
+            e.HasIndex(x => x.Number).IsUnique();
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.State).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Name).HasMaxLength(256).IsRequired();
+            e.Property(x => x.PartNumber).HasMaxLength(128);
+            e.HasIndex(x => x.PartNumber);
+            e.Property(x => x.StandardDesignation).HasMaxLength(256);
+            e.Property(x => x.Revision).HasMaxLength(8);
+            e.Property(x => x.CreatedBy).HasMaxLength(128);
+            e.Property(x => x.ReleasedBy).HasMaxLength(128);
+            e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => x.MainDocumentId).IsUnique();
         });
 
         b.Entity<Job>(e =>

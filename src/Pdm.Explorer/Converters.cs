@@ -36,8 +36,22 @@ public sealed class AuditActionConverter : IValueConverter
         "Release" => "Freigegeben",
         "Revise" => "Neuer Index",
         "Obsolete" => "Ungültig",
+        "DeriveRequested" => "Ableitung angefordert",
+        "Derived" => "Ableitung erzeugt",
+        "ArticleCreated" => "Artikel angelegt",
+        "ArticleChanged" => "Artikel geändert",
+        "FieldsSet" => "Felder geändert",
         var other => other ?? "",
     };
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
+}
+
+/// <summary>Teiletyp deutsch (Auswahlliste im Reiter „Artikel“).</summary>
+public sealed class ArticleKindConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is Pdm.Contracts.ArticleKind k ? Texts.Kind(k) : "";
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
 }

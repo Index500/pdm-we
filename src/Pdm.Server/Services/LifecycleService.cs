@@ -36,7 +36,7 @@ public sealed class LifecycleOptions
 /// oder mitfreigegeben werden. Ein Modell nur zusammen mit seinen Zeichnungen (Erweiterung E3).
 /// </summary>
 public sealed class LifecycleService(PdmDbContext db, TimeProvider time, Microsoft.Extensions.Options.IOptions<LifecycleOptions> options,
-    DerivativeService derivatives)
+    DerivativeService derivatives, ArticleService articles)
 {
     private static readonly Dictionary<LifecycleAction, (LifecycleState From, LifecycleState To)> Transitions = new()
     {
@@ -112,6 +112,9 @@ public sealed class LifecycleService(PdmDbContext db, TimeProvider time, Microso
             if (!string.IsNullOrWhiteSpace(request.Comment)) details += $" - {request.Comment}";
             db.AuditEntries.Add(new AuditEntry { TimestampUtc = now, User = user, Action = request.Action.ToString(), DocumentId = doc.Id, Details = details });
         }
+
+        // Artikel folgen ihrem Hauptdokument (Status, Index, Freigabe)
+        await articles.FollowDocuments(docs, ct);
 
         // Automatische Ableitungen (PDF, DWG, STEP, DXF) - in derselben Transaktion: ohne Freigabe kein Auftrag
         if (request.Action == LifecycleAction.Release) await derivatives.EnqueueForReleaseAsync(docs, latest, user, ct);
