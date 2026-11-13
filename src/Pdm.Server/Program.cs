@@ -75,6 +75,9 @@ builder.Services.AddScoped<ArticleService>();
 builder.Services.AddScoped<StructureService>();
 builder.Services.AddScoped<RelationService>();
 builder.Services.AddScoped<IssueService>();
+builder.Services.AddScoped<UserService>();
+builder.Services.AddScoped<TaskService>();
+builder.Services.Configure<RoleOptions>(config.GetSection("Pdm:Roles"));
 builder.Services.Configure<DerivativeOptions>(config.GetSection("Pdm:Derivatives"));
 builder.Services.Configure<LifecycleOptions>(config.GetSection("Pdm:Lifecycle"));
 

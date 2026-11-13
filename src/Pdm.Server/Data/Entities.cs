@@ -423,6 +423,66 @@ public sealed class Issue
     public string IssuedBy { get; set; } = "";
 }
 
+/// <summary>Benutzer mit Rollen (E12). Schluessel ist die Windows-Anmeldung ("WAGNER\mwagn"), ohne Gross-/Kleinschreibung.</summary>
+public sealed class PdmUser
+{
+    public Guid Id { get; set; }
+
+    public string Login { get; set; } = "";
+
+    /// <summary>Anmeldung in Grossbuchstaben fuer den eindeutigen Index.</summary>
+    public string LoginKey { get; set; } = "";
+
+    public string DisplayName { get; set; } = "";
+
+    public PdmRole Roles { get; set; }
+
+    public bool Active { get; set; } = true;
+
+    public DateTime CreatedAtUtc { get; set; }
+
+    public DateTime? LastSeenUtc { get; set; }
+}
+
+/// <summary>Aufgabe (ToDo, E12): Pruefen oder Ueberarbeiten, fuer eine Person oder eine Rolle.</summary>
+public sealed class WorkTask
+{
+    public Guid Id { get; set; }
+
+    public WorkTaskKind Kind { get; set; }
+
+    public WorkTaskStatus Status { get; set; } = WorkTaskStatus.Open;
+
+    public string Title { get; set; } = "";
+
+    public string? Comment { get; set; }
+
+    public PdmRole? AssignedRole { get; set; }
+
+    public string? AssignedTo { get; set; }
+
+    public string CreatedBy { get; set; } = "";
+
+    public DateTime CreatedAtUtc { get; set; }
+
+    public string? DoneBy { get; set; }
+
+    public DateTime? DoneAtUtc { get; set; }
+
+    public string? Result { get; set; }
+
+    public List<WorkTaskDocument> Documents { get; set; } = new();
+}
+
+public sealed class WorkTaskDocument
+{
+    public Guid TaskId { get; set; }
+
+    public Guid DocumentId { get; set; }
+
+    public Document? Document { get; set; }
+}
+
 /// <summary>Revisionssicheres Protokoll: Eintraege werden nur angehaengt, nie geaendert.</summary>
 public sealed class AuditEntry
 {

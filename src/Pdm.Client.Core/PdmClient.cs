@@ -138,8 +138,32 @@ public sealed class PdmClient(HttpClient http)
         return await ReadAsync<DocumentSummary>(response).ConfigureAwait(false);
     }
 
-    public Task<IReadOnlyList<DocumentSummary>> ChangeStateAsync(LifecycleAction action, IEnumerable<Guid> documentIds, string? comment = null, CancellationToken ct = default) =>
-        PostAsync<IReadOnlyList<DocumentSummary>>("api/documents/lifecycle", new LifecycleRequest(documentIds.ToList(), action, comment), ct);
+    public Task<IReadOnlyList<DocumentSummary>> ChangeStateAsync(LifecycleAction action, IEnumerable<Guid> documentIds, string? comment = null,
+        CancellationToken ct = default, string? assignTo = null) =>
+        PostAsync<IReadOnlyList<DocumentSummary>>("api/documents/lifecycle", new LifecycleRequest(documentIds.ToList(), action, comment, assignTo), ct);
+
+    // ------------------------------------------------------------------ Benutzer, Rollen, Aufgaben (E12)
+
+    /// <summary>Angemeldeter Benutzer mit Rollen (legt ihn bei der ersten Anmeldung an).</summary>
+    public Task<UserInfo> GetMeAsync(CancellationToken ct = default) => GetAsync<UserInfo>("api/me", ct);
+
+    public Task<IReadOnlyList<UserInfo>> GetUsersAsync(CancellationToken ct = default) => GetAsync<IReadOnlyList<UserInfo>>("api/users", ct);
+
+    /// <summary>Benutzer anlegen bzw. Rollen aendern (nur Admin).</summary>
+    public Task<UserInfo> SaveUserAsync(UserSaveRequest request, CancellationToken ct = default) =>
+        SendAsync<UserInfo>(HttpMethod.Put, "api/users", request, ct);
+
+    /// <summary>Meine Aufgaben (ToDo): persoenlich oder ueber eine meiner Rollen; mit <paramref name="includeDone"/> auch die erledigten der letzten 14 Tage.</summary>
+    public Task<IReadOnlyList<WorkTaskInfo>> GetTasksAsync(bool includeDone = false, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<WorkTaskInfo>>("api/tasks" + (includeDone ? "?done=true" : ""), ct);
+
+    public async Task<int> GetTaskCountAsync(CancellationToken ct = default) =>
+        (await GetAsync<TaskCount>("api/tasks/count", ct).ConfigureAwait(false)).Count;
+
+    public Task<WorkTaskInfo> CompleteTaskAsync(Guid id, string? comment = null, CancellationToken ct = default) =>
+        PostAsync<WorkTaskInfo>($"api/tasks/{id}/done" + (comment is null ? "" : "?comment=" + Uri.EscapeDataString(comment)), null, ct);
+
+    private sealed record TaskCount(int Count);
 
     public async Task<string> NextNumberAsync(string key, CancellationToken ct = default) =>
         (await PostAsync<NextNumberResponse>("api/numbers/" + Uri.EscapeDataString(key) + "/next", null, ct).ConfigureAwait(false)).Number;

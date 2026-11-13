@@ -115,6 +115,17 @@ public static class Texts
     public static string ShortUser(string? user) => user is null ? "" : user[(user.LastIndexOf('\\') + 1)..];
 }
 
+/// <summary>Aufgabe in der ToDo-Liste (E12).</summary>
+public sealed record TaskRow(WorkTaskInfo Info)
+{
+    public string KindText => Info.Kind == WorkTaskKind.Review ? "Prüfen" : "Überarbeiten";
+
+    public string From => $"von {Texts.ShortUser(Info.CreatedBy)} · {DateTime.SpecifyKind(Info.CreatedAtUtc, DateTimeKind.Utc).ToLocalTime():dd.MM. HH:mm}"
+                          + (Info.AssignedTo is null ? " · alle Prüfer" : "");
+
+    public bool IsRework => Info.Kind == WorkTaskKind.Rework;
+}
+
 /// <summary>Zeile im Umlauf (E5): Ausgabe mit Stand aktuell / ueberholt / erledigt.</summary>
 public sealed record IssueRow(IssueInfo Info)
 {

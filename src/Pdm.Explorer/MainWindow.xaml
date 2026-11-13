@@ -46,8 +46,24 @@
                 </Border>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Ellipse Width="8" Height="8" Fill="{StaticResource Success}" Margin="0,0,8,0" VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding ServerText}" FontSize="11.5" Foreground="{StaticResource MutedFg}" VerticalAlignment="Center" />
+                    <Button Style="{StaticResource ToolButton}" Tag="&#xE73A;" Command="{Binding ShowTodoCommand}" Margin="0,0,10,0"
+                            ToolTip="Meine Aufgaben (Prüfen, Überarbeiten)">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="ToDo" />
+                            <Border Background="{StaticResource Accent}" CornerRadius="9" MinWidth="18" Height="18" Padding="5,0" Margin="7,0,0,0"
+                                    Visibility="{Binding HasTasks, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="{Binding TaskCount}" Foreground="White" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                        </StackPanel>
+                    </Button>
+                    <Border Background="{StaticResource Muted}" CornerRadius="14" Padding="10,4" Margin="0,0,6,0" VerticalAlignment="Center"
+                            ToolTip="{Binding ServerText}">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="8" Height="8" Fill="{StaticResource Success}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding MeText}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <Button Style="{StaticResource IconButton}" Content="&#xE716;" Command="{Binding ShowUsersCommand}" ToolTip="Benutzer und Rollen (Admin)" />
                 </StackPanel>
             </Grid>
         </Border>
@@ -116,14 +132,16 @@
             </Grid.ColumnDefinitions>
 
             <!-- ======================================================== Projekte -->
-            <Border Background="{StaticResource Muted}" CornerRadius="{StaticResource CardRadius}" Padding="8,10">
+            <Border Background="{StaticResource Muted}" CornerRadius="{StaticResource CardRadius}" Padding="8,4,8,10">
+                <TabControl SelectedIndex="{Binding SidebarTab}">
+                <TabItem Header="Projekte">
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="8,0,2,6">
                         <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE9F9;" Command="{Binding ExportDrawingListCommand}"
                                 ToolTip="Zeichnungsliste des Projekts als Excel (aus eurer Vorlage)" />
                         <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE70F;" Command="{Binding EditProjectCommand}" ToolTip="Projekt bearbeiten" />
                         <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE710;" Command="{Binding NewProjectCommand}" ToolTip="Neues Projekt" />
-                        <TextBlock Text="PROJEKTE" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center" />
+                        <TextBlock Text="Aufträge" Style="{StaticResource Hint}" VerticalAlignment="Center" />
                     </DockPanel>
                     <ListBox ItemsSource="{Binding Projects}" SelectedItem="{Binding SelectedProject}">
                         <ListBox.ItemTemplate>
@@ -136,6 +154,46 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
                 </DockPanel>
+                </TabItem>
+                <TabItem Header="{Binding TodoHeader}">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="4,6,0,0">
+                            <Button Content="Erledigt" Command="{Binding CompleteTaskCommand}" Padding="10,3"
+                                    ToolTip="Aufgabe von Hand abschließen (Prüfaufgaben erledigen sich beim Freigeben bzw. Zurückweisen selbst)" />
+                            <Button Content="Alle Dokumente" Command="{Binding SearchCommand}" Padding="10,3" Margin="0" />
+                        </StackPanel>
+                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" Margin="8,0,4,6"
+                                   Text="Aufgabe wählen: ihre Dokumente erscheinen in der Liste." />
+                        <ListBox ItemsSource="{Binding Tasks}" SelectedItem="{Binding SelectedTask}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Border CornerRadius="4" Padding="6,1" Margin="0,0,6,0">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="{StaticResource PrimarySoft}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsRework}" Value="True">
+                                                                <Setter Property="Background" Value="{StaticResource AccentSoft}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBlock Text="{Binding KindText}" FontSize="11" FontWeight="SemiBold" />
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding Info.Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
+                                        <TextBlock Text="{Binding Info.Comment}" Foreground="{StaticResource MutedFg}" FontSize="11.5" TextWrapping="Wrap"
+                                                   Visibility="{Binding Info.Comment, Converter={StaticResource NullToVisibility}}" />
+                                        <TextBlock Text="{Binding From}" Foreground="{StaticResource SubtleFg}" FontSize="11" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </TabItem>
+                </TabControl>
             </Border>
 
             <GridSplitter Grid.Column="1" Width="14" HorizontalAlignment="Stretch" />

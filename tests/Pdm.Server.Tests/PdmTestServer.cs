@@ -28,6 +28,8 @@ public sealed class PdmTestServer(IReadOnlyDictionary<string, string>? settings 
         builder.UseSetting("ConnectionStrings:Pdm", "Data Source=" + Path.Combine(Root, "pdm.db"));
         builder.UseSetting("Pdm:Database:Provider", "Sqlite");
         builder.UseSetting("Pdm:Vault:Path", VaultPath);
+        // Bisherige Tests ohne Rollenvergabe: neue Benutzer duerfen konstruieren und pruefen (E12-Tests stellen das um)
+        builder.UseSetting("Pdm:Roles:NewUserRoles", "Designer, Reviewer");
         foreach (var (key, value) in settings ?? new Dictionary<string, string>()) builder.UseSetting(key, value);
         builder.ConfigureLogging(l => l.SetMinimumLevel(LogLevel.Warning));
         builder.ConfigureTestServices(services =>

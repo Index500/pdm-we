@@ -36,8 +36,11 @@ public static class PdmApi
         });
 
         // ---------------------------------------------------------------- Einchecken
-        api.MapPost("/checkin", (CheckInRequest req, CheckInService svc, ClaimsPrincipal user, CancellationToken ct) =>
-            svc.CheckInAsync(req, UserName(user), ct));
+        api.MapPost("/checkin", async (CheckInRequest req, CheckInService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer, "Einchecken", ct);
+            return await svc.CheckInAsync(req, UserName(user), ct);
+        });
 
         // ---------------------------------------------------------------- Dokumente
         api.MapGet("/documents", async (string? q, string? folder, Guid? projectId, int? take, PdmDbContext db, CancellationToken ct) =>
@@ -132,12 +135,18 @@ public static class PdmApi
         // Felder (fest definierte Spalten) eines Dokuments
         api.MapGet("/documents/{id:guid}/fields", (Guid id, FieldService fields, CancellationToken ct) => fields.GetAsync(id, ct));
 
-        api.MapPut("/documents/{id:guid}/fields", (Guid id, SetFieldsRequest req, FieldService fields, ClaimsPrincipal user, CancellationToken ct) =>
-            fields.SetAsync(id, req, UserName(user), ct));
+        api.MapPut("/documents/{id:guid}/fields", async (Guid id, SetFieldsRequest req, FieldService fields, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer, "Felder ändern", ct);
+            return await fields.SetAsync(id, req, UserName(user), ct);
+        });
 
         // Felder in die Dateien uebertragen (E6): was weicht ab, darf geschrieben werden, welcher Stand muss lokal vorliegen
-        api.MapPost("/documents/transfer-plan", (TransferRequest req, FieldService fields, ClaimsPrincipal user, CancellationToken ct) =>
-            fields.TransferPlanAsync(req.DocumentIds, UserName(user), ct, req.ForSubmit));
+        api.MapPost("/documents/transfer-plan", async (TransferRequest req, FieldService fields, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer, "Felder übertragen", ct);
+            return await fields.TransferPlanAsync(req.DocumentIds, UserName(user), ct, req.ForSubmit);
+        });
 
         api.MapGet("/fields", async (FieldService fields, CancellationToken ct) =>
             (await fields.DefinitionsAsync(ct)).Select(f => new FieldDefinitionInfo(f.Key, f.Label, f.Level, f.Source, f.SourceField, f.InventorTarget, f.HiCadTarget, f.SortOrder)).ToList());
@@ -164,14 +173,16 @@ public static class PdmApi
             return ProjectService.ToInfo(p, await db.Documents.CountAsync(d => d.ProjectId == id, ct));
         });
 
-        api.MapPost("/projects", async (ProjectSaveRequest req, ProjectService svc, PdmDbContext db, ClaimsPrincipal user, CancellationToken ct) =>
+        api.MapPost("/projects", async (ProjectSaveRequest req, ProjectService svc, PdmDbContext db, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
         {
+            await users.RequireAsync(user, PdmRole.Designer, "Projekte anlegen", ct);
             var p = await svc.CreateAsync(req, UserName(user), ct);
             return Results.Created($"/api/projects/{p.Id}", ProjectService.ToInfo(p, await db.Documents.CountAsync(d => d.ProjectId == p.Id, ct)));
         });
 
-        api.MapPut("/projects/{id:guid}", async (Guid id, ProjectSaveRequest req, ProjectService svc, PdmDbContext db, ClaimsPrincipal user, CancellationToken ct) =>
+        api.MapPut("/projects/{id:guid}", async (Guid id, ProjectSaveRequest req, ProjectService svc, PdmDbContext db, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
         {
+            await users.RequireAsync(user, PdmRole.Designer, "Projekte ändern", ct);
             var p = await svc.UpdateAsync(id, req, UserName(user), ct);
             return ProjectService.ToInfo(p, await db.Documents.CountAsync(d => d.ProjectId == id, ct));
         });
@@ -192,8 +203,9 @@ public static class PdmApi
             return await query.ToListAsync(ct);
         });
 
-        api.MapPost("/documents/{id:guid}/lock", async (Guid id, PdmDbContext db, ClaimsPrincipal principal, TimeProvider time, CancellationToken ct) =>
+        api.MapPost("/documents/{id:guid}/lock", async (Guid id, PdmDbContext db, UserService users, ClaimsPrincipal principal, TimeProvider time, CancellationToken ct) =>
         {
+            await users.RequireAsync(principal, PdmRole.Designer, "Auschecken", ct);
             var user = UserName(principal);
             var doc = await db.Documents.Include(d => d.Project).Include(d => d.Article).FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw PdmException.NotFound("Dokument nicht gefunden.");
             if (doc.LockedBy is not null && !string.Equals(doc.LockedBy, user, StringComparison.OrdinalIgnoreCase))
@@ -212,8 +224,9 @@ public static class PdmApi
             return ToSummary(doc);
         });
 
-        api.MapDelete("/documents/{id:guid}/lock", async (Guid id, PdmDbContext db, ClaimsPrincipal principal, TimeProvider time, CancellationToken ct) =>
+        api.MapDelete("/documents/{id:guid}/lock", async (Guid id, PdmDbContext db, UserService users, ClaimsPrincipal principal, TimeProvider time, CancellationToken ct) =>
         {
+            await users.RequireAsync(principal, PdmRole.Designer, "Sperre aufheben", ct);
             var user = UserName(principal);
             var doc = await db.Documents.Include(d => d.Project).Include(d => d.Article).FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw PdmException.NotFound("Dokument nicht gefunden.");
             if (doc.LockedBy is null) return ToSummary(doc);
@@ -229,8 +242,18 @@ public static class PdmApi
         });
 
         // ---------------------------------------------------------------- Freigabe- und Änderungswesen
-        api.MapPost("/documents/lifecycle", async (LifecycleRequest req, LifecycleService svc, PdmDbContext db, ClaimsPrincipal user, CancellationToken ct) =>
+        api.MapPost("/documents/lifecycle", async (LifecycleRequest req, LifecycleService svc, PdmDbContext db, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
         {
+            await users.RequireAsync(user, UserService.RoleFor(req.Action), Texts.Action(req.Action), ct);
+            if (req.AssignTo is { Length: > 0 } assignTo)
+            {
+                // Pruefer muss es geben und er muss die Rolle haben; gespeichert wird die Schreibweise aus der Benutzerliste
+                var reviewer = (await users.ListAsync(ct)).FirstOrDefault(u => string.Equals(u.Login, assignTo.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (req.Action != LifecycleAction.Submit) throw PdmException.BadRequest("Eine Person zuweisen geht nur bei „Zur Prüfung“.");
+                if (reviewer is null || !reviewer.Has(PdmRole.Reviewer)) throw PdmException.BadRequest($"{assignTo} ist kein aktiver Prüfer.");
+                req = req with { AssignTo = reviewer.Login };
+            }
+            else req = req with { AssignTo = null };
             var ids = (await svc.ApplyAsync(req, UserName(user), ct)).Select(d => d.Id).ToList();
             var docs = await db.Documents.AsNoTracking().Include(d => d.Project).Include(d => d.Article).Where(d => ids.Contains(d.Id)).ToListAsync(ct);
             return docs.Select(ToSummary).ToList();
@@ -242,12 +265,39 @@ public static class PdmApi
 
         api.MapGet("/articles/{id:guid}", (Guid id, ArticleService svc, CancellationToken ct) => svc.DetailAsync(id, ct));
 
-        api.MapPut("/articles/{id:guid}", (Guid id, ArticleSaveRequest req, ArticleService svc, ClaimsPrincipal user, CancellationToken ct) =>
-            svc.UpdateAsync(id, req, UserName(user), ct));
+        api.MapPut("/articles/{id:guid}", async (Guid id, ArticleSaveRequest req, ArticleService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer, "Artikel ändern", ct);
+            return await svc.UpdateAsync(id, req, UserName(user), ct);
+        });
+
+        // ---------------------------------------------------------------- Benutzer, Rollen, Aufgaben (E12)
+        api.MapGet("/me", async (UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+            UserService.ToInfo(await users.CurrentAsync(user, ct)));
+
+        api.MapGet("/users", (UserService users, CancellationToken ct) => users.ListAsync(ct));
+
+        api.MapPut("/users", async (UserSaveRequest req, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Admin, "Benutzer und Rollen verwalten", ct);
+            return await users.SaveAsync(req, UserName(user), ct);
+        });
+
+        api.MapGet("/tasks", async (bool? done, TaskService tasks, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+            await tasks.MineAsync(await users.CurrentAsync(user, ct), done == true, ct));
+
+        api.MapGet("/tasks/count", async (TaskService tasks, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+            new { count = await tasks.CountAsync(await users.CurrentAsync(user, ct), ct) });
+
+        api.MapPost("/tasks/{id:guid}/done", async (Guid id, string? comment, TaskService tasks, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+            await tasks.DoneAsync(id, await users.CurrentAsync(user, ct), comment, ct));
 
         // ---------------------------------------------------------------- Umlauf-Vermerk (E5)
-        api.MapPost("/issues", (IssueCreateRequest req, IssueService svc, ClaimsPrincipal user, CancellationToken ct) =>
-            svc.CreateAsync(req, UserName(user), ct));
+        api.MapPost("/issues", async (IssueCreateRequest req, IssueService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer | PdmRole.Reviewer, "Ausgaben vermerken", ct);
+            return await svc.CreateAsync(req, UserName(user), ct);
+        });
 
         api.MapGet("/issues/recipients", (IssueService svc, CancellationToken ct) => svc.RecipientsAsync(ct));
 
@@ -262,11 +312,15 @@ public static class PdmApi
 
         api.MapGet("/articles/{id:guid}/relations", (Guid id, RelationService svc, CancellationToken ct) => svc.ForArticleAsync(id, ct));
 
-        api.MapPost("/relations", (RelationCreateRequest req, RelationService svc, ClaimsPrincipal user, CancellationToken ct) =>
-            svc.CreateAsync(req, UserName(user), ct));
-
-        api.MapDelete("/relations/{id:guid}", async (Guid id, RelationService svc, ClaimsPrincipal user, CancellationToken ct) =>
+        api.MapPost("/relations", async (RelationCreateRequest req, RelationService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
         {
+            await users.RequireAsync(user, PdmRole.Designer, "Verknüpfen", ct);
+            return await svc.CreateAsync(req, UserName(user), ct);
+        });
+
+        api.MapDelete("/relations/{id:guid}", async (Guid id, RelationService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer, "Verknüpfung lösen", ct);
             await svc.DeleteAsync(id, UserName(user), ct);
             return Results.NoContent();
         });
@@ -283,16 +337,20 @@ public static class PdmApi
         });
 
         // ---------------------------------------------------------------- Ableitungen und Auftraege (E4)
-        api.MapPost("/derivatives", async (DeriveRequest req, DerivativeService svc, ClaimsPrincipal user, CancellationToken ct) =>
-            (await svc.RequestAsync(req, UserName(user), ct)).Select(DerivativeService.ToInfo).ToList());
+        api.MapPost("/derivatives", async (DeriveRequest req, DerivativeService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer | PdmRole.Reviewer, "Ableiten", ct);
+            return (await svc.RequestAsync(req, UserName(user), ct)).Select(DerivativeService.ToInfo).ToList();
+        });
 
         api.MapGet("/documents/{id:guid}/derivatives", (Guid id, DerivativeService svc, CancellationToken ct) => svc.DerivativesAsync(id, ct));
 
         api.MapGet("/jobs", (Guid? documentId, bool? open, int? take, DerivativeService svc, CancellationToken ct) =>
             svc.JobsAsync(documentId, open == true, take ?? 200, ct));
 
-        api.MapPost("/jobs/{id:guid}/cancel", async (Guid id, DerivativeService svc, ClaimsPrincipal user, CancellationToken ct) =>
+        api.MapPost("/jobs/{id:guid}/cancel", async (Guid id, DerivativeService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
         {
+            await users.RequireAsync(user, PdmRole.Designer | PdmRole.Reviewer, "Aufträge abbrechen", ct);
             await svc.CancelAsync(id, UserName(user), ct);
             return Results.NoContent();
         });

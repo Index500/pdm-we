@@ -20,7 +20,11 @@ public enum LifecycleState { InWork, InReview, Released, Obsolete }
 public enum LifecycleAction { Submit, Reject, Release, Revise, Obsolete }
 
 /// <summary>Statuswechsel fuer ein oder mehrere Dokumente in EINER Transaktion (z. B. Baugruppe mit Teilen freigeben).</summary>
-public sealed record LifecycleRequest(IReadOnlyList<Guid> DocumentIds, LifecycleAction Action, string? Comment = null);
+/// <summary>
+/// Statuswechsel. <see cref="AssignTo"/> (nur bei "Zur Pruefung", E12): Pruefer, der die Aufgabe bekommt (Anmeldename);
+/// ohne Angabe geht sie an alle mit der Rolle Pruefer.
+/// </summary>
+public sealed record LifecycleRequest(IReadOnlyList<Guid> DocumentIds, LifecycleAction Action, string? Comment = null, string? AssignTo = null);
 
 // ------------------------------------------------------------------ Einchecken
 
@@ -516,7 +520,7 @@ public sealed record ServerInfo(string Product, string Version, int ApiLevel, st
 /// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
 public static class PdmApiInfo
 {
-    public const int ApiLevel = 8;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung
+    public const int ApiLevel = 9;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12)
 }
 
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>
@@ -536,7 +540,49 @@ public static class PdmProblemCodes
     public const string Duplicate = "duplicate";
     public const string DrawingsNotReleased = "drawings-not-released";
     public const string NotSupported = "not-supported";
+    public const string Forbidden = "forbidden";
 }
+
+// ------------------------------------------------------------------ Rollen und Aufgaben (Erweiterung E12)
+
+/// <summary>
+/// Rollen (Konzept §5.5). Konstrukteur: einchecken, auschecken, Felder, zur Pruefung, neuer Index. Pruefer: freigeben,
+/// zurueckweisen, ungueltig setzen. Admin: alles, dazu Benutzer und Rollen verwalten.
+/// </summary>
+[Flags]
+public enum PdmRole { None = 0, Designer = 1, Reviewer = 2, Admin = 4 }
+
+/// <summary>Benutzer (Windows-Anmeldung) mit Rollen. Neue Benutzer entstehen bei der ersten Anmeldung.</summary>
+public sealed record UserInfo(string Login, string DisplayName, PdmRole Roles, bool Active, DateTime CreatedAtUtc, DateTime? LastSeenUtc)
+{
+    public bool Has(PdmRole role) => Active && ((Roles & PdmRole.Admin) != 0 || (Roles & role) != 0);
+}
+
+/// <summary>Benutzer anlegen oder Rollen aendern (nur Admin).</summary>
+public sealed record UserSaveRequest(string Login, string? DisplayName, PdmRole Roles, bool Active = true);
+
+public enum WorkTaskKind { Review, Rework }
+
+public enum WorkTaskStatus { Open, Done, Canceled }
+
+/// <summary>
+/// Aufgabe (ToDo): Pruefen (aus "Zur Pruefung") oder Ueberarbeiten (aus "Zurueckweisen"). Zugewiesen an eine Person
+/// (<see cref="AssignedTo"/>) oder an alle mit einer Rolle (<see cref="AssignedRole"/>).
+/// </summary>
+public sealed record WorkTaskInfo(
+    Guid Id,
+    WorkTaskKind Kind,
+    WorkTaskStatus Status,
+    string Title,
+    string? Comment,
+    PdmRole? AssignedRole,
+    string? AssignedTo,
+    string CreatedBy,
+    DateTime CreatedAtUtc,
+    string? DoneBy,
+    DateTime? DoneAtUtc,
+    string? Result,
+    IReadOnlyList<DocumentSummary> Documents);
 
 /// <summary>Gemeinsame JSON-Einstellungen fuer Server und Clients.</summary>
 public static class PdmJson

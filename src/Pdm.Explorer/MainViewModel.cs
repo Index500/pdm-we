@@ -35,6 +35,22 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<DocumentVersionInfo> Versions { get; } = new();
     public ObservableCollection<PropertyRow> Properties { get; } = new();
     public ObservableCollection<FieldRow> Fields { get; } = new();
+    // ---- Benutzer, Rollen, Aufgaben (E12)
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ShowUsersCommand))]
+    private UserInfo? _me;
+
+    [ObservableProperty] private string _meText = "";
+    [ObservableProperty] private string _todoHeader = "ToDo";
+    [ObservableProperty] private int _taskCount;
+    [ObservableProperty] private bool _hasTasks;
+    [ObservableProperty] private int _sidebarTab;
+    public ObservableCollection<TaskRow> Tasks { get; } = new();
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CompleteTaskCommand))]
+    private TaskRow? _selectedTask;
+
     // ---- Umlauf-Vermerk (E5)
     public ObservableCollection<IssueRow> Issues { get; } = new();
     [ObservableProperty] private string? _circulationSummary;
@@ -142,6 +158,9 @@ public sealed partial class MainViewModel : ObservableObject
     private Task StartAsync() => RunAsync("Lade Projekte ...", async () =>
     {
         await CheckServerVersionAsync();
+        await LoadMeAsync();
+        await ReloadTasksAsync();
+        StartTaskPoll();
         await ReloadProjectsAsync(null);
         await SearchCoreAsync();
     });
@@ -418,9 +437,12 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanUnlock))]
     private Task UnlockAsync() => ForEachSelectedAsync("Sperre aufgehoben", d => _client.UnlockAsync(d.Id));
 
-    private bool CanLock() => _selection.Count > 0 && _selection.All(d => d.LockedBy is null && d.State == LifecycleState.InWork);
+    private bool CanLock() => Can(PdmRole.Designer) && _selection.Count > 0 && _selection.All(d => d.LockedBy is null && d.State == LifecycleState.InWork);
 
-    private bool CanUnlock() => _selection.Count > 0 && _selection.All(d => d.LockedBy is not null);
+    private bool CanUnlock() => Can(PdmRole.Designer) && _selection.Count > 0 && _selection.All(d => d.LockedBy is not null);
+
+    /// <summary>Hat der angemeldete Benutzer die Rolle (Admin darf alles)? Vor dem Laden: ja - der Server prueft ohnehin.</summary>
+    private bool Can(PdmRole role) => Me is null || Me.Has(role);
 
     // ------------------------------------------------------------------ Freigabe- und Aenderungswesen
 
@@ -432,6 +454,9 @@ public sealed partial class MainViewModel : ObservableObject
     private Task SubmitAsync() => RunAsync("Zur Prüfung ...", async () =>
     {
         var ids = _selection.Select(d => d.Id).ToList();
+        var reviewers = (await _client.GetUsersAsync()).Where(u => u.Has(PdmRole.Reviewer)).ToList();
+        var dialog = new StateDialog(LifecycleAction.Submit, Describe(_selection), reviewers, Me?.Login ?? "") { Owner = Application.Current.MainWindow };
+        if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
         var plans = await _client.GetTransferPlanAsync(ids, forSubmit: true);
         var todo = plans.Where(p => p.Allowed && p.Values.Count > 0).ToList();
         var written = 0;
@@ -454,10 +479,15 @@ public sealed partial class MainViewModel : ObservableObject
                 }
             }
         }
-        var result = await _client.ChangeStateAsync(LifecycleAction.Submit, ids);
+        var result = await _client.ChangeStateAsync(LifecycleAction.Submit, ids, dialog.Comment, assignTo: dialog.AssignTo);
         await RefreshAfterChangeAsync(result);
-        Status = $"{result.Count} Dokument(e) zur Prüfung gegeben" + (written > 0 ? $", Index und Felder in {written} Datei(en) geschrieben." : ".");
+        await ReloadTasksAsync();
+        Status = $"{result.Count} Dokument(e) zur Prüfung gegeben" + (written > 0 ? $", Index und Felder in {written} Datei(en) geschrieben" : "")
+                 + $" – Prüfaufgabe an {(dialog.AssignTo is { } a ? Texts.ShortUser(a) : "alle Prüfer")}.";
     });
+
+    private static string Describe(IReadOnlyList<DocumentSummary> docs) =>
+        string.Join(", ", docs.Take(4).Select(d => $"{d.Number} {d.FileName}")) + (docs.Count > 4 ? $" und {docs.Count - 4} weitere" : "");
 
     [RelayCommand(CanExecute = nameof(CanReviewAction))]
     private Task RejectAsync() => ChangeStateAsync(LifecycleAction.Reject, "zurückgewiesen");
@@ -471,17 +501,25 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanReleasedAction))]
     private Task ObsoleteAsync() => ChangeStateAsync(LifecycleAction.Obsolete, "auf ungültig gesetzt");
 
-    private bool CanSubmit() => _selection.Count > 0 && _selection.All(d => d.State == LifecycleState.InWork && d.LockedBy is null);
+    private bool CanSubmit() => Can(PdmRole.Designer) && _selection.Count > 0 && _selection.All(d => d.State == LifecycleState.InWork && d.LockedBy is null);
 
-    private bool CanReviewAction() => _selection.Count > 0 && _selection.All(d => d.State == LifecycleState.InReview);
+    private bool CanReviewAction() => Can(PdmRole.Reviewer) && _selection.Count > 0 && _selection.All(d => d.State == LifecycleState.InReview);
 
     private bool CanReleasedAction() => _selection.Count > 0 && _selection.All(d => d.State == LifecycleState.Released);
 
     private Task ChangeStateAsync(LifecycleAction action, string done) => RunAsync("Statuswechsel ...", async () =>
     {
         var ids = _selection.Select(d => d.Id).ToList();
-        var result = await _client.ChangeStateAsync(action, ids);
+        string? comment = null;
+        if (action == LifecycleAction.Reject)
+        {
+            var dialog = new StateDialog(action, Describe(_selection), [], Me?.Login ?? "") { Owner = Application.Current.MainWindow };
+            if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
+            comment = dialog.Comment;
+        }
+        var result = await _client.ChangeStateAsync(action, ids, comment);
         await RefreshAfterChangeAsync(result);
+        await ReloadTasksAsync();
         Status = $"{result.Count} Dokument(e) {done}" + (action == LifecycleAction.Release ? $" (Index {string.Join(", ", result.Select(r => r.Revision).Distinct())})." : ".");
     });
 
@@ -980,6 +1018,98 @@ public sealed partial class MainViewModel : ObservableObject
         DeriveCommand.NotifyCanExecuteChanged();
         TransferFieldsCommand.NotifyCanExecuteChanged();
     }
+
+    // ------------------------------------------------------------------ Benutzer und ToDo (E12)
+
+    private async Task LoadMeAsync()
+    {
+        Me = await _client.GetMeAsync();
+        MeText = $"{Me.DisplayName} · {RoleText(Me.Roles)}";
+        NotifyCommands();
+    }
+
+    private static string RoleText(PdmRole roles)
+    {
+        var names = new List<string>();
+        if ((roles & PdmRole.Admin) != 0) names.Add("Admin");
+        if ((roles & PdmRole.Designer) != 0) names.Add("Konstrukteur");
+        if ((roles & PdmRole.Reviewer) != 0) names.Add("Prüfer");
+        return names.Count == 0 ? "nur lesen" : string.Join(", ", names);
+    }
+
+    private async Task ReloadTasksAsync()
+    {
+        try
+        {
+            var tasks = await _client.GetTasksAsync();
+            var keep = SelectedTask?.Info.Id;
+            Tasks.Clear();
+            foreach (var t in tasks) Tasks.Add(new TaskRow(t));
+            SelectedTask = Tasks.FirstOrDefault(t => t.Info.Id == keep);
+            TaskCount = tasks.Count;
+            HasTasks = tasks.Count > 0;
+            TodoHeader = tasks.Count == 0 ? "ToDo" : $"ToDo ({tasks.Count})";
+        }
+        catch (Exception) { /* ToDo ist Zusatz, darf den Explorer nicht stoeren */ }
+    }
+
+    /// <summary>Benachrichtigung: jede Minute den Zaehler pruefen; neue Aufgaben werden geladen und gemeldet.</summary>
+    private readonly System.Windows.Threading.DispatcherTimer _taskPoll = new() { Interval = TimeSpan.FromMinutes(1) };
+
+    private void StartTaskPoll()
+    {
+        if (_taskPoll.IsEnabled) return;
+        _taskPoll.Tick += async (_, _) =>
+        {
+            try
+            {
+                var count = await _client.GetTaskCountAsync();
+                if (count == TaskCount) return;
+                var more = count > TaskCount;
+                await ReloadTasksAsync();
+                if (more) Status = $"Neue Aufgabe in der ToDo-Liste ({count} offen).";
+            }
+            catch (Exception) { }
+        };
+        _taskPoll.Start();
+    }
+
+    /// <summary>Aufgabe gewaehlt: ihre Dokumente in der Liste zeigen (zum Pruefen bzw. Ueberarbeiten).</summary>
+    partial void OnSelectedTaskChanged(TaskRow? value)
+    {
+        if (value is null) return;
+        Documents.Clear();
+        foreach (var d in value.Info.Documents) Documents.Add(new DocumentRow(d));
+        Selected = Documents.FirstOrDefault();
+        Status = $"{value.KindText}: {value.Info.Title}" + (value.Info.Comment is { } c ? $" – {c}" : "");
+        _ = LoadThumbnailsAsync(Documents.ToList());
+    }
+
+    [RelayCommand]
+    private void ShowTodo() => SidebarTab = 1;
+
+    [RelayCommand(CanExecute = nameof(HasTask))]
+    private Task CompleteTaskAsync() => RunAsync("Erledige Aufgabe ...", async () =>
+    {
+        var task = SelectedTask!.Info;
+        if (MessageBox.Show($"Aufgabe „{task.Title}“ als erledigt markieren?", "PDM W+E", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        await _client.CompleteTaskAsync(task.Id);
+        await ReloadTasksAsync();
+        Status = $"Aufgabe erledigt: {task.Title}";
+    });
+
+    private bool HasTask() => SelectedTask is not null;
+
+    [RelayCommand(CanExecute = nameof(IsAdmin))]
+    private Task ShowUsersAsync() => RunAsync("Lade Benutzer ...", async () =>
+    {
+        var window = new UsersWindow(_client, await _client.GetUsersAsync()) { Owner = Application.Current.MainWindow };
+        window.ShowDialog();
+        await LoadMeAsync();
+        Status = "Benutzer und Rollen aktualisiert.";
+    });
+
+    private bool IsAdmin() => Me is { } m && m.Active && (m.Roles & PdmRole.Admin) != 0;
 
     // ------------------------------------------------------------------ Felder uebertragen (E6)
 

@@ -25,7 +25,7 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 | [src/HiCad.PdmSpike](src/HiCad.PdmSpike/README.md) | Technischer Spike HiCAD 2026 inkl. Prüfprotokoll |
 | [src/Inventor.PdmSpike](src/Inventor.PdmSpike/README.md) | Technischer Spike Inventor 2025 inkl. Prüfprotokoll |
 
-## Stand (13.11.2026, Version 0.12.0)
+## Stand (14.11.2026, Version 0.13.0)
 
 - Konzept v0.3, beide CAD-Anbindungen technisch nachgewiesen
 - **Phase 1 (Kern & Tresor) begonnen:** Server mit Datenmodell, inhaltsadressiertem Tresor, transaktionalem Check-in, Versionen, Referenzen „wie gespeichert“, Verwendungsnachweis, Sperren, Nummernkreisen und Protokoll. Rauchtest mit Windows-Anmeldung und echten Inventor-Dateien bestanden.
@@ -41,7 +41,8 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 - **Neues Design:** Explorer im Stil des Wagner-ERP (warmes Off-White, Engineering-Tiefblau), Theme in `src/Pdm.Explorer/Theme.xaml`.
 - **Umlauf-Vermerk (E5, Version 0.10.0):** Ausgaben (PDF an Fertigung, Kunde …) werden beim Ausgeben aus dem PDM vermerkt oder nachgetragen. Nach einem neuen Index zeigt das PDM, wer noch den alten Stand hat („Fertigung hat noch Index 001“); Liste „überholte Ausgaben“. Zeichnungsliste je Projekt in eure Excel-Vorlage.
 - **Felder übertragen (E6, Version 0.11.0):** Projektnummer, Kunde, Projektbezeichnung, Benennung, Sachnummer und Konstrukteur aus dem PDM per Knopfdruck in die Inventor-iProperties der Dateien im Auftragsordner schreiben und neu einchecken. „Zur Prüfung“ schreibt zusätzlich den kommenden Index in den Schriftkopf (Entscheidung 14); Freigabedatum und -person stehen im PDF-Stempel.
-- **154 Tests grün** (100 Server-E2E, 31 Windows-Client, 6 Worker, 17 Setup), Build ohne Warnungen.
+- **Rollen und ToDo (E12, Version 0.13.0):** Rollen Konstrukteur, Prüfer, Admin (erster angemeldeter Benutzer wird Admin). „Zur Prüfung“ erzeugt eine Prüfaufgabe, Zurückweisen eine Aufgabe „Überarbeiten“; ToDo-Liste mit Zähler im Explorer, Benutzerverwaltung für den Admin.
+- **158 Tests grün** (104 Server-E2E, 31 Windows-Client, 6 Worker, 17 Setup), Build ohne Warnungen.
 
 ## Bauen, testen, starten
 
@@ -81,6 +82,8 @@ Die Spikes werden separat mit dem Compiler des .NET Frameworks gebaut (`build.ps
 | `GET` | `/api/documents/{id}/drawings` | Zeichnungen eines Modells bzw. Modelle einer Zeichnung, mit „aktuell“ und Hauptmodell |
 | `GET` | `/api/documents/{id}/sheets?version=` | Blätter einer Zeichnung |
 | `GET`/`PUT` | `/api/articles`, `/api/articles/{id}` | Artikel suchen, mit Dokumenten, Zeichnungen und Verwendung anzeigen, Stammdaten ändern |
+| `GET`/`PUT` | `/api/me`, `/api/users` | Angemeldeter Benutzer mit Rollen; Benutzer und Rollen verwalten (Admin) |
+| `GET`/`POST` | `/api/tasks`, `/api/tasks/count`, `/api/tasks/{id}/done` | Meine Aufgaben (ToDo), Zähler, von Hand erledigen |
 | `POST` | `/api/documents/transfer-plan` | Welche PDM-Felder je Dokument in die Datei übertragen werden müssen (E6) |
 | `POST`/`GET` | `/api/issues`, `/api/documents/{id}/issues`, `/api/issues/outstanding`, `/api/issues/recipients` | Ausgabe vermerken, Umlauf eines Dokuments, überholte Ausgaben, Empfänger-Vorschläge |
 | `GET` | `/api/projects/{id}/drawing-list` | Zeichnungsliste eines Projekts |

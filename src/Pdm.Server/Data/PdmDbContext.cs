@@ -20,6 +20,9 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
     public DbSet<StructureItem> StructureItems => Set<StructureItem>();
     public DbSet<Relation> Relations => Set<Relation>();
     public DbSet<Issue> Issues => Set<Issue>();
+    public DbSet<PdmUser> Users => Set<PdmUser>();
+    public DbSet<WorkTask> Tasks => Set<WorkTask>();
+    public DbSet<WorkTaskDocument> TaskDocuments => Set<WorkTaskDocument>();
 
     public DbSet<Job> Jobs => Set<Job>();
 
@@ -146,6 +149,40 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.HasIndex(x => x.MainDocumentId).IsUnique();
             e.Property(x => x.LibraryKey).HasMaxLength(256);
             e.HasIndex(x => x.LibraryKey).IsUnique();
+        });
+
+        b.Entity<PdmUser>(e =>
+        {
+            e.ToTable("users");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Login).HasMaxLength(128).IsRequired();
+            e.Property(x => x.LoginKey).HasMaxLength(128).IsRequired();
+            e.HasIndex(x => x.LoginKey).IsUnique();
+            e.Property(x => x.DisplayName).HasMaxLength(128);
+        });
+
+        b.Entity<WorkTask>(e =>
+        {
+            e.ToTable("tasks");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Title).HasMaxLength(256).IsRequired();
+            e.Property(x => x.Comment).HasMaxLength(1024);
+            e.Property(x => x.AssignedTo).HasMaxLength(128);
+            e.Property(x => x.CreatedBy).HasMaxLength(128);
+            e.Property(x => x.DoneBy).HasMaxLength(128);
+            e.Property(x => x.Result).HasMaxLength(256);
+            e.HasIndex(x => x.Status);
+            e.HasMany(x => x.Documents).WithOne().HasForeignKey(d => d.TaskId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<WorkTaskDocument>(e =>
+        {
+            e.ToTable("task_documents");
+            e.HasKey(x => new { x.TaskId, x.DocumentId });
+            e.HasIndex(x => x.DocumentId);
+            e.HasOne(x => x.Document).WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<Issue>(e =>

@@ -26,6 +26,16 @@ public static class Texts
 
     public static string Relation(RelationType type) => RelationTypes.Text(type);
 
+    /// <summary>"Konstrukteur, Prüfer" (bzw. mit anderem Trenner, z. B. " oder ").</summary>
+    public static string Roles(PdmRole roles, string separator = ", ")
+    {
+        var names = new List<string>();
+        if ((roles & PdmRole.Designer) != 0) names.Add("Konstrukteur");
+        if ((roles & PdmRole.Reviewer) != 0) names.Add("Prüfer");
+        if ((roles & PdmRole.Admin) != 0) names.Add("Admin");
+        return names.Count == 0 ? "keine" : string.Join(separator, names);
+    }
+
     public static string Action(LifecycleAction action) => action switch
     {
         LifecycleAction.Submit => "Zur Prüfung",
