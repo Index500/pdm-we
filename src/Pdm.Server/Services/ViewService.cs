@@ -118,6 +118,24 @@ public sealed class ViewService(PdmDbContext db, TimeProvider time, ILogger<View
         return added.Count;
     }
 
+    public const string BookmarkName = "Merkliste";
+
+    /// <summary>Vormerken (E13): in die persoenliche Mappe "Merkliste" des Benutzers (wird bei Bedarf angelegt).</summary>
+    public async Task<int> BookmarkAsync(IReadOnlyList<Guid> documentIds, string user, CancellationToken ct)
+    {
+        var key = UserService.Key(user);
+        var mine = (await db.Collections.Where(c => !c.Shared && c.Name == BookmarkName).ToListAsync(ct))
+            .FirstOrDefault(c => UserService.Key(c.Owner) == key);
+        if (mine is null)
+        {
+            mine = new Collection { Id = Guid.NewGuid(), Name = BookmarkName, Description = "Vorgemerkte Dokumente (persönlich)", Owner = user, Shared = false,
+                CreatedAtUtc = time.GetUtcNow().UtcDateTime };
+            db.Collections.Add(mine);
+            await db.SaveChangesAsync(ct);
+        }
+        return await AddItemsAsync(mine.Id, documentIds, user, ct);
+    }
+
     public async Task<int> RemoveItemsAsync(Guid id, IReadOnlyList<Guid> documentIds, CancellationToken ct)
     {
         var items = await db.CollectionItems.Where(i => i.CollectionId == id && documentIds.Contains(i.DocumentId)).ToListAsync(ct);

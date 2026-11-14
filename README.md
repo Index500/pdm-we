@@ -25,7 +25,7 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 | [src/HiCad.PdmSpike](src/HiCad.PdmSpike/README.md) | Technischer Spike HiCAD 2026 inkl. Prüfprotokoll |
 | [src/Inventor.PdmSpike](src/Inventor.PdmSpike/README.md) | Technischer Spike Inventor 2025 inkl. Prüfprotokoll |
 
-## Stand (14.11.2026, Version 0.14.0)
+## Stand (14.11.2026, Version 0.15.0)
 
 - Konzept v0.3, beide CAD-Anbindungen technisch nachgewiesen
 - **Phase 1 (Kern & Tresor) begonnen:** Server mit Datenmodell, inhaltsadressiertem Tresor, transaktionalem Check-in, Versionen, Referenzen „wie gespeichert“, Verwendungsnachweis, Sperren, Nummernkreisen und Protokoll. Rauchtest mit Windows-Anmeldung und echten Inventor-Dateien bestanden.
@@ -43,7 +43,8 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 - **Felder übertragen (E6, Version 0.11.0):** Projektnummer, Kunde, Projektbezeichnung, Benennung, Sachnummer und Konstrukteur aus dem PDM per Knopfdruck in die Inventor-iProperties der Dateien im Auftragsordner schreiben und neu einchecken. „Zur Prüfung“ schreibt zusätzlich den kommenden Index in den Schriftkopf (Entscheidung 14); Freigabedatum und -person stehen im PDF-Stempel.
 - **Rollen und ToDo (E12, Version 0.13.0):** Rollen Konstrukteur, Prüfer, Admin (erster angemeldeter Benutzer wird Admin). „Zur Prüfung“ erzeugt eine Prüfaufgabe, Zurückweisen eine Aufgabe „Überarbeiten“; ToDo-Liste mit Zähler im Explorer, Benutzerverwaltung für den Admin.
 - **Klassen, Ansichten, Mappen (E11, Version 0.14.0):** Klasse „Blechteil“ mit Material, Dicke, Oberfläche (automatisch für Blechteile), gespeicherte Ansichten mit Filtern und Spalten („Offene Freigaben“), Mappen als freie Sammlungen („Wiederholteile“).
-- **162 Tests grün** (108 Server-E2E, 31 Windows-Client, 6 Worker, 17 Setup), Build ohne Warnungen.
+- **Arbeitsbereich, Hinweise, Vorlagen (E13, Version 0.15.0):** ⚠ an Dokumenten (Zeichnung zeigt alten Modellstand, Ableitung veraltet, Feld weicht ab), Fenster „Arbeitsbereich“ (lokal geändert / neu / veraltet / fehlt), „Vormerken“ auf die Merkliste, „Neu aus Vorlage“ mit Projektnummer.
+- **166 Tests grün** (112 Server-E2E, 31 Windows-Client, 6 Worker, 17 Setup), Build ohne Warnungen.
 
 ## Bauen, testen, starten
 
@@ -83,6 +84,7 @@ Die Spikes werden separat mit dem Compiler des .NET Frameworks gebaut (`build.ps
 | `GET` | `/api/documents/{id}/drawings` | Zeichnungen eines Modells bzw. Modelle einer Zeichnung, mit „aktuell“ und Hauptmodell |
 | `GET` | `/api/documents/{id}/sheets?version=` | Blätter einer Zeichnung |
 | `GET`/`PUT` | `/api/articles`, `/api/articles/{id}` | Artikel suchen, mit Dokumenten, Zeichnungen und Verwendung anzeigen, Stammdaten ändern |
+| `GET`/`POST` | `/api/documents/workspace?folder=…`, `/api/bookmarks` | Stand der Dokumente eines Auftragsordners für den Abgleich, Vormerken |
 | `GET`/`PUT` | `/api/classes`, `/api/documents/{id}/class` | Klassen mit Feldern (Admin), Klasse eines Dokuments |
 | `GET`/`PUT`/`DELETE` | `/api/views`, `/api/collections`, `/api/collections/{id}/add\|remove` | Gespeicherte Ansichten, Mappen |
 | `GET`/`PUT` | `/api/me`, `/api/users` | Angemeldeter Benutzer mit Rollen; Benutzer und Rollen verwalten (Admin) |

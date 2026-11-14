@@ -100,6 +100,16 @@ public sealed class PdmClient(HttpClient http)
         return GetAsync<IReadOnlyList<DocumentSummary>>(url, ct);
     }
 
+    // ------------------------------------------------------------------ Arbeitsbereich, Merkliste (E13)
+
+    /// <summary>Stand aller Dokumente unter einem Ordner (z. B. "25031 - Autohaus ...") fuer den Abgleich mit den lokalen Dateien.</summary>
+    public Task<IReadOnlyList<WorkspaceEntry>> GetWorkspaceAsync(string folder, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<WorkspaceEntry>>("api/documents/workspace?folder=" + Uri.EscapeDataString(folder), ct);
+
+    /// <summary>Vormerken: in die persoenliche Mappe "Merkliste".</summary>
+    public async Task<int> BookmarkAsync(IEnumerable<Guid> documentIds, CancellationToken ct = default) =>
+        (await PostAsync<CountResult>("api/bookmarks", new CollectionItemsRequest(documentIds.ToList()), ct).ConfigureAwait(false)).Added;
+
     // ------------------------------------------------------------------ Klassen, Ansichten, Mappen (E11)
 
     public Task<IReadOnlyList<ClassInfo>> GetClassesAsync(CancellationToken ct = default) => GetAsync<IReadOnlyList<ClassInfo>>("api/classes", ct);

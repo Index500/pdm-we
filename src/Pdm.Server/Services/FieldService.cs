@@ -39,6 +39,38 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
         return result;
     }
 
+    /// <summary>
+    /// Dokumente, bei denen ein gepflegter PDM-Wert (aus Projekt oder von Hand) nicht in der Datei steht (E13, ⚠ in der Liste).
+    /// Werte aus dem PDM selbst (Konstrukteur, Index ...) zaehlen hier nicht, sonst traegt fast jedes Dokument ein ⚠.
+    /// </summary>
+    public async Task<HashSet<Guid>> MismatchesAsync(IReadOnlyList<Document> docs, CancellationToken ct)
+    {
+        var result = new HashSet<Guid>();
+        var candidates = docs.Where(d => d.CadSystem == CadSystem.Inventor).ToList();
+        if (candidates.Count == 0) return result;
+        var ids = candidates.Select(d => d.Id).ToList();
+        var props = await db.DocumentVersions.AsNoTracking()
+            .Where(v => ids.Contains(v.DocumentId))
+            .Join(db.Documents, v => v.DocumentId, d => d.Id, (v, d) => new { v.DocumentId, v.VersionNumber, d.LatestVersion, v.Properties })
+            .Where(x => x.VersionNumber == x.LatestVersion)
+            .ToDictionaryAsync(x => x.DocumentId, x => x.Properties, ct);
+        var defs = (await DefinitionsAsync(ct)).Where(d => d.Source != FieldSource.Pdm && d.InventorTarget is not null).ToList();
+        foreach (var doc in candidates)
+        {
+            var fileProps = props.GetValueOrDefault(doc.Id) ?? new Dictionary<string, string>();
+            foreach (var def in defs.Where(d => d.ClassId is null || d.ClassId == doc.ClassId))
+            {
+                var (value, _) = Resolve(def, doc, NextRevision);
+                if (value is not null && !string.Equals(Norm(value), Norm(FileValue(def, fileProps)), StringComparison.Ordinal))
+                {
+                    result.Add(doc.Id);
+                    break;
+                }
+            }
+        }
+        return result;
+    }
+
     public async Task<IReadOnlyList<DocumentFieldInfo>> SetAsync(Guid documentId, SetFieldsRequest req, string user, CancellationToken ct)
     {
         var doc = await db.Documents.FirstOrDefaultAsync(d => d.Id == documentId, ct) ?? throw PdmException.NotFound("Dokument nicht gefunden.");

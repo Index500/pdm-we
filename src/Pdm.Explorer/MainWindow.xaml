@@ -86,6 +86,13 @@
                 <Button Style="{StaticResource ToolButton}" Tag="&#xE8AB;" Content="Felder übertragen" Command="{Binding TransferFieldsCommand}"
                         ToolTip="PDM-Felder (Projekt, Kunde, Benennung …) in die Inventor-Dateien im Auftragsordner schreiben und neu einchecken" />
                 <Button Style="{StaticResource ToolButton}" Tag="&#xE896;" Content="Herunterladen …" Command="{Binding DownloadCommand}" />
+                <Button Style="{StaticResource ToolButton}" Tag="&#xE734;" Content="Vormerken" Command="{Binding BookmarkCommand}"
+                        ToolTip="Markierte Dokumente auf die persönliche Merkliste (Reiter „Mappen“)" />
+                <Rectangle Style="{StaticResource ToolSeparator}" />
+                <Button Style="{StaticResource ToolButton}" Tag="&#xE8B7;" Content="Arbeitsbereich" Command="{Binding ShowWorkspaceCommand}"
+                        ToolTip="Auftragsordner des Projekts mit dem PDM vergleichen: lokal geändert, neu, veraltet" />
+                <Button Style="{StaticResource ToolButton}" Tag="&#xE8A5;" Content="Neu aus Vorlage …" Command="{Binding NewFromTemplateCommand}"
+                        ToolTip="Neue Datei aus einer Vorlage mit der nächsten Projektnummer anlegen und einchecken" />
                 <Button x:Name="DeriveButton" Style="{StaticResource ToolButton}" Tag="&#xE749;" Click="DeriveButton_Click"
                         ToolTip="PDF, DWG, STEP oder DXF-Abwicklung für die markierten Dokumente erzeugen lassen (Worker mit Inventor)">
                     <StackPanel Orientation="Horizontal">
@@ -257,6 +264,14 @@
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="⚠" Width="34" SortMemberPath="Summary.Hints">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="&#xE7BA;" Style="{StaticResource Icon}" Foreground="{StaticResource Accent}" ToolTip="{Binding HintText}"
+                                                       Visibility="{Binding HintText, Converter={StaticResource NullToVisibility}}" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
                                 <DataGridTemplateColumn Header="Nummer" Width="86" SortMemberPath="Summary.Number">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
@@ -383,6 +398,13 @@
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE724;" Style="{StaticResource Icon}" FontSize="12" Foreground="{StaticResource MutedFg}" Margin="0,0,7,0" />
                                 <TextBlock Text="{Binding CirculationSummary}" FontSize="12" TextWrapping="Wrap" MaxWidth="560" />
+                            </StackPanel>
+                        </Border>
+                        <Border CornerRadius="5" Padding="9,5" Margin="0,6,0,0" HorizontalAlignment="Left" Background="{StaticResource AccentSoft}"
+                                Visibility="{Binding CurrentHint, Converter={StaticResource NullToVisibility}}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE7BA;" Style="{StaticResource Icon}" FontSize="12" Foreground="{StaticResource Accent}" Margin="0,0,7,0" VerticalAlignment="Top" />
+                                <TextBlock Text="{Binding CurrentHint}" FontSize="12" TextWrapping="Wrap" MaxWidth="560" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

@@ -44,7 +44,7 @@ public static class PdmApi
 
         // ---------------------------------------------------------------- Dokumente
         api.MapGet("/documents", async (string? q, string? folder, Guid? projectId, int? take, string? state, string? kind, Guid? classId,
-            Guid? collectionId, bool? lockedOnly, PdmDbContext db, CancellationToken ct) =>
+            Guid? collectionId, bool? lockedOnly, PdmDbContext db, FieldService fields, CancellationToken ct) =>
         {
             var query = db.Documents.AsNoTracking().Include(d => d.Project).Include(d => d.Article).Include(d => d.Class).AsQueryable();
             if (projectId is not null) query = query.Where(d => d.ProjectId == projectId);
@@ -73,10 +73,11 @@ public static class PdmApi
                 query = query.Where(d => d.PathKey.StartsWith(prefix));
             }
             var docs = await query.OrderBy(d => d.FolderPath).ThenBy(d => d.FileName).Take(Math.Clamp(take ?? 200, 1, 1000)).ToListAsync(ct);
-            return docs.Select(ToSummary).ToList();
+            var hints = await HintService.ComputeAsync(db, fields, docs, ct);                    // E13: ⚠ in der Liste
+            return docs.Select(d => ToSummary(d) with { Hints = hints.GetValueOrDefault(d.Id) }).ToList();
         });
 
-        api.MapGet("/documents/{id:guid}", async (Guid id, PdmDbContext db, CancellationToken ct) =>
+        api.MapGet("/documents/{id:guid}", async (Guid id, PdmDbContext db, FieldService fields, CancellationToken ct) =>
         {
             var doc = await db.Documents.AsNoTracking()
                           .Include(d => d.Project).Include(d => d.Article).Include(d => d.Class)
@@ -89,7 +90,8 @@ public static class PdmApi
                 v.References.Select(r => new ReferenceInfo(r.ChildVersion!.DocumentId, r.ChildVersion.Document!.FolderPath,
                     r.ChildVersion.Document.FileName, r.ChildVersion.VersionNumber)).OrderBy(r => r.FileName).ToList(),
                 v.ReleasedRevision, v.PreviewHash)).ToList();
-            return new DocumentDetail(ToSummary(doc), versions);
+            var hints = await HintService.ComputeAsync(db, fields, [doc], ct);
+            return new DocumentDetail(ToSummary(doc) with { Hints = hints.GetValueOrDefault(doc.Id) }, versions);
         });
 
         // Vorschaubild (PNG) der neuesten oder einer bestimmten Version
@@ -166,6 +168,26 @@ public static class PdmApi
         api.MapGet("/fields", async (FieldService fields, CancellationToken ct) =>
             (await fields.DefinitionsAsync(ct)).Select(f => new FieldDefinitionInfo(f.Key, f.Label, f.Level, f.Source, f.SourceField, f.InventorTarget, f.HiCadTarget, f.SortOrder,
                 f.ClassId, f.Type, f.Options, f.Required)).ToList());
+
+        // ---------------------------------------------------------------- Arbeitsbereich, Merkliste (E13)
+        // Stand aller Dokumente unter einem Ordner (z. B. dem Auftragsordner) fuer den Abgleich mit den lokalen Dateien
+        api.MapGet("/documents/workspace", async (string folder, PdmDbContext db, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(folder)) throw PdmException.BadRequest("Ordner angeben.");
+            var prefix = (Document.NormalizeFolder(folder) + "/").ToUpperInvariant();
+            var exact = Document.NormalizeFolder(folder).ToUpperInvariant();
+            return await (
+                    from d in db.Documents.AsNoTracking()
+                    where d.PathKey.StartsWith(prefix)
+                    join v in db.DocumentVersions on new { Id = d.Id, N = d.LatestVersion } equals new { Id = v.DocumentId, N = v.VersionNumber }
+                    orderby d.FolderPath, d.FileName
+                    select new WorkspaceEntry(d.Id, d.Number, d.FolderPath, d.FileName, v.VersionNumber, v.BlobHash, v.Size, v.CreatedAtUtc, d.State, d.LockedBy))
+                .Take(20000).ToListAsync(ct);
+        });
+
+        // Vormerken: persoenliche Mappe "Merkliste" (wird bei Bedarf angelegt)
+        api.MapPost("/bookmarks", async (CollectionItemsRequest req, ViewService svc, ClaimsPrincipal user, CancellationToken ct) =>
+            new { added = await svc.BookmarkAsync(req.DocumentIds, UserName(user), ct) });
 
         // ---------------------------------------------------------------- Klassen, Ansichten, Mappen (E11)
         api.MapGet("/classes", (ClassService svc, CancellationToken ct) => svc.ListAsync(ct));

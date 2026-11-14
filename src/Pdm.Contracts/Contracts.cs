@@ -110,7 +110,21 @@ public sealed record DocumentSummary(
     Guid? ArticleId = null,
     string? ArticleNumber = null,
     Guid? ClassId = null,
-    string? ClassName = null);
+    string? ClassName = null,
+    DocumentHint Hints = DocumentHint.None);
+
+/// <summary>
+/// Hinweise an einem Dokument (E13, ⚠ in den Listen): Zeichnung zeigt einen alten Modellstand, Ableitungen sind veraltet,
+/// ein PDM-Feld weicht von der Datei ab.
+/// </summary>
+[Flags]
+public enum DocumentHint { None = 0, DrawingOutdated = 1, DerivativeOutdated = 2, FieldMismatch = 4 }
+
+/// <summary>
+/// Stand eines Dokuments fuer den Abgleich mit dem Arbeitsbereich (E13): neueste Version mit Inhalt (Hash) und Zeitpunkt.
+/// </summary>
+public sealed record WorkspaceEntry(Guid DocumentId, string Number, string FolderPath, string FileName, int Version, string BlobHash, long Size,
+    DateTime VersionCreatedAtUtc, LifecycleState State, string? LockedBy);
 
 public sealed record ReferenceInfo(Guid DocumentId, string FolderPath, string FileName, int Version);
 
@@ -533,7 +547,7 @@ public sealed record ServerInfo(string Product, string Version, int ApiLevel, st
 /// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
 public static class PdmApiInfo
 {
-    public const int ApiLevel = 10;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11)
+    public const int ApiLevel = 11;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11), 11: Arbeitsbereich, Hinweise (E13)
 }
 
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>

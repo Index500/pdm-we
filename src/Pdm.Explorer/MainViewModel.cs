@@ -158,7 +158,11 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Dokument im Detailbereich (Kopf mit Nummer, Status-Etikett, Index ...); null bei Bibliotheksartikeln.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(LinkDocumentCommand), nameof(IssueCommand), nameof(RecordIssueCommand))]
+    [NotifyPropertyChangedFor(nameof(CurrentHint))]
     private DocumentSummary? _currentDoc;
+
+    /// <summary>Hinweis (E13) im Detailkopf; leer = keiner.</summary>
+    public string CurrentHint => CurrentDoc is { } d ? Texts.Hints(d.Hints) : "";
     [ObservableProperty] private ImageSource? _preview;
     [ObservableProperty] private string _previewHint = "";
 
@@ -181,6 +185,8 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnSelectedProjectChanged(ProjectItem? value)
     {
         EditProjectCommand.NotifyCanExecuteChanged();
+        ShowWorkspaceCommand.NotifyCanExecuteChanged();
+        NewFromTemplateCommand.NotifyCanExecuteChanged();
         ExportDrawingListCommand.NotifyCanExecuteChanged();
         if (!_suppressProjectSearch && value is not null) SearchCommand.Execute(null);
     }
@@ -1059,7 +1065,76 @@ public sealed partial class MainViewModel : ObservableObject
         DeriveCommand.NotifyCanExecuteChanged();
         TransferFieldsCommand.NotifyCanExecuteChanged();
         RemoveFromCollectionCommand.NotifyCanExecuteChanged();
+        BookmarkCommand.NotifyCanExecuteChanged();
     }
+
+    // ------------------------------------------------------------------ Arbeitsbereich, Merkliste, Vorlagen (E13)
+
+    [RelayCommand(CanExecute = nameof(HasSelection))]
+    private Task BookmarkAsync() => RunAsync("Merke vor ...", async () =>
+    {
+        var added = await _client.BookmarkAsync(_selection.Select(d => d.Id));
+        await ReloadCollectionsAsync(SelectedCollection?.Id);
+        Status = $"{added} Dokument(e) vorgemerkt (Reiter „Mappen“ → Merkliste)" + (added < _selection.Count ? $", {_selection.Count - added} waren schon drauf." : ".");
+    });
+
+    private bool HasSelection() => _selection.Count > 0;
+
+    /// <summary>Auftragsordner des gewaehlten Projekts (aus den Arbeitsbereichen in client.json); Meldung, wenn er fehlt.</summary>
+    private string? OrderFolderOrMessage()
+    {
+        var project = SelectedProject?.Project;
+        if (project is null) { Status = "Bitte zuerst links ein Projekt wählen."; return null; }
+        var folder = LocalWorkspace.FindOrderFolder(project.Number);
+        if (folder is null)
+        {
+            MessageBox.Show($"Den Auftragsordner zu Projekt {project.Number} gibt es auf diesem Rechner nicht (gesucht in: {string.Join("; ", LocalWorkspace.Roots())}).",
+                "PDM W+E", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        return folder;
+    }
+
+    [RelayCommand(CanExecute = nameof(HasProject))]
+    private async Task ShowWorkspaceAsync()
+    {
+        if (OrderFolderOrMessage() is not { } folder) return;
+        var window = new WorkspaceWindow(_client, folder) { Owner = Application.Current.MainWindow };
+        window.ShowDialog();
+        if (window.CheckedIn) await RunAsync("Aktualisiere ...", SearchCoreAsync);
+    }
+
+    /// <summary>Neue Datei aus Vorlage: naechste Projektnummer als Name (z. B. 25031_01.sza), in den Auftragsordner, einchecken, oeffnen.</summary>
+    [RelayCommand(CanExecute = nameof(HasProject))]
+    private Task NewFromTemplateAsync() => RunAsync("Neu aus Vorlage ...", async () =>
+    {
+        if (OrderFolderOrMessage() is not { } folder) return;
+        var project = SelectedProject!.Project!;
+        var dialog = new TemplateDialog(folder) { Owner = Application.Current.MainWindow };
+        if (dialog.ShowDialog() != true || dialog.Chosen is not { } template) { Status = "Abgebrochen."; return; }
+        var targetFolder = string.IsNullOrEmpty(dialog.SubFolder) ? folder : Path.Combine(folder, dialog.SubFolder);
+        if (!Path.GetFullPath(targetFolder).StartsWith(folder, StringComparison.OrdinalIgnoreCase)) { Status = "Unterordner muss im Auftragsordner liegen."; return; }
+        Directory.CreateDirectory(targetFolder);
+        string target;
+        do
+        {
+            var number = await _client.NextNumberAsync(project.Number);
+            target = Path.Combine(targetFolder, number + Path.GetExtension(template.Path).ToLowerInvariant());
+        } while (File.Exists(target));
+        File.Copy(template.Path, target);
+        File.SetAttributes(target, File.GetAttributes(target) & ~FileAttributes.ReadOnly);
+        var root = Path.GetDirectoryName(folder)!;
+        var summary = await Task.Run(async () =>
+        {
+            var plan = WorkspaceCheckIn.Prepare(root, [target]);
+            return await plan.Builder.ExecuteAsync(_client, $"Neu aus Vorlage „{template.Name}“");
+        });
+        await SearchCoreAsync();
+        var created = summary.Result.Files.First();
+        var row = Documents.FirstOrDefault(d => d.Id == created.DocumentId);
+        if (row is not null) Selected = row;
+        Status = $"{Path.GetFileName(target)} aus „{template.Name}“ angelegt und als {created.DocumentNumber} eingecheckt.";
+        if (dialog.OpenAfter) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true });
+    });
 
     // ------------------------------------------------------------------ Klassen, Ansichten, Mappen (E11)
 

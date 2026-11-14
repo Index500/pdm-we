@@ -103,6 +103,16 @@ public static class Texts
 
     public static string Quantity(decimal q) => q.ToString("0.###", System.Globalization.CultureInfo.CurrentCulture);
 
+    /// <summary>Hinweise (E13) als Satz, z. B. "Zeichnung zeigt einen alten Modellstand".</summary>
+    public static string Hints(DocumentHint h)
+    {
+        var parts = new List<string>();
+        if ((h & DocumentHint.DrawingOutdated) != 0) parts.Add("Zeichnung zeigt einen alten Modellstand – Zeichnung in Inventor aktualisieren und einchecken");
+        if ((h & DocumentHint.DerivativeOutdated) != 0) parts.Add("Ableitungen sind veraltet – neu ableiten");
+        if ((h & DocumentHint.FieldMismatch) != 0) parts.Add("PDM-Feld weicht von der Datei ab – „Felder übertragen“");
+        return string.Join(Environment.NewLine, parts);
+    }
+
     public static string Channel(IssueChannel c) => c switch
     {
         IssueChannel.Download => "Download",
@@ -230,6 +240,9 @@ public sealed partial class DocumentRow(DocumentSummary summary) : ObservableObj
     [ObservableProperty] private ImageSource? _thumbnail;
 
     public Guid Id => Summary.Id;
+
+    /// <summary>Hinweis (E13) als Text fuer Tooltip und Detailkopf; leer = kein Hinweis.</summary>
+    public string HintText => Texts.Hints(Summary.Hints);
 }
 
 /// <summary>Eintrag der Projektliste ("Alle Dokumente" hat kein Projekt).</summary>
