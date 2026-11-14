@@ -23,6 +23,8 @@ public sealed class PdmHiCadPlugin : IPlugin, IDisposable
 
     internal PdmSession? Session { get; private set; }
 
+    internal HiCadJobRunner? Jobs { get; private set; }
+
     public string Name => "PDM W+E";
 
     public string Description => "Anbindung an PDM W+E: Stand im PDM, Felder im Schriftkopf, Einchecken, Zur Prüfung";
@@ -54,7 +56,9 @@ public sealed class PdmHiCadPlugin : IPlugin, IDisposable
                           ?? throw new InvalidOperationException("Kein UnconstrainedContext.");
             var server = ClientSettings.ServerUri();
             ConnectionText = "Server " + server;
-            Session = new PdmSession(context, Pdm.Client.PdmClient.CreateWithWindowsLogin(server));
+            var client = Pdm.Client.PdmClient.CreateWithWindowsLogin(server);
+            Session = new PdmSession(context, client);
+            Jobs = new HiCadJobRunner(context, client);
             if (!_hooked)
             {
                 UnconstrainedContext.SceneSaved += OnSceneChanged;

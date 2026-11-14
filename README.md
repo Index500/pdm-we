@@ -25,7 +25,7 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 | [src/HiCad.PdmSpike](src/HiCad.PdmSpike/README.md) | Technischer Spike HiCAD 2026 inkl. Prüfprotokoll |
 | [src/Inventor.PdmSpike](src/Inventor.PdmSpike/README.md) | Technischer Spike Inventor 2025 inkl. Prüfprotokoll |
 
-## Stand (14.11.2026, Version 0.16.0)
+## Stand (14.11.2026, Version 0.17.0)
 
 - Konzept v0.3, beide CAD-Anbindungen technisch nachgewiesen
 - **Phase 1 (Kern & Tresor) begonnen:** Server mit Datenmodell, inhaltsadressiertem Tresor, transaktionalem Check-in, Versionen, Referenzen „wie gespeichert“, Verwendungsnachweis, Sperren, Nummernkreisen und Protokoll. Rauchtest mit Windows-Anmeldung und echten Inventor-Dateien bestanden.
@@ -45,7 +45,8 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 - **Klassen, Ansichten, Mappen (E11, Version 0.14.0):** Klasse „Blechteil“ mit Material, Dicke, Oberfläche (automatisch für Blechteile), gespeicherte Ansichten mit Filtern und Spalten („Offene Freigaben“), Mappen als freie Sammlungen („Wiederholteile“).
 - **Arbeitsbereich, Hinweise, Vorlagen (E13, Version 0.15.0):** ⚠ an Dokumenten (Zeichnung zeigt alten Modellstand, Ableitung veraltet, Feld weicht ab), Fenster „Arbeitsbereich“ (lokal geändert / neu / veraltet / fehlt), „Vormerken“ auf die Merkliste, „Neu aus Vorlage“ mit Projektnummer.
 - **HiCAD-Plugin (E7, Version 0.16.0):** Fenster „PDM W+E“ in HiCAD mit Stand der offenen Szene im PDM, Feldern im Plankopf (PDM gegen Szene), „Felder übernehmen“, „Speichern und einchecken“ (mit Blättern und Szenenattributen) und „Zur Prüfung“ (kommender Index in den Plankopf). Ziele „Szene:_SZNATTRS..“ und **Planinhalt je Blatt** („Blatt:_SZNATTRS04“) über die Standard-Map `SchrFe_ausAttr.dat`. Das Setup installiert das Plugin nach `C:\HiCAD\exe\Plugins\PdmWE` (für Entwickler: `build\Install-HiCadPlugin.ps1`).
-- **172 Tests grün** (115 Server-E2E, 31 Windows-Client, 6 Worker, 20 Setup), Build ohne Warnungen.
+- **HiCAD-Ableitungen (Version 0.17.0):** PDF, DWG (je Blatt, als ZIP) und STEP aus HiCAD-Szenen – bei Freigabe automatisch oder über „Ableitungen“ im Explorer angefordert, erzeugt im HiCAD-Fenster „PDM W+E“ mit „Ableitungen erzeugen“ (HiCAD hat keinen Hintergrundbetrieb). Die Szene wird schreibgeschützt in einem eigenen Szenen-Slot geladen, die eigene Zeichnung bleibt unberührt. PDF über DWG je Blatt und die AutoCAD-Kernkonsole (Papier A4–A0 nach Blattgröße und Blattmaßstab, schwarz-weiß), mit Stempel bzw. ENTWURF wie bei Inventor; freigegebene Stände zusätzlich im Auftragsordner. Gemeinsame Teile mit dem Inventor-Worker in `src/Pdm.Derivatives`.
+- **176 Tests grün** (117 Server-E2E, 31 Windows-Client, 8 Worker, 20 Setup), Build ohne Warnungen.
 
 ## Bauen, testen, starten
 

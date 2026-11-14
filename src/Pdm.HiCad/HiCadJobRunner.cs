@@ -1,0 +1,219 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using ISD.CAD.Contexts;
+using ISD.CAD.Data;
+using ISD.CAD.IO;
+using Pdm.Client;
+using Pdm.Contracts;
+using Pdm.Derivatives;
+
+namespace Pdm.HiCad;
+
+/// <summary>
+/// Ableitungen aus HiCAD-Szenen (E7): HiCAD hat keinen Hintergrundbetrieb und laesst nur eine Instanz zu, also erzeugt das
+/// Plugin sie in der laufenden HiCAD-Sitzung. Je Auftrag: Dateien "wie gespeichert" aus dem Tresor holen, die Szene
+/// schreibgeschuetzt in einem eigenen Szenen-Slot laden, exportieren (DWG/DXF je Blatt, STEP), den Slot schliessen und zur
+/// Szene des Anwenders zurueck. PDF: DWG je Blatt -> AutoCAD-Kernkonsole -> zusammenfuehren -> Stempel (wie beim Worker).
+/// </summary>
+internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient client)
+{
+    public static readonly DerivativeFormat[] Formats = { DerivativeFormat.Pdf, DerivativeFormat.Dwg, DerivativeFormat.Step };
+
+    public static readonly TimeSpan PlotTimeout = TimeSpan.FromMinutes(5);
+
+    private static string WorkRoot => Path.Combine(PluginLog.Dir, "auftraege");
+
+    public string WorkerName { get; } = "HiCAD-" + Environment.MachineName;
+
+    /// <summary>Wartende Auftraege fuer HiCAD-Szenen (nach Dateiendung, die Auftragsliste kennt das CAD-System nicht).</summary>
+    public async Task<int> CountWaitingAsync()
+    {
+        var jobs = await client.GetJobsAsync(openOnly: true);
+        return jobs.Count(j => j.Status == JobStatus.Queued && j.FileName.EndsWith(".sza", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Alle wartenden HiCAD-Auftraege abarbeiten; liefert je Auftrag eine Zeile fuer die Anzeige.</summary>
+    public async Task<List<string>> RunAllAsync(Action<string> progress)
+    {
+        var done = new List<string>();
+        while (await client.ClaimJobAsync(WorkerName, Formats, cadSystems: new[] { CadSystem.HiCad }) is { } work)
+        {
+            progress($"{work.DocumentNumber} {work.FileName}: {work.Format} ...");
+            done.Add(await RunOneAsync(work, progress));
+        }
+        return done;
+    }
+
+    private async Task<string> RunOneAsync(JobWork work, Action<string> progress)
+    {
+        PluginLog.Info($"Auftrag {work.JobId}: {work.DocumentNumber} {work.FileName} V{work.Version} -> {work.Format} ({work.TargetFileName})");
+        var folder = Path.Combine(WorkRoot, work.JobId.ToString("N"));
+        var ok = false;
+        try
+        {
+            var notes = new List<string>();
+            var root = await DownloadAsync(work, folder);
+            var output = Path.Combine(folder, "ergebnis", work.TargetFileName);
+            Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+
+            var files = ExportInOwnSlot(root, work.Format, output, notes);
+            if (work.Format == DerivativeFormat.Pdf)
+            {
+                files = new List<string> { await PlotPdfAsync(files, output, work, notes, progress) };
+            }
+
+            var result = files.Count > 1 ? DerivativeFiles.Zip(files, output, work.Format) : files[0];
+            if (files.Count > 1) notes.Add($"{files.Count} Blätter: {string.Join(", ", files.Select(Path.GetFileName))}");
+            var hash = FileHash.Sha256(result);
+            var size = new FileInfo(result).Length;
+            if ((await client.GetMissingBlobsAsync(new[] { hash })).Count > 0) await client.UploadBlobAsync(hash, result);
+            if (work.Released && ClientSettings.CopyToOrderFolder()) notes.AddRange(DerivativeFiles.CopyToOrderFolder(work, files, ClientSettings.WorkspaceRoots()));
+            await client.CompleteJobAsync(work.JobId, new JobResult(hash, size, Path.GetFileName(result), "HiCAD " + HiCadVersion(),
+                notes.Count == 0 ? null : string.Join(Environment.NewLine, notes)));
+            foreach (var n in notes) PluginLog.Info("  " + n);
+            PluginLog.Info($"  fertig: {Path.GetFileName(result)} ({size / 1024.0:0} KB)");
+            ok = true;
+            return $"✓ {work.DocumentNumber} {work.Format}: {Path.GetFileName(result)}";
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error($"Auftrag {work.JobId}", ex);
+            try { await client.FailJobAsync(work.JobId, new JobFailure(ex.Message, Retry: false)); }
+            catch (Exception report) { PluginLog.Error("Fehler melden", report); }
+            return $"✗ {work.DocumentNumber} {work.Format}: {ex.Message}";
+        }
+        finally
+        {
+            // bei Fehlern bleibt der Arbeitsordner zur Auswertung stehen (wird beim naechsten Lauf desselben Auftrags ersetzt)
+            if (ok) DerivativeFiles.TryDelete(folder);
+        }
+    }
+
+    /// <summary>Dateien in den Arbeitsordner laden (gleiche Ordnerstruktur wie im Tresor); liefert die Szene.</summary>
+    private async Task<string> DownloadAsync(JobWork work, string folder)
+    {
+        DerivativeFiles.TryDelete(folder);
+        string? root = null;
+        foreach (var f in work.Files)
+        {
+            var path = Path.Combine(folder, "dateien", f.FolderPath.Replace('/', Path.DirectorySeparatorChar), f.FileName);
+            await client.DownloadBlobAsync(f.BlobHash, path);
+            if (!string.Equals(FileHash.Sha256(path), f.BlobHash, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Download von {f.FileName} ist beschädigt.");
+            if (f.IsRoot) root = path;
+        }
+        return root ?? throw new InvalidOperationException("Auftrag ohne Szene.");
+    }
+
+    /// <summary>
+    /// Szene in einem eigenen Slot schreibgeschuetzt laden, exportieren, Slot schliessen, zurueck zur Szene des Anwenders.
+    /// PDF: hier nur die DWGs je Blatt (geplottet wird danach ausserhalb von HiCAD).
+    /// </summary>
+    private List<string> ExportInOwnSlot(string sceneFile, DerivativeFormat format, string output, List<string> notes)
+    {
+        var previous = SceneAccess.ActiveScene(context);
+        Scene? scene = null;
+        try
+        {
+            context.NewSceneSlot("PDM-Ableitung");
+            scene = context.Load(sceneFile, true);
+            if (format == DerivativeFormat.Step)
+            {
+                FileIO.Save(output, new StepExportSettings());
+                return Exists(new List<string> { output });
+            }
+            var files = new List<string>();
+            var dir = Path.GetDirectoryName(output)!;
+            var baseName = Path.GetFileNameWithoutExtension(output);
+            var sheets = SceneAccess.Sheets(scene);
+            foreach (var sheet in sheets)
+            {
+                // DWG je Blatt; fuer die PDF in einen Unterordner (nur Zwischenstand)
+                var name = sheets.Count == 1 ? baseName : $"{baseName}_Blatt{Safe(sheet.Name)}";
+                var target = format == DerivativeFormat.Pdf
+                    ? Path.Combine(dir, "dwg", $"{sheet.Index:00}_{Safe(sheet.Name)}.dwg")
+                    : Path.Combine(dir, name + ".dwg");
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                var scale = SheetScale(scene, sheet);
+                FileIO.Save(target, new DXFDWGSettings { DrawingSheet = sheet.Sheet });
+                if (!File.Exists(target)) { notes.Add($"Blatt {sheet.Name}: keine DWG entstanden (leer?)."); continue; }
+                files.Add(target);
+                if (format == DerivativeFormat.Pdf) _scales[target] = scale;
+                PluginLog.Info($"  Blatt {sheet.Name}: {Path.GetFileName(target)} ({new FileInfo(target).Length / 1024} KB, Maßstab {scale})");
+            }
+            return Exists(files);
+        }
+        finally
+        {
+            try { scene?.Close(); } catch (Exception ex) { PluginLog.Error("Szene schließen", ex); }
+            try { previous?.Activate(); } catch (Exception ex) { PluginLog.Error("Szene aktivieren", ex); }
+        }
+    }
+
+    private readonly Dictionary<string, double> _scales = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>DWG je Blatt -> PDF (Kernkonsole, ausserhalb des HiCAD-Threads), zusammenfuehren, stempeln.</summary>
+    private async Task<string> PlotPdfAsync(List<string> dwgs, string output, JobWork work, List<string> notes, Action<string> progress)
+    {
+        var acc = AutoCadPlot.Find() ?? throw new InvalidOperationException(
+            "Für PDF aus HiCAD wird die AutoCAD-Kernkonsole (accoreconsole.exe aus AutoCAD oder DWG TrueView) gebraucht – nicht gefunden.");
+        var style = Environment.GetEnvironmentVariable("PDM_PLOT_STYLE") is { Length: > 0 } s ? s : "monochrome.ctb";
+        var pdfs = new List<string>();
+        foreach (var dwg in dwgs)
+        {
+            progress($"{work.DocumentNumber}: PDF {pdfs.Count + 1}/{dwgs.Count} ...");
+            var pdf = Path.ChangeExtension(dwg, ".pdf");
+            var unitsPerMm = _scales.TryGetValue(dwg, out var k) ? k : 1.0;
+            var log = await Task.Run(() => AutoCadPlot.DwgToPdf(acc, dwg, pdf, PlotTimeout, style, unitsPerMm));
+            var paper = log.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("PDM-Papier:", StringComparison.Ordinal));
+            PluginLog.Info($"  {Path.GetFileName(dwg)} -> PDF ({paper?.Split('"')[0] ?? "Papier ?"})");
+            pdfs.Add(pdf);
+        }
+        var pages = DerivativeFiles.MergePdfs(pdfs, output);
+        var footer = PdfStamp.Footer(work.DocumentNumber, work.FileName, work.Released, work.Revision, work.Version, work.ReleasedAtUtc, work.ReleasedBy, DateTime.Now);
+        PdfStamp.Apply(output, footer, draft: !work.Released);
+        notes.Add($"PDF: {pages} Seite(n) über die AutoCAD-Kernkonsole ({Path.GetFileName(Path.GetDirectoryName(acc))}, {style}).");
+        return output;
+    }
+
+    /// <summary>
+    /// Zeichnungseinheiten je mm Papier fuer das Blatt (HiCAD exportiert das Blatt im Blattmassstab: A3 bei 1:2 = 840 x 594).
+    /// Scene.Scale gilt fuer das aktive Blatt.
+    /// </summary>
+    private static double SheetScale(Scene scene, SceneSheet sheet)
+    {
+        try
+        {
+            sheet.Sheet.Activate();
+            var s = scene.Scale;
+            if (s <= 0 || double.IsNaN(s)) return 1.0;
+            return s < 1 ? 1 / s : s;
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("Blattmaßstab", ex);
+            return 1.0;
+        }
+    }
+
+    private static List<string> Exists(List<string> files)
+    {
+        var missing = files.Where(f => !File.Exists(f)).ToList();
+        if (files.Count == 0 || missing.Count == files.Count) throw new InvalidOperationException("HiCAD hat keine Datei erzeugt.");
+        return files.Where(File.Exists).ToList();
+    }
+
+    private static string Safe(string name)
+    {
+        foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+        return name;
+    }
+
+    private string HiCadVersion()
+    {
+        try { return context.Version.ToString(); } catch (Exception) { return "?"; }
+    }
+}

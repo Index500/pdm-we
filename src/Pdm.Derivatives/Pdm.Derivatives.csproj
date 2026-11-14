@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Gemeinsame Teile fuer Ableitungen (E4/E7): PDF-Stempel, PDFs zusammenfuehren, DWG -> PDF ueber die AutoCAD-Kernkonsole,
+       Kopie in den Auftragsordner. net48 = HiCAD-Plugin, net8.0 = Worker (Inventor). -->
+  <PropertyGroup>
+    <TargetFrameworks>net48;net8.0</TargetFrameworks>
+    <RootNamespace>Pdm.Derivatives</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Pdm.Client.Core\Pdm.Client.Core.csproj" />
+    <PackageReference Include="PDFsharp" Version="6.2.2" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <PackageReference Include="PolySharp" Version="1.15.0">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+</Project>

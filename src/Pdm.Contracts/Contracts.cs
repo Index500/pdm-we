@@ -514,7 +514,8 @@ public sealed record DerivativeInfo(
 
 // ---- Schnittstelle fuer den Worker (Job-Server)
 
-public sealed record ClaimRequest(string Worker, IReadOnlyList<DerivativeFormat> Formats);
+/// <see cref="CadSystems"/>: welche Quelldateien der Worker verarbeiten kann (null = nur Inventor, wie Worker vor E7).
+public sealed record ClaimRequest(string Worker, IReadOnlyList<DerivativeFormat> Formats, IReadOnlyList<CadSystem>? CadSystems = null);
 
 /// <summary>Eine Datei des Auftrags (Wurzel und alle referenzierten Dateien "wie gespeichert").</summary>
 public sealed record WorkFile(int Index, string FolderPath, string FileName, string BlobHash, int Version, bool IsRoot);

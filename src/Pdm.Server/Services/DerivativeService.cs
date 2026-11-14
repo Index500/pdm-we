@@ -30,6 +30,8 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
 
     public static IReadOnlyList<DerivativeFormat> DefaultFormats(Document doc, DocumentVersion version) => doc.Kind switch
     {
+        // HiCAD-Szene (E7): Zeichnungsblaetter als PDF und DWG, das 3D-Modell als STEP
+        DocumentKind.Scene when doc.CadSystem == CadSystem.HiCad => [DerivativeFormat.Pdf, DerivativeFormat.Dwg, DerivativeFormat.Step],
         DocumentKind.Drawing => [DerivativeFormat.Pdf, DerivativeFormat.Dwg],
         DocumentKind.Assembly => [DerivativeFormat.Step],
         DocumentKind.Part when IsSheetMetal(version) => [DerivativeFormat.Step, DerivativeFormat.Dxf],
@@ -43,7 +45,13 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
     /// <summary>Grund, warum ein Format fuer dieses Dokument nicht geht (null = geht).</summary>
     public static string? NotApplicable(Document doc, DocumentVersion v, DerivativeFormat format)
     {
-        if (doc.CadSystem != CadSystem.Inventor) return $"{doc.FileName}: Ableitungen gibt es vorerst nur für Inventor (HiCAD folgt mit Spike S1).";
+        if (doc.CadSystem == CadSystem.HiCad)
+        {
+            return doc.Kind == DocumentKind.Scene && format != DerivativeFormat.Dxf
+                ? null
+                : $"{doc.FileName}: aus HiCAD gibt es PDF, DWG und STEP für Szenen (SZA).";
+        }
+        if (doc.CadSystem != CadSystem.Inventor) return $"{doc.FileName}: Ableitungen gibt es nur für Inventor und HiCAD.";
         return (format, doc.Kind) switch
         {
             (DerivativeFormat.Pdf or DerivativeFormat.Dwg, DocumentKind.Drawing) => null,
@@ -96,11 +104,11 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
         return jobs;
     }
 
-    /// <summary>Bei Freigabe: Standardformate fuer alle freigegebenen Inventor-Dokumente (in der Transaktion der Freigabe, ohne Speichern).</summary>
+    /// <summary>Bei Freigabe: Standardformate fuer alle freigegebenen Inventor-Dokumente und HiCAD-Szenen (in der Transaktion der Freigabe, ohne Speichern).</summary>
     public async Task EnqueueForReleaseAsync(IEnumerable<Document> docs, IReadOnlyDictionary<Guid, DocumentVersion> versions, string user, CancellationToken ct)
     {
         if (!options.Value.OnRelease) return;
-        var wanted = docs.Where(d => d.CadSystem == CadSystem.Inventor && versions.ContainsKey(d.Id))
+        var wanted = docs.Where(d => d.CadSystem is CadSystem.Inventor or CadSystem.HiCad && versions.ContainsKey(d.Id))
             .SelectMany(d => DefaultFormats(d, versions[d.Id]).Select(f => (d, versions[d.Id], f)))
             .ToList();
         var jobs = await AddJobsAsync(wanted, JobTrigger.Release, user, ct);
@@ -162,12 +170,14 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
     public async Task<JobWork?> ClaimAsync(ClaimRequest request, string user, CancellationToken ct)
     {
         var formats = request.Formats?.ToList() ?? [];
+        // E7: HiCAD-Szenen erzeugt das HiCAD-Plugin, Inventor-Dateien der Worker (aeltere Worker fragen ohne Angabe)
+        var cads = request.CadSystems is { Count: > 0 } c ? c.ToList() : [CadSystem.Inventor];
         var worker = string.IsNullOrWhiteSpace(request.Worker) ? user : request.Worker.Trim();
         for (var attempt = 0; attempt < 5; attempt++)
         {
             var now = time.GetUtcNow().UtcDateTime;
             var job = await db.Jobs
-                .Where(j => formats.Contains(j.Format)
+                .Where(j => formats.Contains(j.Format) && cads.Contains(j.Document!.CadSystem)
                             && (j.Status == JobStatus.Queued || (j.Status == JobStatus.Running && j.LeaseUntilUtc < now)))
                 .OrderBy(j => j.CreatedAtUtc)
                 .FirstOrDefaultAsync(ct);

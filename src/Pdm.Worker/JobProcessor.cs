@@ -2,6 +2,7 @@ using System.Text.Json;
 using Pdm.Client;
 using Pdm.Client.Windows;
 using Pdm.Contracts;
+using Pdm.Derivatives;
 
 namespace Pdm.Worker;
 
@@ -49,7 +50,8 @@ public sealed class JobProcessor(PdmClient client, WorkerSettings settings, Inve
     /// <summary>Holt und erledigt einen Auftrag. false = nichts zu tun.</summary>
     public async Task<bool> RunOnceAsync(CancellationToken ct)
     {
-        var work = await client.ClaimJobAsync(settings.Name, Formats, ct).ConfigureAwait(false);
+        // HiCAD-Szenen erzeugt das HiCAD-Plugin (E7), der Worker nur Inventor
+        var work = await client.ClaimJobAsync(settings.Name, Formats, ct, [CadSystem.Inventor]).ConfigureAwait(false);
         if (work is null) return false;
         log($"Auftrag: {work.DocumentNumber} {work.FileName} Version {work.Version} → {work.Format} ({work.TargetFileName})");
         var folder = Path.Combine(settings.WorkRoot, work.JobId.ToString("N"));
@@ -79,11 +81,7 @@ public sealed class JobProcessor(PdmClient client, WorkerSettings settings, Inve
             var result = output;
             if (files.Count > 1)
             {
-                result = Path.Combine(Path.GetDirectoryName(output)!, Path.GetFileNameWithoutExtension(output) + "_" + work.Format.ToString().ToUpperInvariant() + ".zip");
-                using (var zip = System.IO.Compression.ZipFile.Open(result, System.IO.Compression.ZipArchiveMode.Create))
-                {
-                    foreach (var f in files) System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(zip, f, Path.GetFileName(f));
-                }
+                result = DerivativeFiles.Zip(files, output, work.Format);
                 notes.Add($"{files.Count} Blätter: {string.Join(", ", files.Select(Path.GetFileName))}");
             }
 
@@ -93,7 +91,12 @@ public sealed class JobProcessor(PdmClient client, WorkerSettings settings, Inve
             {
                 await client.UploadBlobAsync(hash, result, ct).ConfigureAwait(false);
             }
-            if (work.Released && settings.CopyToOrderFolder) notes.AddRange(CopyToOrderFolder(work, files));
+            if (work.Released && settings.CopyToOrderFolder)
+            {
+                var copied = DerivativeFiles.CopyToOrderFolder(work, files, settings.Workspaces);
+                foreach (var n in copied) log("  " + n);
+                notes.AddRange(copied);
+            }
             await client.CompleteJobAsync(work.JobId, new JobResult(hash, size, Path.GetFileName(result), inventor.Version,
                 notes.Count == 0 ? null : string.Join(Environment.NewLine, notes)), ct).ConfigureAwait(false);
             log($"  fertig: {Path.GetFileName(result)} ({size / 1024.0:0} KB)");
@@ -138,77 +141,8 @@ public sealed class JobProcessor(PdmClient client, WorkerSettings settings, Inve
         return paths[work.Files.Single(f => f.IsRoot).Index];
     }
 
-    /// <summary>
-    /// Kopie in den Auftragsordner (Entscheidung 5): neben die Quelldatei. Aeltere Indexstaende desselben Formats
-    /// wandern in den Unterordner "Veraltet", damit im Ordner nur der gueltige Stand liegt. Nichts wird geloescht.
-    /// </summary>
-    private IReadOnlyList<string> CopyToOrderFolder(JobWork work, IReadOnlyList<string> files)
-    {
-        var notes = new List<string>();
-        var dir = FindOrderFolder(settings.Workspaces, work.FolderPath);
-        if (dir is null)
-        {
-            notes.Add($"Kein Arbeitsbereich mit dem Ordner {work.FolderPath} eingerichtet - keine Kopie in den Auftragsordner.");
-            log("  " + notes[^1]);
-            return notes;
-        }
-        var baseName = Path.GetFileNameWithoutExtension(work.FileName);
-        var ext = Path.GetExtension(work.TargetFileName);
-        var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-        var newHashes = files.Select(FileHash.Sha256).ToHashSet();
-        var newNames = files.Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var old in Directory.EnumerateFiles(dir, $"{baseName}_rev.*{ext}").ToList())
-        {
-            if (newHashes.Contains(FileHash.Sha256(old))) continue;
-            var archive = Path.Combine(dir, "Veraltet");
-            Directory.CreateDirectory(archive);
-            var name = Path.GetFileName(old);
-            var target = Path.Combine(archive, newNames.Contains(name)
-                ? $"{Path.GetFileNameWithoutExtension(name)}_ersetzt-{stamp}{ext}"
-                : name);
-            if (File.Exists(target)) target = Path.Combine(archive, $"{Path.GetFileNameWithoutExtension(name)}_{stamp}{ext}");
-            File.Move(old, target);
-            notes.Add($"Veraltet verschoben: {name} → Veraltet\\{Path.GetFileName(target)}");
-        }
-        foreach (var file in files)
-        {
-            var copy = Path.Combine(dir, Path.GetFileName(file));
-            File.Copy(file, copy, overwrite: true);
-            notes.Add("Kopie im Auftragsordner: " + copy);
-        }
-        foreach (var n in notes) log("  " + n);
-        return notes;
-    }
+    /// <summary>Ordner der Quelldatei im Arbeitsbereich (gemeinsam mit dem HiCAD-Plugin in <see cref="DerivativeFiles"/>).</summary>
+    public static string? FindOrderFolder(IEnumerable<string> workspaces, string folderPath) => DerivativeFiles.FindOrderFolder(workspaces, folderPath);
 
-    /// <summary>
-    /// Ordner der Quelldatei im Arbeitsbereich: direkt unter einem eingestellten Ordner oder eine Ebene tiefer
-    /// (eingestellt „Aufträge“, gefunden „Aufträge5¨31 …“).
-    /// </summary>
-    public static string? FindOrderFolder(IEnumerable<string> workspaces, string folderPath)
-    {
-        var relative = folderPath.Replace('/', Path.DirectorySeparatorChar);
-        foreach (var root in workspaces.Where(Directory.Exists))
-        {
-            var direct = Path.Combine(root, relative);
-            if (Directory.Exists(direct)) return direct;
-            foreach (var sub in Directory.EnumerateDirectories(root))
-            {
-                var nested = Path.Combine(sub, relative);
-                if (Directory.Exists(nested)) return nested;
-            }
-        }
-        return null;
-    }
-
-    private static void TryDelete(string folder)
-    {
-        try
-        {
-            if (!Directory.Exists(folder)) return;
-            foreach (var f in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
-            Directory.Delete(folder, recursive: true);
-        }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-    }
+    private static void TryDelete(string folder) => DerivativeFiles.TryDelete(folder);
 }

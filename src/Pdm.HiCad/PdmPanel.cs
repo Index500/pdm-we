@@ -27,7 +27,9 @@ internal sealed class PdmPanel : UserControl
     private readonly TextBlock _pillText = new() { FontSize = 11, FontWeight = FontWeights.SemiBold };
     private readonly StackPanel _fields = new();
     private readonly TextBlock _status = new() { FontSize = 11, Foreground = Muted, TextWrapping = TextWrapping.Wrap };
-    private readonly Button _refresh, _apply, _checkIn, _submit;
+    private readonly Button _refresh, _apply, _checkIn, _submit, _derive;
+    private readonly TextBlock _jobsText = new() { FontSize = 11, Foreground = Muted, TextWrapping = TextWrapping.Wrap };
+    private int _waitingJobs;
     private SceneStatus? _current;
     private bool _busy;
 
@@ -64,8 +66,28 @@ internal sealed class PdmPanel : UserControl
             Background = Card, BorderBrush = Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
             Padding = new Thickness(12, 10, 12, 12), Child = header,
         });
+        // Ableitungen (E7): HiCAD-Auftraege werden hier, in der laufenden Sitzung, erzeugt
+        _derive = MakeButton("Ableitungen erzeugen", false, () => _ = RunAsync("Erzeuge Ableitungen ...", DeriveAsync));
+        var deriveCard = new Border
+        {
+            Background = Card, BorderBrush = Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 0, 8),
+            Child = new StackPanel
+            {
+                Children =
+                {
+                    new TextBlock { Text = "Ableitungen (PDF, DWG, STEP)", FontWeight = FontWeights.SemiBold, Foreground = Fg, Margin = new Thickness(0, 0, 0, 4) },
+                    _jobsText,
+                    _derive,
+                },
+            },
+        };
+        _derive.Margin = new Thickness(0, 6, 0, 0);
+        _derive.HorizontalAlignment = HorizontalAlignment.Left;
+
         root.Children.Add(buttons);
         root.Children.Add(fieldsCard);
+        root.Children.Add(deriveCard);
         root.Children.Add(_status);
         Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = root };
 
@@ -88,7 +110,26 @@ internal sealed class PdmPanel : UserControl
     {
         var session = _plugin.Session;
         _current = session is null ? null : await session.RefreshAsync();
+        if (_plugin.Jobs is { } jobs)
+        {
+            try { _waitingJobs = await jobs.CountWaitingAsync(); }
+            catch (Exception ex) { PluginLog.Error("Aufträge zählen", ex); _waitingJobs = 0; }
+        }
+        _jobsText.Text = _waitingJobs switch
+        {
+            0 => "Keine HiCAD-Aufträge offen. Ableitungen entstehen bei der Freigabe oder über „Ableitungen“ im Explorer.",
+            1 => "1 Auftrag wartet auf HiCAD.",
+            var n => $"{n} Aufträge warten auf HiCAD.",
+        };
         Show(_current);
+    }
+
+    private async Task DeriveAsync()
+    {
+        var jobs = _plugin.Jobs ?? throw new InvalidOperationException("Keine Verbindung zum PDM.");
+        var lines = await jobs.RunAllAsync(m => _status.Text = m);
+        await RefreshCoreAsync();
+        _status.Text = lines.Count == 0 ? "Keine Aufträge für HiCAD." : string.Join(Environment.NewLine, lines);
     }
 
     private async Task ApplyAsync()
@@ -164,6 +205,7 @@ internal sealed class PdmPanel : UserControl
         _checkIn.IsEnabled = enabled && s is { Problem: null } && (s.Entry is null || s.Entry.State == LifecycleState.InWork);
         _apply.IsEnabled = enabled && s is { Problem: null, Entry: not null, Plan.Allowed: true };
         _submit.IsEnabled = enabled && s is { Problem: null, Entry: { State: LifecycleState.InWork, LockedBy: null } };
+        _derive.IsEnabled = enabled && _plugin.Jobs is not null && _waitingJobs > 0;
     }
 
     private void Show(SceneStatus? s)

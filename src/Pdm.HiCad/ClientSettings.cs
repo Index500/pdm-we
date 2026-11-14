@@ -41,6 +41,18 @@ internal static class ClientSettings
         }
     }
 
+    /// <summary>Freigegebene Ableitungen zusaetzlich in den Auftragsordner (Entscheidung 5, client.json "CopyToOrderFolder", Standard ja).</summary>
+    public static bool CopyToOrderFolder()
+    {
+        try
+        {
+            if (!File.Exists(PdmPaths.ClientConfigFile)) return true;
+            using var doc = JsonDocument.Parse(File.ReadAllText(PdmPaths.ClientConfigFile));
+            return !doc.RootElement.TryGetProperty("CopyToOrderFolder", out var v) || v.ValueKind != JsonValueKind.False;
+        }
+        catch (Exception) { return true; }
+    }
+
     /// <summary>Map fuer den Schriftkopf: PDM_HICAD_TITLEBLOCK_MAP, sonst die Standard-Map der HiCAD-Installation.</summary>
     public static string TitleBlockMap()
     {

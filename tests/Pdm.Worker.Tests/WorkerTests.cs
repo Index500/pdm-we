@@ -2,6 +2,7 @@ using PdfSharp.Drawing;
 using PdfSharp.Pdf;
 using PdfSharp.Pdf.IO;
 using Pdm.Client.Windows;
+using Pdm.Derivatives;
 using Pdm.Worker;
 
 namespace Pdm.Worker.Tests;

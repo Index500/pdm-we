@@ -1,9 +1,10 @@
+using System;
 using PdfSharp.Drawing;
 using PdfSharp.Fonts;
 using PdfSharp.Pdf;
 using PdfSharp.Pdf.IO;
 
-namespace Pdm.Worker;
+namespace Pdm.Derivatives;
 
 /// <summary>
 /// PDF-Stempel (Entscheidung 6 vom 10.11.2026): Fusszeile auf jeder Seite, bei nicht freigegebenen Staenden zusaetzlich
@@ -24,7 +25,7 @@ public static class PdfStamp
             : $"PDM W+E · {number} · {fileName} · Version {version} · ENTWURF · erzeugt {now:dd.MM.yyyy HH:mm}";
 
     /// <summary>"WAGNER\mwagn" -> "mwagn" (wie Konstrukteur/Freigegeben von in den PDM-Feldern).</summary>
-    public static string? WithoutDomain(string? user) => user is null ? null : user[(user.LastIndexOf('\\') + 1)..];
+    public static string? WithoutDomain(string? user) => user?.Substring(user.LastIndexOf('\\') + 1);
 
     /// <summary>Stempelt die PDF-Datei an Ort und Stelle; liefert die Anzahl der Seiten.</summary>
     public static int Apply(string pdfPath, string footer, bool draft)

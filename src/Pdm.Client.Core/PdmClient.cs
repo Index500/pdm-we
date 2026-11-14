@@ -333,11 +333,12 @@ public sealed class PdmClient(HttpClient http)
     }
 
     /// <summary>Worker: naechsten Auftrag holen (null = nichts zu tun).</summary>
-    public async Task<JobWork?> ClaimJobAsync(string worker, IEnumerable<DerivativeFormat> formats, CancellationToken ct = default)
+    public async Task<JobWork?> ClaimJobAsync(string worker, IEnumerable<DerivativeFormat> formats, CancellationToken ct = default,
+        IEnumerable<CadSystem>? cadSystems = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "api/worker/claim")
         {
-            Content = new StringContent(JsonSerializer.Serialize(new ClaimRequest(worker, formats.ToList()), PdmJson.Options), Encoding.UTF8, "application/json"),
+            Content = new StringContent(JsonSerializer.Serialize(new ClaimRequest(worker, formats.ToList(), cadSystems?.ToList()), PdmJson.Options), Encoding.UTF8, "application/json"),
         };
         using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NoContent) return null;

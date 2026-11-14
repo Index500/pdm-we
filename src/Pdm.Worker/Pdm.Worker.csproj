@@ -17,10 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Pdm.Client.Core\Pdm.Client.Core.csproj" />
     <ProjectReference Include="..\Pdm.Client.Windows\Pdm.Client.Windows.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="PDFsharp" Version="6.2.2" />
+    <ProjectReference Include="..\Pdm.Derivatives\Pdm.Derivatives.csproj" />
   </ItemGroup>
 
 </Project>
