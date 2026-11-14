@@ -106,22 +106,30 @@ public sealed class CheckInBuilder
         return this;
     }
 
-    /// <summary>Strukturposition mit einem Bibliotheksteil (Normteil/Kaufteil, das nicht eingecheckt wird).</summary>
+    /// <summary>
+    /// Strukturposition mit einem Bibliotheksteil (Normteil/Kaufteil, das nicht eingecheckt wird). <paramref name="within"/>:
+    /// Position der Szenen-Baugruppe, in der es steckt (HiCAD, E7g); je Baugruppe einmal.
+    /// </summary>
     public CheckInBuilder AddLibraryPart(string parentPath, LibraryPart part, int occurrences, BomStructure bomStructure = BomStructure.Purchased,
-        string? itemNumber = null, decimal? quantity = null, string? totalQuantity = null)
+        string? itemNumber = null, decimal? quantity = null, string? totalQuantity = null, string? within = null)
     {
         var parent = Get(parentPath);
-        parent.Structure.RemoveAll(p => p.Library is not null && LibraryParts.NormalizeKey(p.Library.Key) == LibraryParts.NormalizeKey(part.Key));
-        parent.Structure.Add(new StructureEntry(null, part, occurrences, bomStructure, itemNumber, quantity, totalQuantity));
+        parent.Structure.RemoveAll(p => p.Library is not null && p.Within == within
+                                        && LibraryParts.NormalizeKey(p.Library.Key) == LibraryParts.NormalizeKey(part.Key));
+        parent.Structure.Add(new StructureEntry(null, part, occurrences, bomStructure, itemNumber, quantity, totalQuantity, Within: within));
         return this;
     }
 
-    /// <summary>Strukturposition mit einem Teil innerhalb einer HiCAD-Szene (Entscheidung 15); je Position einmal.</summary>
-    public CheckInBuilder AddScenePart(string parentPath, ScenePart part, int occurrences, BomStructure bomStructure = BomStructure.Normal)
+    /// <summary>
+    /// Strukturposition mit einem Teil innerhalb einer HiCAD-Szene (Entscheidung 15); je Position und Baugruppe
+    /// (<paramref name="within"/>, E7g) einmal.
+    /// </summary>
+    public CheckInBuilder AddScenePart(string parentPath, ScenePart part, int occurrences, BomStructure bomStructure = BomStructure.Normal,
+        string? within = null)
     {
         var parent = Get(parentPath);
-        parent.Structure.RemoveAll(p => p.Part is not null && string.Equals(p.Part.Position, part.Position, StringComparison.Ordinal));
-        parent.Structure.Add(new StructureEntry(null, null, occurrences, bomStructure, part.Position, occurrences, null, part));
+        parent.Structure.RemoveAll(p => p.Part is not null && p.Within == within && string.Equals(p.Part.Position, part.Position, StringComparison.Ordinal));
+        parent.Structure.Add(new StructureEntry(null, null, occurrences, bomStructure, part.Position, occurrences, null, part, within));
         return this;
     }
 

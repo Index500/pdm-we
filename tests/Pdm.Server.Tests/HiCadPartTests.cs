@@ -11,11 +11,12 @@ public sealed class HiCadPartTests
 {
     private const string Alice = "WAGNER\\alice";
 
-    private sealed record Entry(string Pos, string Name, string? Material, int Count, ArticleKind Kind, bool Standard);
+    private sealed record Entry(string Pos, string Name, string? Material, int Count, ArticleKind Kind, bool Standard, string? Within = null);
 
-    private static Entry Part(string pos, string name, string? material, int count = 1, ArticleKind kind = ArticleKind.Part) => new(pos, name, material, count, kind, false);
+    private static Entry Part(string pos, string name, string? material, int count = 1, ArticleKind kind = ArticleKind.Part, string? within = null) =>
+        new(pos, name, material, count, kind, false, within);
 
-    private static Entry Norm(string pos, string designation, int count) => new(pos, designation, null, count, ArticleKind.StandardPart, true);
+    private static Entry Norm(string pos, string designation, int count, string? within = null) => new(pos, designation, null, count, ArticleKind.StandardPart, true, within);
 
     private static async Task<Guid> CheckInAsync(PdmClient client, TestWorkspace ws, string order, string content, IReadOnlyList<Entry> entries)
     {
@@ -23,10 +24,81 @@ public sealed class HiCadPartTests
         var builder = new CheckInBuilder(ws.Root).AddFile(file, CadSystem.HiCad, DocumentKind.Scene, new Dictionary<string, string>());
         foreach (var e in entries)
         {
-            if (e.Standard) builder.AddLibraryPart(file, new LibraryPart(e.Name, ArticleKind.StandardPart, e.Name, e.Name), e.Count, BomStructure.Normal, e.Pos, e.Count);
-            else builder.AddScenePart(file, new ScenePart(e.Pos, e.Kind, e.Name, e.Material, SceneParts.PartNumber(order, e.Pos)), e.Count);
+            if (e.Standard) builder.AddLibraryPart(file, new LibraryPart(e.Name, ArticleKind.StandardPart, e.Name, e.Name), e.Count, BomStructure.Normal, e.Pos, e.Count, within: e.Within);
+            else builder.AddScenePart(file, new ScenePart(e.Pos, e.Kind, e.Name, e.Material, SceneParts.PartNumber(order, e.Pos)), e.Count, within: e.Within);
         }
         return (await builder.ExecuteAsync(client)).Result.Files.Single().DocumentId;
+    }
+
+    [Fact]
+    public void Vorkommen_werden_je_Baugruppe_zusammengefasst()
+    {
+        static ScenePosition O(string pos, ArticleKind kind = ArticleKind.Part, string? within = null, bool standard = false, string? material = null) =>
+            new(pos, standard, kind, "T" + pos, material, 1, within);
+
+        // Baugruppe 10 zweimal eingebaut, je 3x Teil 5 und 4 Schrauben; Teil 5 zusaetzlich einmal lose; Baugruppe 20 ohne Teile
+        var occurrences = new List<ScenePosition> { O("10", ArticleKind.Assembly), O("10", ArticleKind.Assembly), O("5"), O("20", ArticleKind.Assembly) };
+        for (var i = 0; i < 6; i++) occurrences.Add(O("5", within: "10", material: i == 3 ? "S235JR" : null));
+        for (var i = 0; i < 8; i++) occurrences.Add(O("10001", ArticleKind.StandardPart, "10", standard: true));
+
+        var grouped = SceneParts.Group(occurrences);
+        Assert.Equal(
+            [("5", (string?)null, 1), ("10", null, 2), ("20", null, 1), ("5", "10", 3), ("10001", "10", 4)],
+            grouped.Select(p => (p.Position, p.Within, p.Count)).OrderBy(p => p.Within ?? "").ThenBy(p => p.Position.Length).ThenBy(p => p.Position).ToList());
+        Assert.Equal("S235JR", grouped.Single(p => p is { Position: "5", Within: "10" }).Material);
+        Assert.Null(grouped[0].Within);   // oberste Ebene zuerst
+    }
+
+    [Fact]
+    public async Task Mehrstufige_Szene_Struktur_Stueckliste_und_Teileliste()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+
+        // Szene: Rahmen (Pos 1) mit 2x Konsole (Pos 10: je 3x Blech 11 + 4 Schrauben), 1x Blech 11 lose im Rahmen, Abdeckung 2 oben
+        var id = await CheckInAsync(client, ws, "26003 - Rahmen", "SZA mehrstufig",
+        [
+            Part("1", "Rahmen", null, kind: ArticleKind.Assembly),
+            Part("2", "Abdeckung", "DC01"),
+            Part("10", "Konsole", null, 2, ArticleKind.Assembly, within: "1"),
+            Part("11", "Blech", "S235JR", within: "1"),
+            Part("11", "Blech", "S235JR", 3, within: "10"),
+            Norm("10001", "ISO 4017-M8x20-8.8", 4, within: "10"),
+        ]);
+
+        // Strukturbaum: Rahmen > Konsole > Blech/Schraube
+        var tree = await client.GetStructureAsync(id);
+        Assert.Equal(["1", "2"], tree.Select(n => n.ItemNumber).ToList());
+        var rahmen = tree.Single(n => n.ItemNumber == "1");
+        Assert.Equal(["10", "11"], rahmen.Children.Select(n => n.ItemNumber).OrderBy(x => x).ToList());
+        var konsole = rahmen.Children.Single(n => n.ItemNumber == "10");
+        Assert.Equal(2m, konsole.Quantity);
+        Assert.Equal([("10001", 4m), ("11", 3m)], konsole.Children.Select(n => (n.ItemNumber!, n.Quantity)).OrderBy(x => x.Item1).ToList());
+
+        // strukturierte Stueckliste: eingerueckt, Menge je Baugruppe
+        var bom = await client.GetBomAsync(id);
+        Assert.Equal(
+            [("1", 0, 1m), ("10", 1, 2m), ("11", 2, 3m), ("10001", 2, 4m), ("11", 1, 1m), ("2", 0, 1m)],
+            bom.Rows.Select(r => (r.Position, r.Level, r.Quantity)).ToList());
+        Assert.Single(bom.Rows.Where(r => r.Position == "11").Select(r => r.ArticleNumber).Distinct());   // ein Artikel je Position
+
+        // Teileliste: Baugruppen aufgeloest, Mengen multipliziert (Blech 2*3 + 1 = 7, Schrauben 2*4 = 8)
+        var parts = await client.GetBomAsync(id, BomMode.PartsOnly);
+        Assert.Equal([("Abdeckung", 1m), ("Blech", 7m), ("ISO 4017-M8x20-8.8", 8m)],
+            parts.Rows.Select(r => (r.Name, r.Quantity)).OrderBy(r => r.Name).ToList());
+    }
+
+    [Fact]
+    public async Task Within_nur_bei_HiCAD_Szenen()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var file = ws.Write("26001 - Günster/01_Modelle/Bg.iam", "iam");
+        var builder = new CheckInBuilder(ws.Root).AddFile(file, CadSystem.Inventor, DocumentKind.Assembly, new Dictionary<string, string>())
+            .AddLibraryPart(file, new LibraryPart("ISO 4017-M8x20", ArticleKind.StandardPart, "Schraube"), 2, within: "1");
+        await Assert.ThrowsAsync<PdmClientException>(() => builder.ExecuteAsync(client));
     }
 
     [Fact]

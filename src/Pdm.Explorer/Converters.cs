@@ -149,3 +149,12 @@ public sealed class SizeConverter : IValueConverter
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
 }
+
+/// <summary>Ebene einer Stuecklistenzeile (E7g) als Einrueckung links.</summary>
+public sealed class LevelIndentConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        new System.Windows.Thickness(value is int level ? level * 14 : 0, 0, 0, 0);
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
+}

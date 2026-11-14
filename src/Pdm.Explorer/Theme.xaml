@@ -17,6 +17,7 @@
     <local:SizeConverter x:Key="Size" />
     <local:AuditActionConverter x:Key="AuditAction" />
     <local:ArticleKindConverter x:Key="ArticleKind" />
+    <local:LevelIndentConverter x:Key="LevelIndent" />
     <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
 
     <!-- ================================================================ Farben -->

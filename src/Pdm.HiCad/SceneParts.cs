@@ -7,9 +7,6 @@ using Pdm.Contracts;
 
 namespace Pdm.HiCad;
 
-/// <summary>Eine Stuecklistenposition der Szene (alle Vorkommen einer Positionsnummer zusammengefasst).</summary>
-internal sealed record ScenePosition(string Position, bool Standard, ArticleKind Kind, string Name, string? Material, int Count);
-
 /// <summary>
 /// Teile der Szene fuer das PDM (Entscheidung 15, Stufe 1: Szene = Dokument, interne Teile = Artikel). Gelesen wird der
 /// Teilebaum: stuecklistenrelevante Knoten mit Positionsnummer, je Position zusammengefasst. Normteile werden
@@ -29,11 +26,12 @@ internal static class ScenePartReader
 
     public static List<ScenePosition> Read(Scene scene, Action<string>? diagnose = null)
     {
-        var found = new List<(string Pos, bool Standard, ArticleKind Kind, string Name, string? Material)>();
+        var found = new List<ScenePosition>();
         var diagnosed = 0;
-        void Walk(Node node, int depth)
+        void Walk(Node node, int depth, string? within)
         {
             if (depth > 30) return;
+            var childWithin = within;
             try
             {
                 var type = node.Type;
@@ -44,7 +42,11 @@ internal static class ScenePartReader
                                ?? node.Name ?? "Position " + pos;
                     var standard = node.IsStandardPart || type == NodeType.StandardPart;
                     var material = MaterialAttributes.Select(a => attributes.TryGetValue(a, out var v) ? v.Trim() : "").FirstOrDefault(v => v.Length > 0);
-                    found.Add((pos, standard, type == NodeType.Assembly ? ArticleKind.Assembly : standard ? ArticleKind.StandardPart : ArticleKind.Part, name, material));
+                    var assembly = type == NodeType.Assembly && !standard;
+                    found.Add(new ScenePosition(pos, standard, assembly ? ArticleKind.Assembly : standard ? ArticleKind.StandardPart : ArticleKind.Part,
+                        name, material, 1, within));
+                    // E7g: Unterteile einer Baugruppe mit Position haengen an ihr; Baugruppen ohne Position wirken wie Phantome
+                    if (assembly) childWithin = pos;
                     if (diagnose is not null && !standard && diagnosed++ < 3)
                         diagnose($"  Teil {pos} „{name}“ [{type}]: Werkstoff-Katalog {SafeMaterial(node)}; Attribute: "
                                  + string.Join(", ", attributes.Where(a => a.Value.Length is > 0 and < 60).Select(a => $"{a.Key}={a.Value}")));
@@ -56,25 +58,20 @@ internal static class ScenePartReader
             }
             try
             {
-                foreach (Node child in node.SubNodes) Walk(child, depth + 1);
+                foreach (Node child in node.SubNodes) Walk(child, depth + 1, childWithin);
             }
             catch (Exception ex)
             {
                 diagnose?.Invoke("  Unterknoten nicht lesbar: " + ex.Message);
             }
         }
-        foreach (Node main in scene.MainNodes) Walk(main, 0);
+        foreach (Node main in scene.MainNodes) Walk(main, 0, null);
 
-        return found
-            .GroupBy(f => (f.Pos, f.Standard))
-            .Select(g =>
-            {
-                var first = g.First();
-                return new ScenePosition(first.Pos, first.Standard, first.Kind, first.Name,
-                    g.Select(x => x.Material).FirstOrDefault(m => !string.IsNullOrEmpty(m)), g.Count());
-            })
-            .OrderBy(p => int.TryParse(p.Position, out var n) ? n : int.MaxValue).ThenBy(p => p.Position, StringComparer.Ordinal)
-            .ToList();
+        var result = Pdm.Contracts.SceneParts.Group(found);
+        var nested = result.Where(p => p.Within is not null).ToList();
+        if (nested.Count > 0)
+            diagnose?.Invoke($"  Mehrstufig: {nested.Count} Position(en) in {nested.Select(p => p.Within).Distinct().Count()} Baugruppe(n)");
+        return result;
     }
 
     /// <summary>Blechteile der Szene (Knotentyp Blech), fuer die DXF-Abwicklungen (E7f).</summary>

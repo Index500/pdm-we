@@ -155,6 +155,9 @@ public sealed class StructureItem
     public decimal? Quantity { get; set; }
 
     public string? TotalQuantity { get; set; }
+
+    /// <summary>HiCAD-Szene (E7g): Position der Szenen-Baugruppe, in der die Position steckt (null = oberste Ebene).</summary>
+    public string? Within { get; set; }
 }
 
 /// <summary>Blatt einer Zeichnungsversion (Unterobjekt, z. B. fuer blattspezifische Felder und Ableitungen je Blatt).</summary>

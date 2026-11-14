@@ -145,10 +145,10 @@ internal sealed class PdmSession(UnconstrainedContext context, PdmClient client)
         var parts = ScenePartReader.Read(scene, PluginLog.Info);
         foreach (var p in parts)
         {
-            if (p.Standard) builder.AddLibraryPart(status.Path, new LibraryPart(p.Name, ArticleKind.StandardPart, p.Name, p.Name), p.Count, BomStructure.Normal, p.Position, p.Count);
-            else builder.AddScenePart(status.Path, new ScenePart(p.Position, p.Kind, p.Name, p.Material, Pdm.Contracts.SceneParts.PartNumber(status.FolderPath, p.Position)), p.Count);
+            if (p.Standard) builder.AddLibraryPart(status.Path, new LibraryPart(p.Name, ArticleKind.StandardPart, p.Name, p.Name), p.Count, BomStructure.Normal, p.Position, p.Count, within: p.Within);
+            else builder.AddScenePart(status.Path, new ScenePart(p.Position, p.Kind, p.Name, p.Material, Pdm.Contracts.SceneParts.PartNumber(status.FolderPath, p.Position)), p.Count, within: p.Within);
         }
-        PluginLog.Info($"Stückliste: {parts.Count} Position(en), davon {parts.Count(p => p.Standard)} Normteil(e)");
+        PluginLog.Info($"Stückliste: {parts.Count} Position(en), davon {parts.Count(p => p.Standard)} Normteil(e), {parts.Count(p => p.Within is not null)} in Baugruppen");
         var result = await builder.ExecuteAsync(Client, comment);
         PluginLog.Info($"Eingecheckt: {status.Path} -> {string.Join(", ", result.Result.Files.Select(f => f.DocumentNumber + " V" + f.Version))}");
         return result;

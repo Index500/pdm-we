@@ -282,6 +282,7 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.Property(x => x.ItemNumber).HasMaxLength(32);
             e.Property(x => x.Quantity).HasPrecision(18, 4);
             e.Property(x => x.TotalQuantity).HasMaxLength(64);
+            e.Property(x => x.Within).HasMaxLength(32);
             e.HasOne(x => x.ChildDocument).WithMany().HasForeignKey(x => x.ChildDocumentId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.ChildArticle).WithMany().HasForeignKey(x => x.ChildArticleId).OnDelete(DeleteBehavior.Restrict);
         });

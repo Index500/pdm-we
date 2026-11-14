@@ -599,7 +599,13 @@
                             </DockPanel>
                             <DataGrid ItemsSource="{Binding BomRows}">
                                 <DataGrid.Columns>
-                                    <DataGridTextColumn Header="Pos." Binding="{Binding Position}" Width="40" />
+                                    <DataGridTemplateColumn Header="Pos." Width="70" SortMemberPath="Position">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Position}" Margin="{Binding Level, Converter={StaticResource LevelIndent}}" VerticalAlignment="Center" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
                                     <DataGridTextColumn Header="Menge" Binding="{Binding Quantity, StringFormat=0.###}" Width="50" />
                                     <DataGridTextColumn Header="Gesamt" Binding="{Binding TotalQuantity}" Width="75" />
                                     <DataGridTextColumn Header="Artikel" Binding="{Binding ArticleNumber}" Width="72" />

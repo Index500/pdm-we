@@ -25,7 +25,7 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 | [src/HiCad.PdmSpike](src/HiCad.PdmSpike/README.md) | Technischer Spike HiCAD 2026 inkl. Prüfprotokoll |
 | [src/Inventor.PdmSpike](src/Inventor.PdmSpike/README.md) | Technischer Spike Inventor 2025 inkl. Prüfprotokoll |
 
-## Stand (14.11.2026, Version 0.22.0)
+## Stand (14.11.2026, Version 0.23.0)
 
 - Konzept v0.3, beide CAD-Anbindungen technisch nachgewiesen
 - **Phase 1 (Kern & Tresor) begonnen:** Server mit Datenmodell, inhaltsadressiertem Tresor, transaktionalem Check-in, Versionen, Referenzen „wie gespeichert“, Verwendungsnachweis, Sperren, Nummernkreisen und Protokoll. Rauchtest mit Windows-Anmeldung und echten Inventor-Dateien bestanden.
@@ -51,7 +51,8 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 - **Änderungstext im Explorer (Version 0.20.0):** Der Dialog „Zur Prüfung“ im Explorer hat ein Feld „Änderung“ (für alle Dokumente, auch Inventor); der Reiter „Versionen“ zeigt den Text je Version. Die aktuellen Inventor-Vorlagen haben keine Änderungstabelle (nur `CAK_INDEX`), deshalb wird dort nichts in die Zeichnung geschrieben.
 - **HiCAD-Teile als Artikel (E7e, Version 0.21.0):** Beim Einchecken einer Szene übernimmt das Plugin die Teile: jede Position wird ein Artikel mit Sachnummer „Auftrag-Position“ (z. B. 26001-1002), Benennung und Werkstoff; Normteile werden gemeinsame Bibliotheksartikel. Status und Index folgen der Szene, in HiCAD wird nichts geschrieben (Entscheidung 15). Der Explorer zeigt Struktur und Stückliste der Szene (mit Werkstoff, auch im CSV).
 - **DXF-Abwicklungen aus HiCAD (E7f, Version 0.22.0):** Für Szenen mit Blechen (HiCAD-Blechteile und Stahlbaubleche/Brennteile) erzeugt das Plugin je Position eine DXF-Abwicklung, bei Freigabe automatisch oder über „Ableitungen“; im PDM als ZIP, im Auftragsordner einzeln, mit Stückzahl, Dicke und Werkstoff je Position im Auftragshinweis.
-- **185 Tests grün** (122 Server-E2E, 31 Windows-Client, 12 Worker, 20 Setup), Build ohne Warnungen.
+- **Mehrstufige HiCAD-Stückliste (E7g, Version 0.23.0):** Das Plugin merkt sich beim Einchecken, in welcher Szenen-Baugruppe (mit Positionsnummer) jedes Teil und Normteil steckt. Struktur und strukturierte Stückliste zeigen dann die Ebenen wie in HiCAD (eingerückt, Menge je Baugruppe), die Teileliste löst die Baugruppen auf und multipliziert die Mengen; die CSV hat eine Spalte „Ebene“. Baugruppen ohne Position wirken wie Phantome. Praxistest an einer Kopie von BV TAXI NAGEL: 190 Positionen, davon 145 in 24 Baugruppen, bis zu 4 Ebenen. Bestehende Szenen werden mehrstufig, sobald sie einmal neu eingecheckt sind (API-Stufe 15).
+- **188 Tests grün** (125 Server-E2E, 31 Windows-Client, 12 Worker, 20 Setup), Build ohne Warnungen.
 
 ## Bauen, testen, starten
 

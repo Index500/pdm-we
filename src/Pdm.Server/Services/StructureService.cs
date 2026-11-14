@@ -33,6 +33,7 @@ public sealed partial class StructureService(PdmDbContext db, ArticleService art
                 ItemNumber = Trim(e.ItemNumber, 32),
                 Quantity = e.Quantity,
                 TotalQuantity = Trim(e.TotalQuantity is null ? null : Scale(e.TotalQuantity, 1, 1) ?? e.TotalQuantity, 64),   // "234.000 mm" -> "234 mm"
+                Within = Trim(e.Within, 32),
             };
             if (e.Child is not null) item.ChildDocumentId = childDocument(e.Child).Id;
             else if (e.Part is not null) item.ChildArticleId = (await articles.ScenePartArticleAsync(parent, e.Part, user, ct)).Id;
@@ -61,6 +62,12 @@ public sealed partial class StructureService(PdmDbContext db, ArticleService art
     private IReadOnlyList<StructureNode> Build(Graph g, Guid versionId, HashSet<Guid> path, int depth)
     {
         if (depth >= MaxDepth || !g.Items.TryGetValue(versionId, out var items)) return [];
+        var levels = new SceneLevels(items);
+        return BuildLevel(g, levels.Top, levels, path, depth, []);
+    }
+
+    private List<StructureNode> BuildLevel(Graph g, IReadOnlyList<StructureItem> items, SceneLevels levels, HashSet<Guid> path, int depth, HashSet<string> scenePath)
+    {
         var result = new List<StructureNode>(items.Count);
         foreach (var i in items)
         {
@@ -69,6 +76,11 @@ public sealed partial class StructureService(PdmDbContext db, ArticleService art
             {
                 children = Build(g, childVersion, path, depth + 1);
                 path.Remove(child.Id);
+            }
+            else if (levels.Children(i) is { Count: > 0 } inner && depth + 1 < MaxDepth && scenePath.Add(i.ItemNumber!))
+            {
+                children = BuildLevel(g, inner, levels, path, depth + 1, scenePath);
+                scenePath.Remove(i.ItemNumber!);
             }
             result.Add(new StructureNode(i.ItemNumber, i.Occurrences, i.Quantity ?? i.Occurrences, i.TotalQuantity, i.BomStructure,
                 i.ChildDocument is null ? null : ArticleService.ToDocumentSummary(i.ChildDocument),
@@ -89,6 +101,44 @@ public sealed partial class StructureService(PdmDbContext db, ArticleService art
         var v = await db.DocumentVersions.AsNoTracking().FirstOrDefaultAsync(x => x.DocumentId == documentId && x.VersionNumber == number, ct)
                 ?? throw PdmException.NotFound($"Version {number} nicht gefunden.");
         return (doc, v);
+    }
+
+    /// <summary>
+    /// Ebenen innerhalb EINER Version (HiCAD-Szene, E7g): Positionen mit <see cref="StructureItem.Within"/> haengen unter
+    /// dem Szenenteil mit dieser Position. Ohne <c>Within</c> (Inventor, aeltere Szenen) ist alles oberste Ebene. Verweist
+    /// <c>Within</c> auf eine Position, die es nicht als Szenenteil gibt, bleibt die Position oben (nichts geht verloren).
+    /// </summary>
+    private sealed class SceneLevels
+    {
+        private readonly Dictionary<string, List<StructureItem>> _inner = new(StringComparer.Ordinal);
+
+        public SceneLevels(List<StructureItem> items)
+        {
+            if (!items.Any(i => i.Within is not null))
+            {
+                Top = items;
+                return;
+            }
+            var parents = items.Where(IsScenePart).Select(i => i.ItemNumber!).ToHashSet(StringComparer.Ordinal);
+            var top = new List<StructureItem>();
+            foreach (var i in items)
+            {
+                if (i.Within is { } w && parents.Contains(w) && w != i.ItemNumber)
+                {
+                    if (!_inner.TryGetValue(w, out var list)) _inner[w] = list = [];
+                    list.Add(i);
+                }
+                else top.Add(i);
+            }
+            Top = top;
+        }
+
+        public IReadOnlyList<StructureItem> Top { get; }
+
+        public IReadOnlyList<StructureItem> Children(StructureItem i) =>
+            IsScenePart(i) && _inner.TryGetValue(i.ItemNumber!, out var list) ? list : [];
+
+        private static bool IsScenePart(StructureItem i) => i.ItemNumber is not null && i.ChildArticle?.ScenePosition is not null;
     }
 
     private sealed record Graph(Dictionary<Guid, List<StructureItem>> Items, Dictionary<Guid, Guid> LatestVersion);
@@ -147,6 +197,27 @@ public sealed partial class StructureService(PdmDbContext db, ArticleService art
     private List<BomRow> Structured(Graph g, Guid versionId)
     {
         var items = g.Items.GetValueOrDefault(versionId) ?? [];
+        if (items.Any(i => i.Within is not null))
+        {
+            // HiCAD-Szene mit Baugruppen (E7g): Ebenen wie im CAD, Menge je uebergeordnete Baugruppe
+            var levels = new SceneLevels(items);
+            var rows = new List<BomRow>(items.Count);
+            void Add(IReadOnlyList<StructureItem> level, int depth, HashSet<string> path)
+            {
+                foreach (var i in level.Where(i => i.ItemNumber is not null && Relevant(i.BomStructure))
+                             .OrderBy(i => NaturalKey(i.ItemNumber!), StringComparer.Ordinal))
+                {
+                    rows.Add(Row(i.ItemNumber!, i.Quantity ?? i.Occurrences, i.TotalQuantity, i) with { Level = depth });
+                    if (levels.Children(i) is { Count: > 0 } inner && depth + 1 < MaxDepth && path.Add(i.ItemNumber!))
+                    {
+                        Add(inner, depth + 1, path);
+                        path.Remove(i.ItemNumber!);
+                    }
+                }
+            }
+            Add(levels.Top, 0, []);
+            return rows;
+        }
         if (items.Any(i => i.ItemNumber is not null))
         {
             // Strukturierte CAD-Stueckliste vorhanden: Inventor hat Phantom-Kinder schon hochgezogen
@@ -171,9 +242,24 @@ public sealed partial class StructureService(PdmDbContext db, ArticleService art
     private void Walk(Graph g, Guid versionId, decimal factor, int depth, Accumulator acc, bool expandAssemblies)
     {
         if (depth >= MaxDepth || !g.Items.TryGetValue(versionId, out var items)) return;
-        foreach (var i in items.Where(i => i.Occurrences > 0 && i.BomStructure != BomStructure.Reference))
+        var levels = new SceneLevels(items);
+        WalkLevel(g, levels.Top, levels, factor, depth, acc, expandAssemblies, []);
+    }
+
+    private void WalkLevel(Graph g, IReadOnlyList<StructureItem> level, SceneLevels levels, decimal factor, int depth, Accumulator acc,
+        bool expandAssemblies, HashSet<string> scenePath)
+    {
+        foreach (var i in level.Where(i => i.Occurrences > 0 && i.BomStructure != BomStructure.Reference))
         {
             var quantity = factor * i.Occurrences;
+            // Baugruppe innerhalb einer HiCAD-Szene (E7g): in der Teileliste aufloesen wie eine Unterbaugruppe
+            if (expandAssemblies && i.BomStructure is not (BomStructure.Purchased or BomStructure.Inseparable)
+                && levels.Children(i) is { Count: > 0 } inner && depth + 1 < MaxDepth && scenePath.Add(i.ItemNumber!))
+            {
+                WalkLevel(g, inner, levels, quantity, depth + 1, acc, expandAssemblies, scenePath);
+                scenePath.Remove(i.ItemNumber!);
+                continue;
+            }
             var hasChildren = i.ChildDocument is { } d && g.LatestVersion.TryGetValue(d.Id, out var cv) && g.Items.ContainsKey(cv);
             var expand = hasChildren && (i.BomStructure == BomStructure.Phantom
                                          || expandAssemblies && i.BomStructure is not (BomStructure.Purchased or BomStructure.Inseparable));

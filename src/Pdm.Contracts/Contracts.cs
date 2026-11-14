@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -73,7 +76,8 @@ public sealed record StructureEntry(
     string? ItemNumber = null,
     decimal? Quantity = null,
     string? TotalQuantity = null,
-    ScenePart? Part = null);
+    ScenePart? Part = null,
+    string? Within = null);
 
 /// <summary>
 /// Teil INNERHALB einer HiCAD-Szene (Stufe 1: Szene = Dokument, interne Teile = Artikel; Entscheidung 15). Es hat keine
@@ -96,7 +100,44 @@ public static class SceneParts
     /// <summary>Sachnummer eines Szenenteils: Auftrag-Position (Entscheidung 15), ohne Auftrag nur die Position.</summary>
     public static string PartNumber(string? folderPath, string position) =>
         OrderNumber(folderPath) is { } order ? $"{order}-{position}" : position;
+
+    /// <summary>
+    /// Einzelne Vorkommen aus dem Teilebaum (je Knoten Count 1) je (Baugruppe, Position) zusammenfassen (E7g). Die Menge
+    /// gilt je EINE Baugruppe: Vorkommen geteilt durch die Anzahl der Baugruppen mit dieser Position in der Szene (in HiCAD
+    /// ist jede eingebaute Baugruppe ein eigener Knoten mit eigenen Unterteilen). Sortiert: oberste Ebene, dann je Baugruppe.
+    /// </summary>
+    public static List<ScenePosition> Group(IEnumerable<ScenePosition> occurrences)
+    {
+        var all = occurrences.ToList();
+        var instances = all.Where(o => o.Kind == ArticleKind.Assembly && !o.Standard)
+            .GroupBy(o => o.Position, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Sum(o => o.Count), StringComparer.Ordinal);
+        return all
+            .GroupBy(o => (o.Within, o.Position, o.Standard))
+            .Select(g =>
+            {
+                var first = g.First();
+                var total = g.Sum(x => x.Count);
+                var count = first.Within is { } w && instances.TryGetValue(w, out var n) && n > 1
+                    ? Math.Max(1, (int)Math.Round(total / (double)n))
+                    : total;
+                return first with { Material = g.Select(x => x.Material).FirstOrDefault(m => !string.IsNullOrEmpty(m)), Count = count };
+            })
+            .OrderBy(p => p.Within is null ? 0 : 1)
+            .ThenBy(p => Number(p.Within)).ThenBy(p => p.Within, StringComparer.Ordinal)
+            .ThenBy(p => Number(p.Position)).ThenBy(p => p.Position, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    private static int Number(string? position) => int.TryParse(position, out var n) ? n : position is null ? -1 : int.MaxValue;
 }
+
+/// <summary>
+/// Stuecklistenposition einer HiCAD-Szene innerhalb ihrer Baugruppe. <see cref="Within"/> = Position der naechsten
+/// uebergeordneten Baugruppe mit Positionsnummer (null = oberste Ebene), <see cref="Count"/> = Menge je EINE solche
+/// Baugruppe (E7g, mehrstufige Stueckliste).
+/// </summary>
+public sealed record ScenePosition(string Position, bool Standard, ArticleKind Kind, string Name, string? Material, int Count, string? Within = null);
 
 /// <summary>
 /// Blatt einer Zeichnung (Inventor-Blatt bzw. HiCAD-Blatt). <see cref="Index"/> ist die Reihenfolge ab 1,
@@ -521,7 +562,8 @@ public sealed record BomRow(
     LifecycleState? State,
     string? Revision,
     BomStructure BomStructure,
-    string? Material = null);
+    string? Material = null,
+    int Level = 0);
 
 /// <summary>Stueckliste einer Baugruppe (neueste Version).</summary>
 public sealed record BomInfo(DocumentSummary Assembly, int Version, BomMode Mode, IReadOnlyList<BomRow> Rows);
@@ -619,7 +661,7 @@ public sealed record ServerInfo(string Product, string Version, int ApiLevel, st
 /// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
 public static class PdmApiInfo
 {
-    public const int ApiLevel = 14;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11), 11: Arbeitsbereich, Hinweise (E13), 12: HiCAD-Plugin, Blattfelder (E7), 13: Indextabelle (Aenderungstext je Index), 14: HiCAD-Szenenteile als Artikel
+    public const int ApiLevel = 15;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11), 11: Arbeitsbereich, Hinweise (E13), 12: HiCAD-Plugin, Blattfelder (E7), 13: Indextabelle (Aenderungstext je Index), 14: HiCAD-Szenenteile als Artikel, 15: mehrstufige HiCAD-Stueckliste
 }
 
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>

@@ -803,7 +803,9 @@ public sealed partial class MainViewModel : ObservableObject
         BomHint = bom.Rows.Count == 0
             ? "Keine Struktur gespeichert. Die Baugruppe einmal neu einchecken (auch unverändert), dann wird die Struktur nachgetragen."
             : $"{bom.Rows.Count} Positionen aus Version {bom.Version}"
-              + (mode == BomMode.Structured ? ". Pos.-Nr. und Mengen wie in der CAD-Stückliste." : ". Mengen über alle Ebenen multipliziert.");
+              + (mode == BomMode.Structured
+                  ? ". Pos.-Nr. und Mengen wie in der CAD-Stückliste" + (bom.Rows.Any(r => r.Level > 0) ? ", eingerückt je Baugruppe (Menge je Baugruppe)." : ".")
+                  : ". Mengen über alle Ebenen multipliziert.");
     }
 
     [RelayCommand(CanExecute = nameof(HasBom))]
