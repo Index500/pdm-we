@@ -27,6 +27,19 @@ public sealed class SetupTests : IDisposable
     private SetupOptions Sandbox(SetupMode mode) => SetupCommandLine.Parse([$"/sandbox={_root}", $"/mode={mode}"]).Options;
 
     [Fact]
+    public void Server_Programmordner_ohne_dll_gilt_als_unvollstaendig()
+    {
+        // 14.11.2026: altes Setup 0.5.0 brach ab, PdmServer.exe blieb stehen, PdmServer.dll fehlte -> Sicherung schlug fehl
+        var o = Sandbox(SetupMode.Complete);
+        Directory.CreateDirectory(o.ServerProgramDirectory);
+        Assert.False(o.ServerProgramComplete);
+        File.WriteAllText(o.ServerExe, "exe");
+        Assert.False(o.ServerProgramComplete);
+        File.WriteAllText(Path.Combine(o.ServerProgramDirectory, "PdmServer.dll"), "dll");
+        Assert.True(o.ServerProgramComplete);
+    }
+
+    [Fact]
     public void Abgebrochenes_Update_nutzt_alte_Sicherung_nur_wenn_der_Server_seitdem_nicht_lief()
     {
         var backups = Path.Combine(_root, "Sicherungen", "vor-update");

@@ -169,7 +169,7 @@ public sealed class Installer(SetupOptions o, ISystemActions sys, Action<string>
         if (o.HasServer && !o.Sandbox)
         {
             var target = Path.Combine(o.DataDirectory, "Sicherungen", "vor-update");
-            if (File.Exists(o.ServerExe))
+            if (o.ServerProgramComplete)
             {
                 log("Sicherung vor dem Update nach " + target + " ...");
                 var (code, output) = await RunAsync(o.ServerExe, $"backup \"{target}\"", o.DataDirectory, ct);

@@ -70,6 +70,12 @@ public sealed record SetupOptions
 
     public string ServerExe => Path.Combine(ServerProgramDirectory, "PdmServer.exe");
 
+    /// <summary>
+    /// Server-Programmordner vollstaendig (Startdatei und Programm)? Ein abgebrochenes Update kann die exe stehen lassen und
+    /// die dll entfernen (14.11.2026: altes Setup 0.5.0 versehentlich gestartet) - dann laeuft die Sicherung damit nicht.
+    /// </summary>
+    public bool ServerProgramComplete => File.Exists(ServerExe) && File.Exists(Path.Combine(ServerProgramDirectory, "PdmServer.dll"));
+
     public string ExplorerExe => Path.Combine(ExplorerProgramDirectory, "PdmExplorer.exe");
 
     public string ServerConfigFile => Path.Combine(DataDirectory, "server.json");
