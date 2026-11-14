@@ -77,6 +77,8 @@ builder.Services.AddScoped<RelationService>();
 builder.Services.AddScoped<IssueService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<TaskService>();
+builder.Services.AddScoped<ClassService>();
+builder.Services.AddScoped<ViewService>();
 builder.Services.Configure<RoleOptions>(config.GetSection("Pdm:Roles"));
 builder.Services.Configure<DerivativeOptions>(config.GetSection("Pdm:Derivatives"));
 builder.Services.Configure<LifecycleOptions>(config.GetSection("Pdm:Lifecycle"));
@@ -128,6 +130,8 @@ using (var scope = app.Services.CreateScope())
     else if (config.GetValue("Pdm:Database:MigrateOnStartup", false)) await db.Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<ArticleService>().BackfillAsync(CancellationToken.None);   // Bestand vor E8
     await scope.ServiceProvider.GetRequiredService<IssueService>().BackfillReleaseDatesAsync(CancellationToken.None);   // Bestand vor E5
+    await scope.ServiceProvider.GetRequiredService<ClassService>().EnsureDefaultsAsync(CancellationToken.None);        // E11: Blechteil
+    await scope.ServiceProvider.GetRequiredService<ViewService>().EnsureDefaultsAsync(CancellationToken.None);         // E11: Offene Freigaben
 }
 
 var serverVersion = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "?";

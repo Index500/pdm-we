@@ -141,6 +141,60 @@ namespace Pdm.Server.Data.Migrations
                     b.ToTable("audit_log", (string)null);
                 });
 
+            modelBuilder.Entity("Pdm.Server.Data.Collection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Owner")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<bool>("Shared")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("collections", (string)null);
+                });
+
+            modelBuilder.Entity("Pdm.Server.Data.CollectionItem", b =>
+                {
+                    b.Property<Guid>("CollectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AddedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AddedBy")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.HasKey("CollectionId", "DocumentId");
+
+                    b.HasIndex("DocumentId");
+
+                    b.ToTable("collection_items", (string)null);
+                });
+
             modelBuilder.Entity("Pdm.Server.Data.Derivative", b =>
                 {
                     b.Property<Guid>("Id")
@@ -214,6 +268,9 @@ namespace Pdm.Server.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
+
+                    b.Property<Guid?>("ClassId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -289,6 +346,8 @@ namespace Pdm.Server.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ArticleId");
+
+                    b.HasIndex("ClassId");
 
                     b.HasIndex("Number")
                         .IsUnique();
@@ -403,6 +462,9 @@ namespace Pdm.Server.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<Guid?>("ClassId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("HiCadTarget")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
@@ -421,6 +483,13 @@ namespace Pdm.Server.Data.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
+                    b.Property<string>("Options")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.Property<bool>("Required")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer");
 
@@ -433,7 +502,14 @@ namespace Pdm.Server.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.HasKey("Key");
+
+                    b.HasIndex("ClassId");
 
                     b.ToTable("field_definitions", (string)null);
 
@@ -444,9 +520,11 @@ namespace Pdm.Server.Data.Migrations
                             InventorTarget = "Design Tracking Properties|Project",
                             Label = "Projektnummer",
                             Level = "Project",
+                            Required = false,
                             SortOrder = 10,
                             Source = "Project",
-                            SourceField = "Number"
+                            SourceField = "Number",
+                            Type = "Text"
                         },
                         new
                         {
@@ -454,9 +532,11 @@ namespace Pdm.Server.Data.Migrations
                             InventorTarget = "Inventor User Defined Properties|BENENNUNG1",
                             Label = "Kunde",
                             Level = "Project",
+                            Required = false,
                             SortOrder = 20,
                             Source = "Project",
-                            SourceField = "Customer"
+                            SourceField = "Customer",
+                            Type = "Text"
                         },
                         new
                         {
@@ -464,9 +544,11 @@ namespace Pdm.Server.Data.Migrations
                             InventorTarget = "Inventor User Defined Properties|BENENNUNG2",
                             Label = "Projektbezeichnung",
                             Level = "Project",
+                            Required = false,
                             SortOrder = 30,
                             Source = "Project",
-                            SourceField = "Name"
+                            SourceField = "Name",
+                            Type = "Text"
                         },
                         new
                         {
@@ -475,8 +557,10 @@ namespace Pdm.Server.Data.Migrations
                             InventorTarget = "Inventor User Defined Properties|BENENNUNG3",
                             Label = "Inhalt / Benennung",
                             Level = "Document",
+                            Required = false,
                             SortOrder = 40,
-                            Source = "Manual"
+                            Source = "Manual",
+                            Type = "Text"
                         },
                         new
                         {
@@ -485,8 +569,10 @@ namespace Pdm.Server.Data.Migrations
                             InventorTarget = "Design Tracking Properties|Part Number",
                             Label = "Sachnummer",
                             Level = "Document",
+                            Required = false,
                             SortOrder = 50,
-                            Source = "Manual"
+                            Source = "Manual",
+                            Type = "Text"
                         },
                         new
                         {
@@ -494,9 +580,11 @@ namespace Pdm.Server.Data.Migrations
                             InventorTarget = "Inventor User Defined Properties|CAK_INDEX",
                             Label = "Index",
                             Level = "Document",
+                            Required = false,
                             SortOrder = 60,
                             Source = "Pdm",
-                            SourceField = "Revision"
+                            SourceField = "Revision",
+                            Type = "Text"
                         },
                         new
                         {
@@ -504,9 +592,11 @@ namespace Pdm.Server.Data.Migrations
                             InventorTarget = "Design Tracking Properties|Engr Date Approved",
                             Label = "Freigabedatum",
                             Level = "Document",
+                            Required = false,
                             SortOrder = 70,
                             Source = "Pdm",
-                            SourceField = "ReleasedAt"
+                            SourceField = "ReleasedAt",
+                            Type = "Text"
                         },
                         new
                         {
@@ -514,9 +604,11 @@ namespace Pdm.Server.Data.Migrations
                             InventorTarget = "Design Tracking Properties|Engr Approved By",
                             Label = "Freigegeben von",
                             Level = "Document",
+                            Required = false,
                             SortOrder = 80,
                             Source = "Pdm",
-                            SourceField = "ReleasedBy"
+                            SourceField = "ReleasedBy",
+                            Type = "Text"
                         },
                         new
                         {
@@ -524,9 +616,11 @@ namespace Pdm.Server.Data.Migrations
                             InventorTarget = "Design Tracking Properties|Designer",
                             Label = "Konstrukteur",
                             Level = "Document",
+                            Required = false,
                             SortOrder = 90,
                             Source = "Pdm",
-                            SourceField = "CreatedBy"
+                            SourceField = "CreatedBy",
+                            Type = "Text"
                         });
                 });
 
@@ -607,6 +701,38 @@ namespace Pdm.Server.Data.Migrations
                     b.HasIndex("DocumentId", "Recipient");
 
                     b.ToTable("issues", (string)null);
+                });
+
+            modelBuilder.Entity("Pdm.Server.Data.ItemClass", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AutoRule")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Target")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("classes", (string)null);
                 });
 
             modelBuilder.Entity("Pdm.Server.Data.Job", b =>
@@ -827,6 +953,55 @@ namespace Pdm.Server.Data.Migrations
                     b.ToTable("relations", (string)null);
                 });
 
+            modelBuilder.Entity("Pdm.Server.Data.SavedView", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ClassId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("HiddenColumns")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<bool>("LockedOnly")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Owner")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<Guid?>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Query")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<bool>("Shared")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("State")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("views", (string)null);
+                });
+
             modelBuilder.Entity("Pdm.Server.Data.StructureItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -981,6 +1156,21 @@ namespace Pdm.Server.Data.Migrations
                     b.Navigation("Project");
                 });
 
+            modelBuilder.Entity("Pdm.Server.Data.CollectionItem", b =>
+                {
+                    b.HasOne("Pdm.Server.Data.Collection", null)
+                        .WithMany("Items")
+                        .HasForeignKey("CollectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Pdm.Server.Data.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Pdm.Server.Data.Derivative", b =>
                 {
                     b.HasOne("Pdm.Server.Data.Document", null)
@@ -997,12 +1187,19 @@ namespace Pdm.Server.Data.Migrations
                         .HasForeignKey("ArticleId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("Pdm.Server.Data.ItemClass", "Class")
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Pdm.Server.Data.Project", "Project")
                         .WithMany()
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Article");
+
+                    b.Navigation("Class");
 
                     b.Navigation("Project");
                 });
@@ -1025,6 +1222,14 @@ namespace Pdm.Server.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Document");
+                });
+
+            modelBuilder.Entity("Pdm.Server.Data.FieldDefinition", b =>
+                {
+                    b.HasOne("Pdm.Server.Data.ItemClass", null)
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("Pdm.Server.Data.Issue", b =>
@@ -1127,6 +1332,11 @@ namespace Pdm.Server.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Document");
+                });
+
+            modelBuilder.Entity("Pdm.Server.Data.Collection", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("Pdm.Server.Data.Document", b =>

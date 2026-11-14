@@ -104,6 +104,13 @@
                         </ContextMenu>
                     </Button.ContextMenu>
                 </Button>
+                <Button x:Name="CollectionButton" Style="{StaticResource ToolButton}" Tag="&#xE8F1;" Click="CollectionButton_Click"
+                        ToolTip="Markierte Dokumente in eine Mappe legen (z. B. Wiederholteile)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Zur Mappe" />
+                        <TextBlock Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="9" Margin="6,1,0,0" />
+                    </StackPanel>
+                </Button>
                 <Button Style="{StaticResource ToolButton}" Tag="&#xE7C4;" Content="Aufträge" Command="{Binding ShowJobsCommand}"
                         ToolTip="Alle Ableitungsaufträge: wartend, laufend, fertig, Fehler" />
             </WrapPanel>
@@ -193,6 +200,30 @@
                         </ListBox>
                     </DockPanel>
                 </TabItem>
+                <TabItem Header="Mappen">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="4,6,0,0">
+                            <Button Content="Neu …" Command="{Binding NewCollectionCommand}" Padding="10,3" />
+                            <Button Content="Entfernen" Command="{Binding RemoveFromCollectionCommand}" Padding="10,3"
+                                    ToolTip="Markierte Dokumente aus der Mappe nehmen" />
+                            <Button Style="{StaticResource IconButton}" Content="&#xE74D;" Command="{Binding DeleteCollectionCommand}" ToolTip="Mappe löschen (Dokumente bleiben)" />
+                        </StackPanel>
+                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" Margin="8,0,4,6"
+                                   Text="Freie Sammlungen quer zu den Projekten. Füllen über „Zur Mappe“." />
+                        <ListBox ItemsSource="{Binding Collections}" SelectedItem="{Binding SelectedCollection}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel>
+                                        <TextBlock FontWeight="SemiBold" TextTrimming="CharacterEllipsis">
+                                            <Run Text="{Binding Name, Mode=OneWay}" /> <Run Text="{Binding Count, Mode=OneWay, StringFormat=({0})}" Foreground="{StaticResource SubtleFg}" FontWeight="Normal" />
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding Description}" Foreground="{StaticResource SubtleFg}" FontSize="11.5" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </TabItem>
                 </TabControl>
             </Border>
 
@@ -202,6 +233,18 @@
             <Border Grid.Column="2" Style="{StaticResource CardBorder}" Padding="14,6,14,10">
                 <TabControl>
                     <TabItem Header="Dokumente">
+                        <DockPanel>
+                        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <ComboBox ItemsSource="{Binding ViewOptions}" SelectedItem="{Binding SelectedView}" Width="210" Margin="0,0,6,4"
+                                      ToolTip="Gespeicherte Ansicht: Suche, Filter, Projekt und Spalten" />
+                            <Button Style="{StaticResource IconButton}" Content="&#xE74E;" Command="{Binding SaveViewCommand}" ToolTip="Aktuelle Suche als Ansicht speichern" Margin="0,0,0,4" />
+                            <Button Style="{StaticResource IconButton}" Content="&#xE74D;" Command="{Binding DeleteViewCommand}" ToolTip="Ansicht löschen" Margin="0,0,10,4" />
+                            <ComboBox ItemsSource="{Binding StateOptions}" SelectedItem="{Binding StateFilter}" Width="125" Margin="0,0,6,4" />
+                            <ComboBox ItemsSource="{Binding KindOptions}" SelectedItem="{Binding KindFilter}" Width="125" Margin="0,0,6,4" />
+                            <ComboBox ItemsSource="{Binding ClassOptions}" SelectedItem="{Binding ClassFilter}" Width="135" Margin="0,0,10,4" />
+                            <CheckBox Content="nur ausgecheckte" IsChecked="{Binding LockedOnly}" VerticalAlignment="Center" Margin="0,0,10,4" />
+                            <Button x:Name="ColumnsButton" Style="{StaticResource ToolButton}" Tag="&#xE8A9;" Content="Spalten" Click="ColumnsButton_Click" Margin="0,0,0,4" />
+                        </WrapPanel>
                         <DataGrid x:Name="DocumentsGrid" ItemsSource="{Binding Documents}" SelectedItem="{Binding Selected}"
                                   SelectionMode="Extended" SelectionChanged="DocumentsGrid_SelectionChanged" RowHeight="54">
                             <DataGrid.Columns>
@@ -241,6 +284,7 @@
                                 </DataGridTemplateColumn>
                                 <DataGridTextColumn Header="Projekt" Binding="{Binding Summary.ProjectNumber}" Width="64" />
                                 <DataGridTextColumn Header="Art" Binding="{Binding Summary.Kind, Converter={StaticResource DocKind}}" Width="90" />
+                                <DataGridTextColumn Header="Klasse" Binding="{Binding Summary.ClassName}" Width="90" />
                                 <DataGridTemplateColumn Header="Status" Width="118" SortMemberPath="Summary.State">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
@@ -262,6 +306,7 @@
                                 </DataGridTemplateColumn>
                             </DataGrid.Columns>
                         </DataGrid>
+                        </DockPanel>
                     </TabItem>
                     <TabItem Header="{Binding ArticlesHeader}">
                         <DataGrid ItemsSource="{Binding Articles}" SelectedItem="{Binding SelectedArticle}" SelectionMode="Single" RowHeight="40">
@@ -354,6 +399,11 @@
                 <TabControl>
                     <TabItem Header="PDM-Felder">
                         <DockPanel>
+                            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+                                <TextBlock Text="Klasse" VerticalAlignment="Center" Margin="0,0,10,0" FontWeight="SemiBold" />
+                                <ComboBox ItemsSource="{Binding DocClassOptions}" SelectedItem="{Binding DocClass}" Width="200"
+                                          ToolTip="Dokumentklasse: bestimmt die zusätzlichen Felder (z. B. Blechteil: Material, Dicke, Oberfläche)" />
+                            </StackPanel>
                             <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
                                 <Button DockPanel.Dock="Right" Content="In Datei übertragen …" Command="{Binding TransferFieldsCommand}" Margin="8,0,0,0" />
                                 <Button DockPanel.Dock="Right" Content="Felder speichern" Command="{Binding SaveFieldsCommand}" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" />
@@ -386,6 +436,7 @@
                                     <DataGridTextColumn Header="Herkunft" Binding="{Binding Info.Origin}" IsReadOnly="True" Width="*" />
                                     <DataGridTextColumn Header="In Datei" Binding="{Binding Info.FileValue}" IsReadOnly="True" Width="*" />
                                     <DataGridTextColumn Header="Abgleich" Binding="{Binding Status}" IsReadOnly="True" Width="90" />
+                                    <DataGridTextColumn Header="Vorgabe" Binding="{Binding Rule}" IsReadOnly="True" Width="1.2*" />
                                     <DataGridTextColumn Header="Ziel" Binding="{Binding Targets}" IsReadOnly="True" Width="1.4*" />
                                 </DataGrid.Columns>
                             </DataGrid>

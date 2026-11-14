@@ -277,5 +277,5 @@ public sealed class ArticleService(PdmDbContext db, NumberService numbers, TimeP
 
     public static DocumentSummary ToDocumentSummary(Document d) =>
         new(d.Id, d.Number, d.FolderPath, d.FileName, d.CadSystem, d.Kind, d.State, d.Revision, d.LatestVersion, d.LockedBy,
-            d.ProjectId, d.Project?.Number, d.LatestPreviewHash, d.ArticleId, d.Article?.Number);
+            d.ProjectId, d.Project?.Number, d.LatestPreviewHash, d.ArticleId, d.Article?.Number, d.ClassId, d.Class?.Name);
 }

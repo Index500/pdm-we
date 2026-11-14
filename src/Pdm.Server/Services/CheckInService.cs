@@ -11,7 +11,7 @@ namespace Pdm.Server.Services;
 /// Dateien (gleicher Hash wie die letzte Version) erzeugen keine neue Version.
 /// </summary>
 public sealed class CheckInService(PdmDbContext db, NumberService numbers, ProjectService projects, ArticleService articles,
-    StructureService structure, TimeProvider time,
+    StructureService structure, ClassService classes, TimeProvider time,
     ILogger<CheckInService> log)
 {
     public const int MaxFilesPerCheckIn = 5000;
@@ -183,6 +183,7 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, Proje
 
         // ---- 5. Artikel: jedes Inventor-Modell beschreibt einen Artikel (E8), Sachnummer aus der neuen Version
         await articles.SyncAsync(resolved.Values.Select(r => (r.Doc, r.Version, r.NewVersion)), user, ct);
+        await classes.AutoAssignAsync(resolved.Values.Select(r => (r.Doc, r.Version)), ct);     // E11: z. B. Blechteil
 
         // ---- 5b. Struktur der Baugruppen (E9): fuer neue Versionen; unveraenderte Versionen ohne Struktur bekommen sie nachgereicht
         foreach (var file in request.Files.Where(f => f.Structure is { Count: > 0 }))

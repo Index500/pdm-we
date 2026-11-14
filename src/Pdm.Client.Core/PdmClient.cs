@@ -86,6 +86,68 @@ public sealed class PdmClient(HttpClient http)
         return GetAsync<IReadOnlyList<DocumentSummary>>(url, ct);
     }
 
+    /// <summary>Suche mit den Filtern einer Ansicht (E11): Status, Art, Klasse, Mappe, nur ausgecheckte.</summary>
+    public Task<IReadOnlyList<DocumentSummary>> SearchAsync(DocumentFilter filter, CancellationToken ct = default)
+    {
+        var url = "api/documents?q=" + Uri.EscapeDataString(filter.Query ?? "")
+                  + (filter.ProjectId is null ? "" : "&projectId=" + filter.ProjectId)
+                  + (filter.State is null ? "" : "&state=" + filter.State)
+                  + (filter.Kind is null ? "" : "&kind=" + filter.Kind)
+                  + (filter.ClassId is null ? "" : "&classId=" + filter.ClassId)
+                  + (filter.CollectionId is null ? "" : "&collectionId=" + filter.CollectionId)
+                  + (filter.LockedOnly ? "&lockedOnly=true" : "")
+                  + "&take=" + filter.Take;
+        return GetAsync<IReadOnlyList<DocumentSummary>>(url, ct);
+    }
+
+    // ------------------------------------------------------------------ Klassen, Ansichten, Mappen (E11)
+
+    public Task<IReadOnlyList<ClassInfo>> GetClassesAsync(CancellationToken ct = default) => GetAsync<IReadOnlyList<ClassInfo>>("api/classes", ct);
+
+    public Task<ClassInfo> SaveClassAsync(ClassSaveRequest request, CancellationToken ct = default) =>
+        SendAsync<ClassInfo>(HttpMethod.Put, "api/classes", request, ct);
+
+    public async Task SetDocumentClassAsync(Guid documentId, Guid? classId, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"api/documents/{documentId}/class")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new SetClassRequest(classId), PdmJson.Options), Encoding.UTF8, "application/json"),
+        };
+        using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
+        await EnsureSuccessAsync(response).ConfigureAwait(false);
+    }
+
+    public Task<IReadOnlyList<ViewInfo>> GetViewsAsync(CancellationToken ct = default) => GetAsync<IReadOnlyList<ViewInfo>>("api/views", ct);
+
+    public Task<ViewInfo> SaveViewAsync(ViewSaveRequest request, CancellationToken ct = default) =>
+        SendAsync<ViewInfo>(HttpMethod.Put, "api/views", request, ct);
+
+    public async Task DeleteViewAsync(Guid id, CancellationToken ct = default)
+    {
+        using var response = await http.DeleteAsync($"api/views/{id}", ct).ConfigureAwait(false);
+        await EnsureSuccessAsync(response).ConfigureAwait(false);
+    }
+
+    public Task<IReadOnlyList<CollectionInfo>> GetCollectionsAsync(CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<CollectionInfo>>("api/collections", ct);
+
+    public Task<CollectionInfo> SaveCollectionAsync(CollectionSaveRequest request, CancellationToken ct = default) =>
+        SendAsync<CollectionInfo>(HttpMethod.Put, "api/collections", request, ct);
+
+    public async Task DeleteCollectionAsync(Guid id, CancellationToken ct = default)
+    {
+        using var response = await http.DeleteAsync($"api/collections/{id}", ct).ConfigureAwait(false);
+        await EnsureSuccessAsync(response).ConfigureAwait(false);
+    }
+
+    public async Task<int> AddToCollectionAsync(Guid id, IEnumerable<Guid> documentIds, CancellationToken ct = default) =>
+        (await PostAsync<CountResult>($"api/collections/{id}/add", new CollectionItemsRequest(documentIds.ToList()), ct).ConfigureAwait(false)).Added;
+
+    public async Task<int> RemoveFromCollectionAsync(Guid id, IEnumerable<Guid> documentIds, CancellationToken ct = default) =>
+        (await PostAsync<CountResult>($"api/collections/{id}/remove", new CollectionItemsRequest(documentIds.ToList()), ct).ConfigureAwait(false)).Removed;
+
+    private sealed record CountResult(int Added, int Removed);
+
     /// <summary>Vorschaubild (PNG) der neuesten oder einer bestimmten Version; null, wenn keines vorhanden ist.</summary>
     public async Task<byte[]?> GetPreviewAsync(Guid documentId, int? version = null, CancellationToken ct = default)
     {

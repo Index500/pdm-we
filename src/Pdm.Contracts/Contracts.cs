@@ -108,7 +108,9 @@ public sealed record DocumentSummary(
     string? ProjectNumber = null,
     string? PreviewHash = null,
     Guid? ArticleId = null,
-    string? ArticleNumber = null);
+    string? ArticleNumber = null,
+    Guid? ClassId = null,
+    string? ClassName = null);
 
 public sealed record ReferenceInfo(Guid DocumentId, string FolderPath, string FileName, int Version);
 
@@ -174,7 +176,14 @@ public sealed record FieldDefinitionInfo(
     string? SourceField,
     string? InventorTarget,
     string? HiCadTarget,
-    int SortOrder);
+    int SortOrder,
+    Guid? ClassId = null,
+    FieldType Type = FieldType.Text,
+    string? Options = null,
+    bool Required = false);
+
+/// <summary>Datentyp eines Feldes (E11). Auswahl: erlaubte Werte in <c>Options</c>, durch ";" getrennt.</summary>
+public enum FieldType { Text, Number, Choice }
 
 /// <summary>
 /// Wert eines Feldes an einem Dokument: was das PDM vorgibt (<see cref="Value"/>), woher es kommt (<see cref="Origin"/>),
@@ -190,7 +199,11 @@ public sealed record DocumentFieldInfo(
     string? InventorTarget,
     string? HiCadTarget,
     bool? InSync,
-    bool Editable);
+    bool Editable,
+    FieldType Type = FieldType.Text,
+    string? Options = null,
+    bool Required = false,
+    string? ClassName = null);
 
 /// <summary>Manuelle Feldwerte eines Dokuments setzen (leerer Wert = loeschen).</summary>
 public sealed record SetFieldsRequest(IReadOnlyDictionary<string, string?> Values);
@@ -520,7 +533,7 @@ public sealed record ServerInfo(string Product, string Version, int ApiLevel, st
 /// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
 public static class PdmApiInfo
 {
-    public const int ApiLevel = 9;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12)
+    public const int ApiLevel = 10;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11)
 }
 
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>
@@ -542,6 +555,57 @@ public static class PdmProblemCodes
     public const string NotSupported = "not-supported";
     public const string Forbidden = "forbidden";
 }
+
+// ------------------------------------------------------------------ Klassen, Ansichten, Mappen (Erweiterung E11)
+
+public enum ClassTarget { Document, Article }
+
+/// <summary>Feld einer Klasse (Eingabe ueber die Maske der Klasse; Wert am Dokument wie die uebrigen PDM-Felder).</summary>
+public sealed record ClassFieldInfo(string Key, string Label, FieldType Type = FieldType.Text, string? Options = null, bool Required = false,
+    string? InventorTarget = null);
+
+/// <summary>
+/// Dokument- bzw. Artikelklasse (z. B. "Blechteil") mit eigenen Feldern. <see cref="AutoRule"/>: Dokumente werden beim
+/// Einchecken automatisch eingeordnet, z. B. "SubType=SheetMetal" oder "Kind=Drawing" (leer = nur von Hand).
+/// </summary>
+public sealed record ClassInfo(Guid Id, string Name, ClassTarget Target, string? Description, string? AutoRule, IReadOnlyList<ClassFieldInfo> Fields);
+
+/// <summary>Klasse anlegen bzw. aendern (Admin). Ohne Id: neu.</summary>
+public sealed record ClassSaveRequest(Guid? Id, string Name, ClassTarget Target, string? Description, string? AutoRule, IReadOnlyList<ClassFieldInfo> Fields);
+
+/// <summary>Klasse eines Dokuments setzen (null = keine).</summary>
+public sealed record SetClassRequest(Guid? ClassId);
+
+/// <summary>
+/// Gespeicherte Ansicht (E11): Suche mit Filtern und sichtbaren Spalten. <see cref="Shared"/>: fuer alle sichtbar (nur Admin),
+/// sonst persoenlich. Mit <see cref="ProjectId"/> ist es die "gespeicherte Suche am Projekt".
+/// </summary>
+public sealed record ViewInfo(
+    Guid Id,
+    string Name,
+    bool Shared,
+    string Owner,
+    string? Query,
+    LifecycleState? State,
+    DocumentKind? Kind,
+    Guid? ClassId,
+    Guid? ProjectId,
+    bool LockedOnly,
+    IReadOnlyList<string> HiddenColumns);
+
+public sealed record ViewSaveRequest(Guid? Id, string Name, bool Shared, string? Query, LifecycleState? State, DocumentKind? Kind, Guid? ClassId,
+    Guid? ProjectId, bool LockedOnly, IReadOnlyList<string>? HiddenColumns);
+
+/// <summary>Mappe (E11): freie Sammlung von Dokumenten quer zu den Projekten, z. B. "Wiederholteile".</summary>
+public sealed record CollectionInfo(Guid Id, string Name, string? Description, bool Shared, string Owner, int Count);
+
+public sealed record CollectionSaveRequest(Guid? Id, string Name, string? Description, bool Shared = true);
+
+public sealed record CollectionItemsRequest(IReadOnlyList<Guid> DocumentIds);
+
+/// <summary>Suchfilter einer Ansicht bzw. Mappe (Client-Seite).</summary>
+public sealed record DocumentFilter(string? Query = null, Guid? ProjectId = null, LifecycleState? State = null, DocumentKind? Kind = null,
+    Guid? ClassId = null, Guid? CollectionId = null, bool LockedOnly = false, int Take = 500);
 
 // ------------------------------------------------------------------ Rollen und Aufgaben (Erweiterung E12)
 

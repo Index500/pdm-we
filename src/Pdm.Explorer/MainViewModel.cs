@@ -35,6 +35,39 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<DocumentVersionInfo> Versions { get; } = new();
     public ObservableCollection<PropertyRow> Properties { get; } = new();
     public ObservableCollection<FieldRow> Fields { get; } = new();
+    // ---- Klassen, Ansichten, Mappen (E11)
+    public IReadOnlyList<FilterOption> StateOptions { get; } =
+        [new("Status: alle", null), new("In Arbeit", LifecycleState.InWork), new("In Prüfung", LifecycleState.InReview),
+         new("Freigegeben", LifecycleState.Released), new("Ungültig", LifecycleState.Obsolete)];
+    public IReadOnlyList<FilterOption> KindOptions { get; } =
+        [new("Art: alle", null), new("Bauteil", DocumentKind.Part), new("Baugruppe", DocumentKind.Assembly), new("Zeichnung", DocumentKind.Drawing),
+         new("HiCAD-Szene", DocumentKind.Scene), new("Ableitung", DocumentKind.Derived), new("Sonstiges", DocumentKind.Other)];
+    public ObservableCollection<FilterOption> ClassOptions { get; } = new();
+    public ObservableCollection<FilterOption> DocClassOptions { get; } = new();
+    public ObservableCollection<FilterOption> ViewOptions { get; } = new();
+    public ObservableCollection<CollectionInfo> Collections { get; } = new();
+
+    [ObservableProperty] private FilterOption? _stateFilter;
+    [ObservableProperty] private FilterOption? _kindFilter;
+    [ObservableProperty] private FilterOption? _classFilter;
+    [ObservableProperty] private bool _lockedOnly;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(DeleteViewCommand))]
+    private FilterOption? _selectedView;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(DeleteCollectionCommand), nameof(RemoveFromCollectionCommand))]
+    private CollectionInfo? _selectedCollection;
+
+    [ObservableProperty] private FilterOption? _docClass;
+
+    /// <summary>Ausgeblendete Spalten der Dokumentliste (aus der Ansicht); das Fenster setzt die Sichtbarkeit.</summary>
+    [ObservableProperty] private IReadOnlyList<string> _hiddenColumns = [];
+
+    private bool _applyingFilters;
+    private bool _loadingDocClass;
+
     // ---- Benutzer, Rollen, Aufgaben (E12)
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ShowUsersCommand))]
@@ -160,6 +193,7 @@ public sealed partial class MainViewModel : ObservableObject
         await CheckServerVersionAsync();
         await LoadMeAsync();
         await ReloadTasksAsync();
+        await LoadClassesViewsAsync();
         StartTaskPoll();
         await ReloadProjectsAsync(null);
         await SearchCoreAsync();
@@ -188,7 +222,9 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task SearchCoreAsync()
     {
         var keepId = Selected?.Id;
-        var result = await _client.SearchAsync(Query, projectId: SelectedProject?.Project?.Id);
+        var filter = new DocumentFilter(Query, SelectedProject?.Project?.Id, StateFilter?.Value as LifecycleState?, KindFilter?.Value as DocumentKind?,
+            (ClassFilter?.Value as ClassInfo)?.Id, SidebarTab == 2 ? SelectedCollection?.Id : null, LockedOnly);
+        var result = await _client.SearchAsync(filter);
         var articles = await _client.SearchArticlesAsync(Query, SelectedProject?.Project?.Id);
         Articles.Clear();
         foreach (var a in articles) Articles.Add(new ArticleRow(a));
@@ -196,7 +232,9 @@ public sealed partial class MainViewModel : ObservableObject
         Documents.Clear();
         foreach (var d in result) Documents.Add(new DocumentRow(d));
         Selected = Documents.FirstOrDefault(d => d.Id == keepId) ?? Documents.FirstOrDefault();
-        Status = $"{result.Count} Dokument(e) gefunden" + (SelectedProject?.Project is { } p ? $" in Projekt {p.Number}." : ".");
+        Status = $"{result.Count} Dokument(e) gefunden" + (SelectedProject?.Project is { } p ? $" in Projekt {p.Number}" : "")
+                 + (filter.CollectionId is not null ? $" in Mappe „{SelectedCollection?.Name}“" : "")
+                 + (SelectedView?.Value is ViewInfo v ? $" · Ansicht „{v.Name}“." : ".");
         _ = LoadThumbnailsAsync(Documents.ToList());
         await RefreshOutstandingAsync();
     }
@@ -538,6 +576,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void ShowFields(IReadOnlyList<DocumentFieldInfo> fields)
     {
+        _loadingDocClass = true;
+        DocClass = DocClassOptions.FirstOrDefault(o => (o.Value as ClassInfo)?.Id == CurrentDoc?.ClassId) ?? DocClassOptions.FirstOrDefault();
+        _loadingDocClass = false;
         Fields.Clear();
         foreach (var f in fields) Fields.Add(new FieldRow(f));
     }
@@ -1017,6 +1058,198 @@ public sealed partial class MainViewModel : ObservableObject
         DownloadCommand.NotifyCanExecuteChanged();
         DeriveCommand.NotifyCanExecuteChanged();
         TransferFieldsCommand.NotifyCanExecuteChanged();
+        RemoveFromCollectionCommand.NotifyCanExecuteChanged();
+    }
+
+    // ------------------------------------------------------------------ Klassen, Ansichten, Mappen (E11)
+
+    private async Task LoadClassesViewsAsync()
+    {
+        var classes = await _client.GetClassesAsync();
+        ClassOptions.Clear(); DocClassOptions.Clear();
+        ClassOptions.Add(new FilterOption("Klasse: alle", null));
+        DocClassOptions.Add(new FilterOption("(keine Klasse)", null));
+        foreach (var c in classes.Where(c => c.Target == ClassTarget.Document))
+        {
+            ClassOptions.Add(new FilterOption(c.Name, c));
+            DocClassOptions.Add(new FilterOption(c.Name, c));
+        }
+        _applyingFilters = true;
+        StateFilter = StateOptions[0]; KindFilter = KindOptions[0]; ClassFilter = ClassOptions[0];
+        _applyingFilters = false;
+        await ReloadViewsAsync(null);
+        await ReloadCollectionsAsync(null);
+    }
+
+    private async Task ReloadViewsAsync(Guid? select)
+    {
+        var views = await _client.GetViewsAsync();
+        _applyingFilters = true;
+        ViewOptions.Clear();
+        ViewOptions.Add(new FilterOption("(keine Ansicht)", null));
+        foreach (var v in views) ViewOptions.Add(new FilterOption(v.Shared ? v.Name : v.Name + "  (persönlich)", v));
+        SelectedView = ViewOptions.FirstOrDefault(o => (o.Value as ViewInfo)?.Id == select) ?? ViewOptions[0];
+        _applyingFilters = false;
+    }
+
+    private bool _loadingCollections;
+
+    private async Task ReloadCollectionsAsync(Guid? select)
+    {
+        var list = await _client.GetCollectionsAsync();
+        _loadingCollections = true;
+        Collections.Clear();
+        foreach (var c in list) Collections.Add(c);
+        SelectedCollection = Collections.FirstOrDefault(c => c.Id == select);
+        _loadingCollections = false;
+    }
+
+    partial void OnStateFilterChanged(FilterOption? value) => FilterChanged();
+    partial void OnKindFilterChanged(FilterOption? value) => FilterChanged();
+    partial void OnClassFilterChanged(FilterOption? value) => FilterChanged();
+    partial void OnLockedOnlyChanged(bool value) => FilterChanged();
+
+    private void FilterChanged()
+    {
+        if (!_applyingFilters) SearchCommand.Execute(null);
+    }
+
+    /// <summary>Ansicht gewaehlt: Suche, Filter, Projekt und Spalten uebernehmen.</summary>
+    partial void OnSelectedViewChanged(FilterOption? value)
+    {
+        if (_applyingFilters) return;
+        var v = value?.Value as ViewInfo;
+        _applyingFilters = true;
+        Query = v?.Query ?? "";
+        StateFilter = StateOptions.FirstOrDefault(o => Equals(o.Value, v?.State)) ?? StateOptions[0];
+        KindFilter = KindOptions.FirstOrDefault(o => Equals(o.Value, v?.Kind)) ?? KindOptions[0];
+        ClassFilter = ClassOptions.FirstOrDefault(o => (o.Value as ClassInfo)?.Id == v?.ClassId) ?? ClassOptions[0];
+        LockedOnly = v?.LockedOnly ?? false;
+        HiddenColumns = v?.HiddenColumns ?? [];
+        _suppressProjectSearch = true;
+        SelectedProject = Projects.FirstOrDefault(p => p.Project?.Id == v?.ProjectId) ?? Projects.FirstOrDefault();
+        _suppressProjectSearch = false;
+        _applyingFilters = false;
+        SearchCommand.Execute(null);
+    }
+
+    /// <summary>Aktuelle Suche, Filter, Projekt und Spalten als Ansicht speichern (fuer alle nur als Admin).</summary>
+    [RelayCommand]
+    private Task SaveViewAsync() => RunAsync("Speichere Ansicht ...", async () =>
+    {
+        var existing = SelectedView?.Value as ViewInfo;
+        var dialog = new NameDialog("Ansicht speichern",
+            "Speichert Suchtext, Status, Art, Klasse, „nur ausgecheckt“, das gewählte Projekt und die ausgeblendeten Spalten.",
+            IsAdmin() ? "für alle sichtbar" : "für alle sichtbar (nur Admin)", existing?.Shared ?? false, IsAdmin(), false, existing?.Name)
+            { Owner = Application.Current.MainWindow };
+        if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
+        var sameName = existing is not null && string.Equals(existing.Name, dialog.NameText, StringComparison.CurrentCultureIgnoreCase);
+        var saved = await _client.SaveViewAsync(new ViewSaveRequest(sameName ? existing!.Id : null, dialog.NameText, dialog.Shared,
+            string.IsNullOrWhiteSpace(Query) ? null : Query, StateFilter?.Value as LifecycleState?, KindFilter?.Value as DocumentKind?,
+            (ClassFilter?.Value as ClassInfo)?.Id, SelectedProject?.Project?.Id, LockedOnly, HiddenColumns.ToList()));
+        await ReloadViewsAsync(saved.Id);
+        Status = $"Ansicht „{saved.Name}“ gespeichert" + (saved.Shared ? " (für alle)." : " (persönlich).");
+    });
+
+    [RelayCommand(CanExecute = nameof(HasView))]
+    private Task DeleteViewAsync() => RunAsync("Lösche Ansicht ...", async () =>
+    {
+        var v = (ViewInfo)SelectedView!.Value!;
+        if (MessageBox.Show($"Ansicht „{v.Name}“ löschen?", "PDM W+E", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        await _client.DeleteViewAsync(v.Id);
+        await ReloadViewsAsync(null);
+        Status = $"Ansicht „{v.Name}“ gelöscht.";
+    });
+
+    private bool HasView() => SelectedView?.Value is ViewInfo;
+
+    /// <summary>Spalte ein- bzw. ausblenden (aus dem Menue "Spalten").</summary>
+    public void ToggleColumn(string header)
+    {
+        var set = HiddenColumns.ToList();
+        if (!set.Remove(header)) set.Add(header);
+        HiddenColumns = set;
+    }
+
+    // ---- Mappen
+
+    partial void OnSelectedCollectionChanged(CollectionInfo? value)
+    {
+        if (!_loadingCollections && value is not null && SidebarTab == 2) SearchCommand.Execute(null);
+    }
+
+    partial void OnSidebarTabChanged(int value)
+    {
+        if (value == 0 && SelectedCollection is not null) { SelectedCollection = null; SearchCommand.Execute(null); }
+    }
+
+    [RelayCommand]
+    private Task NewCollectionAsync() => RunAsync("Lege Mappe an ...", async () =>
+    {
+        var dialog = new NameDialog("Neue Mappe", "Eine Mappe sammelt Dokumente quer zu den Projekten, z. B. „Wiederholteile“ oder „Angebot Kunde X“.",
+            "für alle sichtbar", true, true, true) { Owner = Application.Current.MainWindow };
+        if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
+        var c = await _client.SaveCollectionAsync(new CollectionSaveRequest(null, dialog.NameText, dialog.Description, dialog.Shared));
+        if (_selection.Count > 0 && MessageBox.Show($"Die {_selection.Count} markierten Dokumente gleich in „{c.Name}“ legen?", "PDM W+E",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+        {
+            await _client.AddToCollectionAsync(c.Id, _selection.Select(d => d.Id));
+        }
+        _loadingCollections = true;
+        SidebarTab = 2;
+        _loadingCollections = false;
+        await ReloadCollectionsAsync(c.Id);
+        await SearchCoreAsync();
+        Status = $"Mappe „{c.Name}“ angelegt.";
+    });
+
+    [RelayCommand(CanExecute = nameof(HasCollection))]
+    private Task DeleteCollectionAsync() => RunAsync("Lösche Mappe ...", async () =>
+    {
+        var c = SelectedCollection!;
+        if (MessageBox.Show($"Mappe „{c.Name}“ löschen? Die Dokumente bleiben erhalten.", "PDM W+E", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        await _client.DeleteCollectionAsync(c.Id);
+        await ReloadCollectionsAsync(null);
+        await SearchCoreAsync();
+        Status = $"Mappe „{c.Name}“ gelöscht.";
+    });
+
+    private bool HasCollection() => SelectedCollection is not null;
+
+    /// <summary>Markierte Dokumente in eine Mappe legen (aus dem Menue "Zur Mappe").</summary>
+    public Task AddToCollectionAsync(CollectionInfo c) => RunAsync("Lege in Mappe ...", async () =>
+    {
+        var added = await _client.AddToCollectionAsync(c.Id, _selection.Select(d => d.Id));
+        await ReloadCollectionsAsync(SelectedCollection?.Id);
+        if (SidebarTab == 2 && SelectedCollection?.Id == c.Id) await SearchCoreAsync();
+        Status = $"{added} Dokument(e) in „{c.Name}“ gelegt" + (added < _selection.Count ? $" ({_selection.Count - added} waren schon drin)." : ".");
+    });
+
+    [RelayCommand(CanExecute = nameof(CanRemoveFromCollection))]
+    private Task RemoveFromCollectionAsync() => RunAsync("Entferne aus Mappe ...", async () =>
+    {
+        var c = SelectedCollection!;
+        var removed = await _client.RemoveFromCollectionAsync(c.Id, _selection.Select(d => d.Id));
+        await ReloadCollectionsAsync(c.Id);
+        await SearchCoreAsync();
+        Status = $"{removed} Dokument(e) aus „{c.Name}“ entfernt.";
+    });
+
+    private bool CanRemoveFromCollection() => SelectedCollection is not null && _selection.Count > 0;
+
+    // ---- Klasse des Dokuments
+
+    partial void OnDocClassChanged(FilterOption? value)
+    {
+        if (_loadingDocClass || CurrentDoc is not { } doc) return;
+        var classId = (value?.Value as ClassInfo)?.Id;
+        if (classId == doc.ClassId) return;
+        _ = RunAsync("Setze Klasse ...", async () =>
+        {
+            await _client.SetDocumentClassAsync(doc.Id, classId);
+            Status = $"{doc.Number}: Klasse {(classId is null ? "entfernt" : "„" + value!.Text + "“")}.";
+            await SearchCoreAsync();
+        });
     }
 
     // ------------------------------------------------------------------ Benutzer und ToDo (E12)

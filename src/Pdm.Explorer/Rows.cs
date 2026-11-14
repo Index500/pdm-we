@@ -241,6 +241,12 @@ public sealed record ProjectItem(ProjectInfo? Project)
 }
 
 /// <summary>Feldzeile im Reiter "PDM-Felder": Vorgabe, Herkunft, Wert in der Datei, Uebereinstimmung.</summary>
+/// <summary>Eintrag einer Auswahlliste mit "(alle)" bzw. "(keine)" (E11).</summary>
+public sealed record FilterOption(string Text, object? Value)
+{
+    public override string ToString() => Text;
+}
+
 public sealed partial class FieldRow : ObservableObject
 {
     private readonly string? _original;
@@ -261,6 +267,14 @@ public sealed partial class FieldRow : ObservableObject
     public bool IsDirty => Info.Editable && (Value ?? "") != (_original ?? "");
 
     public bool IsReadOnly => !Info.Editable;
+
+    /// <summary>Vorgabe der Klasse (E11): Typ, Auswahl, Pflicht.</summary>
+    public string Rule => string.Join(" · ", new[]
+    {
+        Info.ClassName,
+        Info.Type switch { FieldType.Number => "Zahl", FieldType.Choice => "Auswahl: " + Info.Options?.Replace(";", ", "), _ => null },
+        Info.Required ? "Pflicht" : null,
+    }.Where(s => !string.IsNullOrEmpty(s)));
 
     public string Status => Info.InSync switch
     {

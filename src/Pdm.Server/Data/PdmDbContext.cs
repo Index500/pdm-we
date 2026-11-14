@@ -21,6 +21,10 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
     public DbSet<Relation> Relations => Set<Relation>();
     public DbSet<Issue> Issues => Set<Issue>();
     public DbSet<PdmUser> Users => Set<PdmUser>();
+    public DbSet<ItemClass> Classes => Set<ItemClass>();
+    public DbSet<SavedView> Views => Set<SavedView>();
+    public DbSet<Collection> Collections => Set<Collection>();
+    public DbSet<CollectionItem> CollectionItems => Set<CollectionItem>();
     public DbSet<WorkTask> Tasks => Set<WorkTask>();
     public DbSet<WorkTaskDocument> TaskDocuments => Set<WorkTaskDocument>();
 
@@ -90,6 +94,8 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(x => x.ProjectId);
             e.HasOne(x => x.Article).WithMany().HasForeignKey(x => x.ArticleId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.Class).WithMany().HasForeignKey(x => x.ClassId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => x.ClassId);
             e.HasIndex(x => x.ArticleId);
             e.HasMany(x => x.Versions).WithOne(v => v.Document!).HasForeignKey(v => v.DocumentId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -149,6 +155,48 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.HasIndex(x => x.MainDocumentId).IsUnique();
             e.Property(x => x.LibraryKey).HasMaxLength(256);
             e.HasIndex(x => x.LibraryKey).IsUnique();
+        });
+
+        b.Entity<ItemClass>(e =>
+        {
+            e.ToTable("classes");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(128).IsRequired();
+            e.HasIndex(x => x.Name).IsUnique();
+            e.Property(x => x.Target).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Description).HasMaxLength(512);
+            e.Property(x => x.AutoRule).HasMaxLength(128);
+        });
+
+        b.Entity<SavedView>(e =>
+        {
+            e.ToTable("views");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(128).IsRequired();
+            e.Property(x => x.Owner).HasMaxLength(128);
+            e.Property(x => x.Query).HasMaxLength(256);
+            e.Property(x => x.State).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.HiddenColumns).HasMaxLength(512);
+        });
+
+        b.Entity<Collection>(e =>
+        {
+            e.ToTable("collections");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(128).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(512);
+            e.Property(x => x.Owner).HasMaxLength(128);
+            e.HasMany(x => x.Items).WithOne().HasForeignKey(i => i.CollectionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<CollectionItem>(e =>
+        {
+            e.ToTable("collection_items");
+            e.HasKey(x => new { x.CollectionId, x.DocumentId });
+            e.HasIndex(x => x.DocumentId);
+            e.Property(x => x.AddedBy).HasMaxLength(128);
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<PdmUser>(e =>
@@ -300,6 +348,10 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.Property(x => x.SourceField).HasMaxLength(64);
             e.Property(x => x.InventorTarget).HasMaxLength(256);
             e.Property(x => x.HiCadTarget).HasMaxLength(256);
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Options).HasMaxLength(1024);
+            e.HasIndex(x => x.ClassId);
+            e.HasOne<ItemClass>().WithMany().HasForeignKey(x => x.ClassId).OnDelete(DeleteBehavior.Cascade);
             e.HasData(DefaultFields);
         });
 

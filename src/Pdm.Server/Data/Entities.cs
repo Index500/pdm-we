@@ -53,6 +53,11 @@ public sealed class Document
 
     public Article? Article { get; set; }
 
+    /// <summary>Dokumentklasse (E11), z. B. "Blechteil" - bestimmt die zusaetzlichen Felder der Maske.</summary>
+    public Guid? ClassId { get; set; }
+
+    public ItemClass? Class { get; set; }
+
     /// <summary>Vorschaubild der neuesten Version (fuer Listen ohne Versions-Join).</summary>
     public string? LatestPreviewHash { get; set; }
 
@@ -343,6 +348,16 @@ public sealed class FieldDefinition
     public string? HiCadTarget { get; set; }
 
     public int SortOrder { get; set; }
+
+    /// <summary>Feld einer Klasse (E11); null = gilt fuer alle Dokumente.</summary>
+    public Guid? ClassId { get; set; }
+
+    public FieldType Type { get; set; } = FieldType.Text;
+
+    /// <summary>Erlaubte Werte bei Auswahl, durch ";" getrennt.</summary>
+    public string? Options { get; set; }
+
+    public bool Required { get; set; }
 }
 
 /// <summary>Registrierter Dateiinhalt im Tresor (content-addressed, dedupliziert).</summary>
@@ -421,6 +436,77 @@ public sealed class Issue
     public DateTime IssuedAtUtc { get; set; }
 
     public string IssuedBy { get; set; } = "";
+}
+
+/// <summary>Dokument- bzw. Artikelklasse (E11) mit eigenen Feldern (FieldDefinition.ClassId).</summary>
+public sealed class ItemClass
+{
+    public Guid Id { get; set; }
+
+    public string Name { get; set; } = "";
+
+    public ClassTarget Target { get; set; }
+
+    public string? Description { get; set; }
+
+    /// <summary>Automatische Einordnung beim Einchecken: "SubType=SheetMetal", "Kind=Drawing", "Ext=.pdf" (leer = nur von Hand).</summary>
+    public string? AutoRule { get; set; }
+}
+
+/// <summary>Gespeicherte Ansicht (E11): Suche, Filter, ausgeblendete Spalten; persoenlich oder fuer alle.</summary>
+public sealed class SavedView
+{
+    public Guid Id { get; set; }
+
+    public string Name { get; set; } = "";
+
+    public string Owner { get; set; } = "";
+
+    public bool Shared { get; set; }
+
+    public string? Query { get; set; }
+
+    public LifecycleState? State { get; set; }
+
+    public DocumentKind? Kind { get; set; }
+
+    public Guid? ClassId { get; set; }
+
+    public Guid? ProjectId { get; set; }
+
+    public bool LockedOnly { get; set; }
+
+    /// <summary>Ausgeblendete Spalten, durch ";" getrennt.</summary>
+    public string? HiddenColumns { get; set; }
+}
+
+/// <summary>Mappe (E11): freie Sammlung von Dokumenten.</summary>
+public sealed class Collection
+{
+    public Guid Id { get; set; }
+
+    public string Name { get; set; } = "";
+
+    public string? Description { get; set; }
+
+    public string Owner { get; set; } = "";
+
+    public bool Shared { get; set; } = true;
+
+    public DateTime CreatedAtUtc { get; set; }
+
+    public List<CollectionItem> Items { get; set; } = new();
+}
+
+public sealed class CollectionItem
+{
+    public Guid CollectionId { get; set; }
+
+    public Guid DocumentId { get; set; }
+
+    public string AddedBy { get; set; } = "";
+
+    public DateTime AddedAtUtc { get; set; }
 }
 
 /// <summary>Benutzer mit Rollen (E12). Schluessel ist die Windows-Anmeldung ("WAGNER\mwagn"), ohne Gross-/Kleinschreibung.</summary>

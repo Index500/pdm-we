@@ -16,14 +16,15 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
 
     public async Task<IReadOnlyList<DocumentFieldInfo>> GetAsync(Guid documentId, CancellationToken ct)
     {
-        var doc = await db.Documents.AsNoTracking().Include(d => d.Project).FirstOrDefaultAsync(d => d.Id == documentId, ct)
+        var doc = await db.Documents.AsNoTracking().Include(d => d.Project).Include(d => d.Class).FirstOrDefaultAsync(d => d.Id == documentId, ct)
                   ?? throw PdmException.NotFound("Dokument nicht gefunden.");
         var latest = await db.DocumentVersions.AsNoTracking()
             .FirstOrDefaultAsync(v => v.DocumentId == doc.Id && v.VersionNumber == doc.LatestVersion, ct);
         var fileProps = latest?.Properties ?? new Dictionary<string, string>();
 
         var result = new List<DocumentFieldInfo>();
-        foreach (var def in await DefinitionsAsync(ct))
+        // Maske (E11): allgemeine Felder plus die Felder der Klasse des Dokuments
+        foreach (var def in (await DefinitionsAsync(ct)).Where(d => d.ClassId is null || d.ClassId == doc.ClassId))
         {
             var (value, origin) = Resolve(def, doc, NextRevision);
             var fileValue = FileValue(def, fileProps);
@@ -32,7 +33,8 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
             if (notTransferred && value is not null) origin = "PDM · steht im PDF-Stempel";
             bool? inSync = value is null || notTransferred ? null : string.Equals(Norm(value), Norm(fileValue), StringComparison.Ordinal);
             result.Add(new DocumentFieldInfo(def.Key, def.Label, def.Source, value, origin, fileValue, def.InventorTarget, def.HiCadTarget,
-                inSync, Editable: def.Source == FieldSource.Manual && doc.State == LifecycleState.InWork));
+                inSync, Editable: def.Source == FieldSource.Manual && doc.State == LifecycleState.InWork,
+                def.Type, def.Options, def.Required, def.ClassId is null ? null : doc.Class?.Name));
         }
         return result;
     }
@@ -50,10 +52,13 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
             throw new PdmException(StatusCodes.Status409Conflict, PdmProblemCodes.Locked, $"Ausgecheckt von {doc.LockedBy}.");
         }
 
-        var defs = (await DefinitionsAsync(ct)).ToDictionary(d => d.Key, StringComparer.OrdinalIgnoreCase);
+        var defs = (await DefinitionsAsync(ct)).Where(d => d.ClassId is null || d.ClassId == doc.ClassId).ToDictionary(d => d.Key, StringComparer.OrdinalIgnoreCase);
         var errors = req.Values.Keys.Where(k => !defs.TryGetValue(k, out var d) || d.Source != FieldSource.Manual)
-            .Select(k => defs.ContainsKey(k) ? $"'{defs[k].Label}' wird nicht manuell gepflegt (Quelle: {defs[k].Source})." : $"Unbekanntes Feld '{k}'.")
+            .Select(k => defs.ContainsKey(k) ? $"'{defs[k].Label}' wird nicht manuell gepflegt (Quelle: {defs[k].Source})." : $"Unbekanntes Feld '{k}' (nicht in der Klasse des Dokuments).")
             .ToList();
+        // Typ und Auswahl pruefen (E11)
+        errors.AddRange(req.Values.Where(v => defs.ContainsKey(v.Key) && !string.IsNullOrWhiteSpace(v.Value))
+            .Select(v => ClassService.Validate(defs[v.Key], v.Value!.Trim())).Where(e => e is not null).Select(e => e!));
         if (errors.Count > 0) throw PdmException.BadRequest("Felder können nicht gesetzt werden.", errors);
 
         var fields = new Dictionary<string, string>(doc.Fields);

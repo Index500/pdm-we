@@ -43,10 +43,25 @@ public static class PdmApi
         });
 
         // ---------------------------------------------------------------- Dokumente
-        api.MapGet("/documents", async (string? q, string? folder, Guid? projectId, int? take, PdmDbContext db, CancellationToken ct) =>
+        api.MapGet("/documents", async (string? q, string? folder, Guid? projectId, int? take, string? state, string? kind, Guid? classId,
+            Guid? collectionId, bool? lockedOnly, PdmDbContext db, CancellationToken ct) =>
         {
-            var query = db.Documents.AsNoTracking().Include(d => d.Project).Include(d => d.Article).AsQueryable();
+            var query = db.Documents.AsNoTracking().Include(d => d.Project).Include(d => d.Article).Include(d => d.Class).AsQueryable();
             if (projectId is not null) query = query.Where(d => d.ProjectId == projectId);
+            // Filter fuer Ansichten (E11)
+            if (state is not null)
+            {
+                if (!Enum.TryParse<LifecycleState>(state, true, out var s)) throw PdmException.BadRequest($"Unbekannter Status '{state}'.");
+                query = query.Where(d => d.State == s);
+            }
+            if (kind is not null)
+            {
+                if (!Enum.TryParse<DocumentKind>(kind, true, out var k)) throw PdmException.BadRequest($"Unbekannte Art '{kind}'.");
+                query = query.Where(d => d.Kind == k);
+            }
+            if (classId is not null) query = query.Where(d => d.ClassId == classId);
+            if (collectionId is not null) query = query.Where(d => db.CollectionItems.Any(i => i.CollectionId == collectionId && i.DocumentId == d.Id));
+            if (lockedOnly == true) query = query.Where(d => d.LockedBy != null);
             if (!string.IsNullOrWhiteSpace(q))
             {
                 var term = q.Trim().ToUpperInvariant();
@@ -64,7 +79,7 @@ public static class PdmApi
         api.MapGet("/documents/{id:guid}", async (Guid id, PdmDbContext db, CancellationToken ct) =>
         {
             var doc = await db.Documents.AsNoTracking()
-                          .Include(d => d.Project).Include(d => d.Article)
+                          .Include(d => d.Project).Include(d => d.Article).Include(d => d.Class)
                           .Include(d => d.Versions).ThenInclude(v => v.References).ThenInclude(r => r.ChildVersion!).ThenInclude(cv => cv.Document)
                           .AsSplitQuery()
                           .FirstOrDefaultAsync(d => d.Id == id, ct)
@@ -149,7 +164,62 @@ public static class PdmApi
         });
 
         api.MapGet("/fields", async (FieldService fields, CancellationToken ct) =>
-            (await fields.DefinitionsAsync(ct)).Select(f => new FieldDefinitionInfo(f.Key, f.Label, f.Level, f.Source, f.SourceField, f.InventorTarget, f.HiCadTarget, f.SortOrder)).ToList());
+            (await fields.DefinitionsAsync(ct)).Select(f => new FieldDefinitionInfo(f.Key, f.Label, f.Level, f.Source, f.SourceField, f.InventorTarget, f.HiCadTarget, f.SortOrder,
+                f.ClassId, f.Type, f.Options, f.Required)).ToList());
+
+        // ---------------------------------------------------------------- Klassen, Ansichten, Mappen (E11)
+        api.MapGet("/classes", (ClassService svc, CancellationToken ct) => svc.ListAsync(ct));
+
+        api.MapPut("/classes", async (ClassSaveRequest req, ClassService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Admin, "Klassen verwalten", ct);
+            return await svc.SaveAsync(req, UserName(user), ct);
+        });
+
+        api.MapPut("/documents/{id:guid}/class", async (Guid id, SetClassRequest req, ClassService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer, "Klasse ändern", ct);
+            await svc.SetDocumentClassAsync(id, req.ClassId, UserName(user), ct);
+            return Results.NoContent();
+        });
+
+        api.MapGet("/views", (ViewService svc, ClaimsPrincipal user, CancellationToken ct) => svc.ViewsAsync(UserName(user), ct));
+
+        api.MapPut("/views", async (ViewSaveRequest req, ViewService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+            await svc.SaveViewAsync(req, await users.CurrentAsync(user, ct), ct));
+
+        api.MapDelete("/views/{id:guid}", async (Guid id, ViewService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await svc.DeleteViewAsync(id, await users.CurrentAsync(user, ct), ct);
+            return Results.NoContent();
+        });
+
+        api.MapGet("/collections", (ViewService svc, ClaimsPrincipal user, CancellationToken ct) => svc.CollectionsAsync(UserName(user), ct));
+
+        api.MapPut("/collections", async (CollectionSaveRequest req, ViewService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer | PdmRole.Reviewer, "Mappen pflegen", ct);
+            return await svc.SaveCollectionAsync(req, UserName(user), ct);
+        });
+
+        api.MapDelete("/collections/{id:guid}", async (Guid id, ViewService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer | PdmRole.Reviewer, "Mappen löschen", ct);
+            await svc.DeleteCollectionAsync(id, UserName(user), ct);
+            return Results.NoContent();
+        });
+
+        api.MapPost("/collections/{id:guid}/add", async (Guid id, CollectionItemsRequest req, ViewService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer | PdmRole.Reviewer, "Mappen pflegen", ct);
+            return new { added = await svc.AddItemsAsync(id, req.DocumentIds, UserName(user), ct) };
+        });
+
+        api.MapPost("/collections/{id:guid}/remove", async (Guid id, CollectionItemsRequest req, ViewService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer | PdmRole.Reviewer, "Mappen pflegen", ct);
+            return new { removed = await svc.RemoveItemsAsync(id, req.DocumentIds, ct) };
+        });
 
         // ---------------------------------------------------------------- Projekte
         api.MapGet("/projects", async (string? q, PdmDbContext db, CancellationToken ct) =>
