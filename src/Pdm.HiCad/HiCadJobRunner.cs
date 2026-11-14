@@ -17,6 +17,9 @@ namespace Pdm.HiCad;
 /// Plugin sie in der laufenden HiCAD-Sitzung. Je Auftrag: Dateien "wie gespeichert" aus dem Tresor holen, die Szene
 /// schreibgeschuetzt in einem eigenen Szenen-Slot laden, exportieren (DWG/DXF je Blatt, STEP), den Slot schliessen und zur
 /// Szene des Anwenders zurueck. PDF: DWG je Blatt -> AutoCAD-Kernkonsole -> zusammenfuehren -> Stempel (wie beim Worker).
+/// E7c: auf Knopfdruck oder automatisch im Leerlauf (PdmPanel). Waehrend des Exports sind HiCAD-Meldungsfenster aus
+/// (sonst wartet die Skalierungs-Warnung je Blatt auf eine Antwort), und ein Waechter schickt Esc, wenn HiCAD ohne
+/// Eingabe haengt (beobachtet, wenn keine Szene offen ist; siehe UserIdle.EscapeWhenStuck).
 /// </summary>
 internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient client)
 {
@@ -36,10 +39,10 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
     }
 
     /// <summary>Alle wartenden HiCAD-Auftraege abarbeiten; liefert je Auftrag eine Zeile fuer die Anzeige.</summary>
-    public async Task<List<string>> RunAllAsync(Action<string> progress)
+    public async Task<List<string>> RunAllAsync(Action<string> progress, Func<bool>? keepGoing = null)
     {
         var done = new List<string>();
-        while (await client.ClaimJobAsync(WorkerName, Formats, cadSystems: new[] { CadSystem.HiCad }) is { } work)
+        while ((keepGoing?.Invoke() ?? true) && await client.ClaimJobAsync(WorkerName, Formats, cadSystems: new[] { CadSystem.HiCad }) is { } work)
         {
             progress($"{work.DocumentNumber} {work.FileName}: {work.Format} ...");
             done.Add(await RunOneAsync(work, progress));
@@ -116,10 +119,16 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
     {
         var previous = SceneAccess.ActiveScene(context);
         Scene? scene = null;
+        using var watch = UserIdle.EscapeWhenStuck(PluginLog.Info);
+        // Meldungsfenster (z. B. "Ansichten gegenüber dem Hauptmaßstab skaliert") aus, sonst wartet die Automatik auf eine Antwort
+        var messagesOff = false;
+        try { context.Configuration.DeactivateMessages(); messagesOff = true; } catch (Exception ex) { PluginLog.Error("Meldungen aus", ex); }
         try
         {
+            PluginLog.Info($"  Szene laden (vorher aktiv: {previous?.Name ?? "keine"}) ...");
             context.NewSceneSlot("PDM-Ableitung");
             scene = context.Load(sceneFile, true);
+            PluginLog.Info("  Szene geladen, exportiere " + format);
             if (format == DerivativeFormat.Step)
             {
                 FileIO.Save(output, new StepExportSettings());
@@ -150,6 +159,10 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
         {
             try { scene?.Close(); } catch (Exception ex) { PluginLog.Error("Szene schließen", ex); }
             try { previous?.Activate(); } catch (Exception ex) { PluginLog.Error("Szene aktivieren", ex); }
+            if (messagesOff)
+            {
+                try { context.Configuration.ActivateMessages(); } catch (Exception ex) { PluginLog.Error("Meldungen an", ex); }
+            }
         }
     }
 

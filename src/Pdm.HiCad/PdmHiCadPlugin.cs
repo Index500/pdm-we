@@ -27,7 +27,7 @@ public sealed class PdmHiCadPlugin : IPlugin, IDisposable
 
     public string Name => "PDM W+E";
 
-    public string Description => "Anbindung an PDM W+E: Stand im PDM, Felder im Schriftkopf, Einchecken, Zur Prüfung";
+    public string Description => "Anbindung an PDM W+E: Stand im PDM, Felder im Schriftkopf, Einchecken, Zur Prüfung, Ableitungen";
 
     public string Author => "W+E";
 
@@ -66,6 +66,8 @@ public sealed class PdmHiCadPlugin : IPlugin, IDisposable
                 _hooked = true;
             }
             PluginLog.Info("Bereit, " + ConnectionText);
+            // Panel sicher anlegen: es traegt auch die Automatik fuer Ableitungen (E7c), selbst wenn das Fenster zu ist
+            _ = UserInterface;
             _panel?.RequestRefresh();
         }
         catch (Exception ex)

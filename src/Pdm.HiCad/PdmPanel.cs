@@ -3,9 +3,11 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using ISD.Plugin;
 using Pdm.Client;
 using Pdm.Contracts;
+using Pdm.Derivatives;
 
 namespace Pdm.HiCad;
 
@@ -32,6 +34,9 @@ internal sealed class PdmPanel : UserControl
     private int _waitingJobs;
     private SceneStatus? _current;
     private bool _busy;
+    private AutoDerivePolicy? _auto;
+    private DispatcherTimer? _autoTimer;
+    private bool _autoOffline;
 
     public PdmPanel(PdmHiCadPlugin plugin)
     {
@@ -98,6 +103,7 @@ internal sealed class PdmPanel : UserControl
         }
         catch (Exception ex) { PluginLog.Error("Fenstergröße", ex); }
         Show(null);
+        try { StartAutoDerive(); } catch (Exception ex) { PluginLog.Error("Automatik starten", ex); }
     }
 
     /// <summary>Von aussen (Szenenwechsel, Speichern): neu laden, wenn gerade nichts laeuft.</summary>
@@ -120,7 +126,9 @@ internal sealed class PdmPanel : UserControl
             0 => "Keine HiCAD-Aufträge offen. Ableitungen entstehen bei der Freigabe oder über „Ableitungen“ im Explorer.",
             1 => "1 Auftrag wartet auf HiCAD.",
             var n => $"{n} Aufträge warten auf HiCAD.",
-        };
+        } + (_auto is { Enabled: true } a
+            ? $" Automatisch nach {Minutes(a.IdleThreshold)} ohne Eingabe."
+            : " Nur auf Knopfdruck.");
         Show(_current);
     }
 
@@ -131,6 +139,61 @@ internal sealed class PdmPanel : UserControl
         await RefreshCoreAsync();
         _status.Text = lines.Count == 0 ? "Keine Aufträge für HiCAD." : string.Join(Environment.NewLine, lines);
     }
+
+    /// <summary>
+    /// Ableitungen ohne Klick (E7c): alle 15 s (nur wenn die Oberflaeche nichts zu tun hat) pruefen, ob der Anwender lange genug
+    /// nichts eingegeben hat; dann wartende Auftraege abarbeiten, bis er wieder etwas tut.
+    /// </summary>
+    private void StartAutoDerive()
+    {
+        var idle = ClientSettings.AutoDeriveIdle();
+        _auto = new AutoDerivePolicy(idle);
+        PluginLog.Info(_auto.Enabled ? $"Ableitungen automatisch nach {Minutes(idle)} ohne Eingabe." : "Ableitungen nur auf Knopfdruck (HiCadAutoDeriveMinutes = 0).");
+        if (!_auto.Enabled) return;
+        _autoTimer = new DispatcherTimer(DispatcherPriority.ApplicationIdle, Dispatcher) { Interval = TimeSpan.FromSeconds(15) };
+        _autoTimer.Tick += (_, _) => AutoTick();
+        _autoTimer.Start();
+    }
+
+    private void AutoTick()
+    {
+        try
+        {
+            if (_plugin.Jobs is null || _auto is null) return;
+            if (!_auto.ShouldPoll(UserIdle.Idle(), _busy, UserIdle.HostBlocked(), DateTime.UtcNow)) return;
+            _ = RunAsync(null, AutoDeriveAsync);
+        }
+        catch (Exception ex) { PluginLog.Error("Automatik", ex); }
+    }
+
+    private async Task AutoDeriveAsync()
+    {
+        var jobs = _plugin.Jobs!;
+        try
+        {
+            _waitingJobs = await jobs.CountWaitingAsync();
+            _autoOffline = false;
+        }
+        catch (Exception ex)
+        {
+            // Server nicht erreichbar: still weiter versuchen, nur einmal protokollieren
+            if (!_autoOffline) PluginLog.Error("Automatik: Aufträge zählen", ex);
+            _autoOffline = true;
+            return;
+        }
+        if (_waitingJobs == 0) return;
+        PluginLog.Info($"Automatik: {_waitingJobs} Auftrag/Aufträge, Leerlauf {UserIdle.Idle():hh\\:mm\\:ss}.");
+        var started = DateTime.UtcNow;
+        var lines = await jobs.RunAllAsync(m => _status.Text = "Automatisch: " + m,
+            () => AutoDerivePolicy.ShouldContinue(UserIdle.Idle(), DateTime.UtcNow - started));
+        await RefreshCoreAsync();
+        if (lines.Count == 0) return;
+        var stopped = _waitingJobs > 0 ? $"{Environment.NewLine}Unterbrochen (Eingabe) – der Rest folgt bei der nächsten Pause." : "";
+        _status.Text = $"Automatisch erzeugt ({DateTime.Now:HH:mm}):{Environment.NewLine}{string.Join(Environment.NewLine, lines)}{stopped}";
+        PluginLog.Info($"Automatik: {lines.Count} erledigt, {_waitingJobs} offen.");
+    }
+
+    private static string Minutes(TimeSpan t) => t.TotalMinutes >= 1 ? $"{t.TotalMinutes:0.#} min" : $"{t.TotalSeconds:0} s";
 
     private async Task ApplyAsync()
     {

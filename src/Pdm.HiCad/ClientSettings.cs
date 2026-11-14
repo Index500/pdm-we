@@ -53,6 +53,26 @@ internal static class ClientSettings
         catch (Exception) { return true; }
     }
 
+    /// <summary>Ableitungen ohne Klick (E7c): Leerlauf, nach dem das Plugin wartende Auftraege selbst abarbeitet (0 = aus).</summary>
+    public static TimeSpan AutoDeriveIdle()
+    {
+        double? minutes = null;
+        try
+        {
+            if (File.Exists(PdmPaths.ClientConfigFile))
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(PdmPaths.ClientConfigFile));
+                if (doc.RootElement.TryGetProperty("HiCadAutoDeriveMinutes", out var v))
+                {
+                    if (v.ValueKind == JsonValueKind.Number) minutes = v.GetDouble();
+                    else if (v.ValueKind == JsonValueKind.False) minutes = 0;
+                }
+            }
+        }
+        catch (Exception ex) { PluginLog.Error("client.json lesen", ex); }
+        return Pdm.Derivatives.AutoDerivePolicy.ParseIdle(Environment.GetEnvironmentVariable("PDM_HICAD_AUTO_IDLE_SECONDS"), minutes);
+    }
+
     /// <summary>Map fuer den Schriftkopf: PDM_HICAD_TITLEBLOCK_MAP, sonst die Standard-Map der HiCAD-Installation.</summary>
     public static string TitleBlockMap()
     {
