@@ -77,6 +77,28 @@ internal static class ScenePartReader
             .ToList();
     }
 
+    /// <summary>Blechteile der Szene (Knotentyp Blech), fuer die DXF-Abwicklungen (E7f).</summary>
+    public static int CountSheetMetal(Scene scene, Action<string>? log = null)
+    {
+        var count = 0;
+        var types = new Dictionary<string, int>(StringComparer.Ordinal);
+        void Walk(Node node, int depth)
+        {
+            if (depth > 30) return;
+            try
+            {
+                var type = node.Type;
+                types[type.ToString()] = types.TryGetValue(type.ToString(), out var n) ? n + 1 : 1;
+                if (type is NodeType.SheetMetal or NodeType.SteelPlate) count++;   // Blech und Stahlbaublech (Brennteil)
+            }
+            catch (Exception) { }
+            try { foreach (Node child in node.SubNodes) Walk(child, depth + 1); } catch (Exception) { }
+        }
+        try { foreach (Node main in scene.MainNodes) Walk(main, 0); } catch (Exception) { }
+        log?.Invoke("  Knotentypen: " + string.Join(", ", types.Select(t => $"{t.Key}×{t.Value}")) + $" – Blechteile: {count}");
+        return count;
+    }
+
     private static bool Relevant(Node node)
     {
         try

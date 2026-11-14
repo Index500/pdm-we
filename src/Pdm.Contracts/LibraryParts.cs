@@ -12,6 +12,9 @@ public static class PdmPropertyNames
     /// <summary>Untertyp, z. B. "SheetMetal" (Blech, E4).</summary>
     public const string SubType = "PDM:SubType";
 
+    /// <summary>Anzahl der Blechteile in einer HiCAD-Szene (E7f): ab 1 gibt es DXF-Abwicklungen.</summary>
+    public const string SheetMetalCount = "PDM:SheetMetalCount";
+
     /// <summary>Stuecklistenstruktur des Bauteils bzw. der Baugruppe (<see cref="Contracts.BomStructure"/>), E9.</summary>
     public const string BomStructure = "PDM:BomStructure";
 

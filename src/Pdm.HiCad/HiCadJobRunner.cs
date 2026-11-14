@@ -23,7 +23,7 @@ namespace Pdm.HiCad;
 /// </summary>
 internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient client)
 {
-    public static readonly DerivativeFormat[] Formats = { DerivativeFormat.Pdf, DerivativeFormat.Dwg, DerivativeFormat.Step };
+    public static readonly DerivativeFormat[] Formats = { DerivativeFormat.Pdf, DerivativeFormat.Dwg, DerivativeFormat.Step, DerivativeFormat.Dxf };
 
     public static readonly TimeSpan PlotTimeout = TimeSpan.FromMinutes(5);
 
@@ -67,9 +67,8 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
             {
                 files = new List<string> { await PlotPdfAsync(files, output, work, notes, progress) };
             }
-
             var result = files.Count > 1 ? DerivativeFiles.Zip(files, output, work.Format) : files[0];
-            if (files.Count > 1) notes.Add($"{files.Count} Blätter: {string.Join(", ", files.Select(Path.GetFileName))}");
+            if (files.Count > 1) notes.Add($"{files.Count} {(work.Format == DerivativeFormat.Dxf ? "Abwicklungen" : "Blätter")}: {string.Join(", ", files.Select(Path.GetFileName))}");
             var hash = FileHash.Sha256(result);
             var size = new FileInfo(result).Length;
             if ((await client.GetMissingBlobsAsync(new[] { hash })).Count > 0) await client.UploadBlobAsync(hash, result);
@@ -134,6 +133,7 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
                 FileIO.Save(output, new StepExportSettings());
                 return Exists(new List<string> { output });
             }
+            if (format == DerivativeFormat.Dxf) return ExportFlatPatterns(output, notes);
             var files = new List<string>();
             var dir = Path.GetDirectoryName(output)!;
             var baseName = Path.GetFileNameWithoutExtension(output);
@@ -164,6 +164,47 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
                 try { context.Configuration.ActivateMessages(); } catch (Exception ex) { PluginLog.Error("Meldungen an", ex); }
             }
         }
+    }
+
+    /// <summary>
+    /// DXF-Abwicklungen (E7f): alle Blechteile der Szene, je Position eine DXF (komplette Platine mit Biegelinien),
+    /// benannt "Ziel_Pos1000.dxf". HiCAD schreibt in ein Verzeichnis und meldet je Blech Position, Stueckzahl, Werkstoff
+    /// und Dicke - das kommt in den Hinweis des Auftrags.
+    /// </summary>
+    private static List<string> ExportFlatPatterns(string output, List<string> notes)
+    {
+        var dir = Path.Combine(Path.GetDirectoryName(output)!, "dxf-roh");
+        Directory.CreateDirectory(dir);
+        var settings = new DXFSheetDevelopment3DSettings(null, DXFSheetDevelopment3DSettings.ExportMode.Complete, false) { AllowInvalidItemNumbers = true };
+        FileIO.Save(dir, settings);
+        var baseName = Path.GetFileNameWithoutExtension(output);
+        var files = new List<string>();
+        var copied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var d in settings.ResultingSheetDescriptions ?? new List<DXFSheetDescription>())
+        {
+            var source = string.IsNullOrEmpty(d.Filename) ? null : Path.IsPathRooted(d.Filename) ? d.Filename : Path.Combine(dir, d.Filename);
+            if (source is null || !File.Exists(source)) { notes.Add($"Blech Pos. {d.ItemNumber} „{d.Name}“: keine DXF entstanden."); continue; }
+            if (!copied.Add(Path.GetFullPath(source))) continue;      // HiCAD meldet dieselbe Datei je Vorkommen erneut (Praxistest BV TAXI NAGEL)
+            var pos = d.ItemNumber > 0 ? d.ItemNumber.ToString() : Safe(Path.GetFileNameWithoutExtension(source));
+            var target = Path.Combine(Path.GetDirectoryName(output)!, $"{baseName}_Pos{pos}.dxf");
+            for (var n = 2; files.Contains(target, StringComparer.OrdinalIgnoreCase); n++)
+                target = Path.Combine(Path.GetDirectoryName(output)!, $"{baseName}_Pos{pos}_{n}.dxf");
+            File.Copy(source, target, overwrite: true);
+            files.Add(target);
+            var line = $"Pos. {pos}: {d.Name}, {d.NumberOfParts} Stk., {d.Thickness:0.##} mm {d.Material}".TrimEnd();
+            notes.Add(line);
+            PluginLog.Info($"  DXF {Path.GetFileName(target)} – {line} ({d.Length:0} x {d.Width:0} mm)");
+        }
+        // Dateien, die HiCAD geschrieben, aber nicht gemeldet hat (sicherheitshalber mitnehmen)
+        foreach (var extra in Directory.GetFiles(dir, "*.dxf").Where(f => !copied.Contains(Path.GetFullPath(f))))
+        {
+            var target = Path.Combine(Path.GetDirectoryName(output)!, $"{baseName}_{Safe(Path.GetFileNameWithoutExtension(extra))}.dxf");
+            File.Copy(extra, target, overwrite: true);
+            files.Add(target);
+            PluginLog.Info("  DXF ohne Meldung: " + Path.GetFileName(extra));
+        }
+        if (files.Count == 0) throw new InvalidOperationException("Die Szene enthält keine Blechteile mit Abwicklung.");
+        return files;
     }
 
     private readonly Dictionary<string, double> _scales = new(StringComparer.OrdinalIgnoreCase);

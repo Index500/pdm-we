@@ -51,4 +51,22 @@ public sealed class HiCadDerivativeTests
         var work = await client.ClaimJobAsync("HiCAD-CAD-PC", [DerivativeFormat.Step], cadSystems: [CadSystem.HiCad]);
         Assert.Equal("TAXI_NAGEL_rev.001.stp", work!.TargetFileName);
     }
+
+    [Fact]
+    public async Task Szene_mit_Blechteilen_bekommt_DXF_Abwicklungen()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var f = ws.Write("25030 - Test/06_Zeichnungen/25030.SZA", "SZA mit Blech");
+        var scene = (await new CheckInBuilder(ws.Root)
+            .AddFile(f, CadSystem.HiCad, DocumentKind.Scene, new Dictionary<string, string> { [PdmPropertyNames.SheetMetalCount] = "3" })
+            .ExecuteAsync(client)).Result.Files.Single().DocumentId;
+
+        var jobs = await client.RequestDerivativesAsync([scene]);                                  // Standard: mit DXF
+        Assert.Contains(DerivativeFormat.Dxf, jobs.Select(j => j.Format));
+        var work = await client.ClaimJobAsync("HiCAD-CAD-PC", [DerivativeFormat.Dxf], cadSystems: [CadSystem.HiCad]);
+        Assert.Equal("25030_v1_ENTWURF.dxf", work!.TargetFileName);
+        Assert.Null(await client.ClaimJobAsync("CAD-PC", [DerivativeFormat.Dxf], cadSystems: [CadSystem.Inventor]));   // nicht der Inventor-Worker
+    }
 }

@@ -30,7 +30,9 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
 
     public static IReadOnlyList<DerivativeFormat> DefaultFormats(Document doc, DocumentVersion version) => doc.Kind switch
     {
-        // HiCAD-Szene (E7): Zeichnungsblaetter als PDF und DWG, das 3D-Modell als STEP
+        // HiCAD-Szene (E7): Zeichnungsblaetter als PDF und DWG, das 3D-Modell als STEP, mit Blechteilen die DXF-Abwicklungen (E7f)
+        DocumentKind.Scene when doc.CadSystem == CadSystem.HiCad && HasSheetMetal(version) =>
+            [DerivativeFormat.Pdf, DerivativeFormat.Dwg, DerivativeFormat.Step, DerivativeFormat.Dxf],
         DocumentKind.Scene when doc.CadSystem == CadSystem.HiCad => [DerivativeFormat.Pdf, DerivativeFormat.Dwg, DerivativeFormat.Step],
         DocumentKind.Drawing => [DerivativeFormat.Pdf, DerivativeFormat.Dwg],
         DocumentKind.Assembly => [DerivativeFormat.Step],
@@ -38,6 +40,10 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
         DocumentKind.Part => [DerivativeFormat.Step],
         _ => [],
     };
+
+    /// <summary>HiCAD-Szene mit Blechteilen (Zaehler vom Plugin beim Einchecken, E7f).</summary>
+    public static bool HasSheetMetal(DocumentVersion v) =>
+        v.Properties.TryGetValue(PdmPropertyNames.SheetMetalCount, out var s) && int.TryParse(s, out var n) && n > 0;
 
     public static bool IsSheetMetal(DocumentVersion v) =>
         v.Properties.TryGetValue(SubTypeProperty, out var s) && s.Equals("SheetMetal", StringComparison.OrdinalIgnoreCase);
@@ -47,9 +53,10 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
     {
         if (doc.CadSystem == CadSystem.HiCad)
         {
-            return doc.Kind == DocumentKind.Scene && format != DerivativeFormat.Dxf
-                ? null
-                : $"{doc.FileName}: aus HiCAD gibt es PDF, DWG und STEP für Szenen (SZA).";
+            if (doc.Kind != DocumentKind.Scene) return $"{doc.FileName}: aus HiCAD gibt es Ableitungen nur für Szenen (SZA).";
+            return format == DerivativeFormat.Dxf && !HasSheetMetal(v)
+                ? $"{doc.FileName}: DXF-Abwicklung nur für Szenen mit Blechteilen (beim letzten Einchecken keine gefunden)."
+                : null;
         }
         if (doc.CadSystem != CadSystem.Inventor) return $"{doc.FileName}: Ableitungen gibt es nur für Inventor und HiCAD.";
         return (format, doc.Kind) switch

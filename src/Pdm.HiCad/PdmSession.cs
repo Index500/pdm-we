@@ -137,6 +137,7 @@ internal sealed class PdmSession(UnconstrainedContext context, PdmClient client)
             PluginLog.Info("Szene gespeichert: " + status.Path);
         }
         var properties = SceneAccess.Attributes(scene.AttributeSet, forPdm: true);
+        properties[PdmPropertyNames.SheetMetalCount] = ScenePartReader.CountSheetMetal(scene, PluginLog.Info).ToString();   // E7f: DXF-Abwicklungen
         var sheets = SceneAccess.SheetInfos(scene);
         var builder = new CheckInBuilder(status.WorkspaceRoot)
             .AddFile(status.Path, CadSystem.HiCad, DocumentKind.Scene, properties, sheets: sheets.Count > 0 ? sheets : null);
