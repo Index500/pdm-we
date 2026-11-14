@@ -57,7 +57,9 @@ public static class DerivativeFiles
         var newNames = new HashSet<string>(files.Select(f => Path.GetFileName(f)), StringComparer.OrdinalIgnoreCase);
         foreach (var old in Directory.EnumerateFiles(dir, $"{baseName}_rev.*{ext}").ToList())
         {
-            if (newHashes.Contains(FileHash.Sha256(old))) continue;
+            // bleibt nur, wenn derselbe Name mit gleichem Inhalt wieder entsteht (Probelauf 14.11.2026: alte DXF unter
+            // anderen Namen blieben liegen, weil ihr Inhalt zufaellig einer neuen Datei glich)
+            if (newNames.Contains(Path.GetFileName(old)) && newHashes.Contains(FileHash.Sha256(old))) continue;
             var archive = Path.Combine(dir, "Veraltet");
             Directory.CreateDirectory(archive);
             var name = Path.GetFileName(old);
@@ -74,7 +76,25 @@ public static class DerivativeFiles
             File.Copy(file, copy, overwrite: true);
             notes.Add("Kopie im Auftragsordner: " + copy);
         }
-        return notes;
+        return Summarize(notes, dir);
+    }
+
+    /// <summary>
+    /// Viele Kopien bzw. Verschiebungen (DXF je Position, Probelauf 14.11.2026: 41 Dateien) als eine Zeile, damit der
+    /// Hinweis des Auftrags kurz bleibt; bis zu 3 Dateien einzeln.
+    /// </summary>
+    public static IReadOnlyList<string> Summarize(IReadOnlyList<string> notes, string dir)
+    {
+        const int Max = 3;
+        var copies = notes.Count(n => n.StartsWith("Kopie im Auftragsordner: ", StringComparison.Ordinal));
+        var moved = notes.Count(n => n.StartsWith("Veraltet verschoben: ", StringComparison.Ordinal));
+        if (copies <= Max && moved <= Max) return notes;
+        var result = new List<string>();
+        if (moved > Max) result.Add($"Veraltet verschoben: {moved} Dateien → {Path.Combine(dir, "Veraltet")}");
+        else result.AddRange(notes.Where(n => n.StartsWith("Veraltet verschoben: ", StringComparison.Ordinal)));
+        if (copies > Max) result.Add($"Kopie im Auftragsordner: {copies} Dateien in {dir}");
+        else result.AddRange(notes.Where(n => n.StartsWith("Kopie im Auftragsordner: ", StringComparison.Ordinal)));
+        return result;
     }
 
     /// <summary>

@@ -99,6 +99,7 @@ internal static class SceneAccess
         if (!File.Exists(mapFile)) throw new FileNotFoundException("Map für den Schriftkopf nicht gefunden.", mapFile);
         var sceneSet = scene.AttributeSet;
         var backup = sheetAttributes.ToDictionary(a => a, a => Get(sceneSet, a), StringComparer.OrdinalIgnoreCase);
+        var scaleBackup = Get(sceneSet, ScaleAttribute);
         var sheets = Sheets(scene);
         DrawingSheet? activeSheet = null;
         try { activeSheet = scene.ActiveDrawingSheet; } catch (Exception) { /* ohne aktives Blatt: letztes Blatt */ }
@@ -115,6 +116,12 @@ internal static class SceneAccess
                     var value = own ?? backup[attribute];
                     if (value is not null) Set(sceneSet, attribute, value);
                     else if (sceneSet.Contains(attribute)) sceneSet.Remove(attribute);
+                }
+                // Massstab wie beim Ausfuellen in HiCAD (Probelauf 14.11.2026: ueber die API kam sonst der Blattmassstab 1:1)
+                if (MainScale(sheet) is { } scale)
+                {
+                    Set(sceneSet, ScaleAttribute, scale);
+                    PluginLog.Info($"  Blatt {sheet.Name}: Maßstab {scale}");
                 }
                 try
                 {
@@ -135,9 +142,49 @@ internal static class SceneAccess
                 if (value is null) { if (sceneSet.Contains(kv.Key)) sceneSet.Remove(kv.Key); }
                 else Set(sceneSet, kv.Key, value);
             }
+            if (scaleBackup is null) { if (sceneSet.Contains(ScaleAttribute)) sceneSet.Remove(ScaleAttribute); }
+            else Set(sceneSet, ScaleAttribute, scaleBackup);
         }
         return count;
     }
+
+    /// <summary>Attribut des Massstabs fuer die PDM-Map (dort statt "$MASSSTAB", den HiCAD ueber die API aus dem Blattmassstab nimmt).</summary>
+    public const string ScaleAttribute = HiCadTitleBlockMap.ScaleAttribute;
+
+    /// <summary>
+    /// Hauptmassstab eines Blatts: der haeufigste Massstab seiner Ansichten ("1:75"), null ohne Ansichten. BV TAXI NAGEL:
+    /// Blatt 2 = fuenf Ansichten 1:75, eine 1:100 -> 1:75 (so stand es im von HiCAD gedruckten Plan).
+    /// </summary>
+    public static string? MainScale(SceneSheet sheet)
+    {
+        var scales = new List<double>();
+        try
+        {
+            foreach (View view in sheet.Sheet.Views)
+            {
+                try
+                {
+                    double s = view.Scale;
+                    if (s > 0) scales.Add(s);
+                }
+                catch (Exception) { /* Ansicht ohne Massstab */ }
+            }
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("Ansichten Blatt " + sheet.Name, ex);
+        }
+        if (scales.Count == 0) return null;
+        var main = scales.GroupBy(s => Math.Round(s, 6)).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).First().Key;
+        PluginLog.Info($"  Blatt {sheet.Name}: Ansichtsmaßstäbe {string.Join(", ", scales.Select(s => s.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)))}");
+        return FormatScale(main);
+    }
+
+    /// <summary>Massstabsfaktor als Text: 0.0133 -> "1:75", 2 -> "2:1", 1 -> "1:1".</summary>
+    public static string FormatScale(double factor) =>
+        factor >= 1
+            ? $"{Math.Round(factor):0}:1"
+            : $"1:{Math.Round(1 / factor):0}";
 
     /// <summary>Blaetter fuer den Check-in (Name, Reihenfolge, Blattattribute).</summary>
     public static List<SheetInfo> SheetInfos(Scene scene) =>

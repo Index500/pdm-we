@@ -53,3 +53,17 @@ public static class FieldKeys
         return key.Substring(0, i);
     }
 }
+
+/// <summary>
+/// Map fuer den Plankopf (<c>SchrFe_ausAttr.dat</c>) beim Ausfuellen durch das PDM-Plugin. HiCAD berechnet
+/// <c>$MASSSTAB</c> beim Ausfuellen ueber die API aus dem Blattmassstab (BV TAXI NAGEL: 1:1), beim eigenen Ausfuellen
+/// stand dort 1:75. Die Kopie liest den Massstab deshalb aus dem Szenenattribut <see cref="ScaleAttribute"/>, das das
+/// Plugin je Blatt setzt (Probelauf 14.11.2026). Alle anderen Zeilen bleiben gleich - fehlende Zeilen wuerden die Felder leeren.
+/// </summary>
+public static class HiCadTitleBlockMap
+{
+    public const string ScaleAttribute = "PDM_MASSSTAB";
+
+    public static string WithPdmScale(string mapText) =>
+        System.Text.RegularExpressions.Regex.Replace(mapText, @"(?m)^(\s*1\s+s\s+)\$MASSSTAB(?=\s)", "${1}" + ScaleAttribute);
+}

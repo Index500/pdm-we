@@ -82,6 +82,43 @@ internal static class ClientSettings
         return Path.GetFullPath(Path.Combine(exe, "..", "sys", "SchrFe_ausAttr.dat"));
     }
 
+    /// <summary>
+    /// Map fuer das Ausfuellen durch das PDM: Kopie der HiCAD-Map, die den Massstab aus <c>PDM_MASSSTAB</c> liest
+    /// (<see cref="Pdm.Contracts.HiCadTitleBlockMap"/>). Die HiCAD-Datei bleibt unveraendert; bei Fehlern die Original-Map.
+    /// </summary>
+    public static string TitleBlockMapForPdm()
+    {
+        var source = TitleBlockMap();
+        if (!File.Exists(source)) return source;
+        try
+        {
+            var target = Path.Combine(PluginLog.Dir, "SchrFe_PDM.dat");
+            if (!File.Exists(target) || File.GetLastWriteTimeUtc(target) < File.GetLastWriteTimeUtc(source))
+            {
+                Directory.CreateDirectory(PluginLog.Dir);
+                var encoding = System.Text.Encoding.Default;     // HiCAD-Maps sind ANSI
+                File.WriteAllText(target, Pdm.Contracts.HiCadTitleBlockMap.WithPdmScale(File.ReadAllText(source, encoding)), encoding);
+            }
+            return target;
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("Map für den Plankopf", ex);
+            return source;
+        }
+    }
+
+    /// <summary>
+    /// Logo fuer den Plankopf in PDFs (HiCAD exportiert das Bitmap-Logo nicht): PDM_PLOT_LOGO, client.json "PlotLogo"
+    /// (Pfad zur PNG), sonst "plankopf-logo.png" neben client.json; null = kein Logo. Lage und Groesse: W+E-Plankopf.
+    /// </summary>
+    public static Pdm.Derivatives.PlotLogo? PlotLogo()
+    {
+        var file = Environment.GetEnvironmentVariable("PDM_PLOT_LOGO") ?? FromConfig("PlotLogo")
+                   ?? Path.Combine(Path.GetDirectoryName(PdmPaths.ClientConfigFile)!, "plankopf-logo.png");
+        return File.Exists(file) ? new Pdm.Derivatives.PlotLogo(Path.GetFullPath(file)) : null;
+    }
+
     private static string? FromConfig(string property)
     {
         try

@@ -301,7 +301,7 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
         job.Status = JobStatus.Done;
         job.FinishedAtUtc = now;
         job.DerivativeId = derivative.Id;
-        job.Message = result.Message;
+        job.Message = result.Message is { Length: > 3900 } m ? m[..3900] + " …" : result.Message;   // jobs.Message hat 4000 Zeichen (PostgreSQL prueft das)
         job.Revision++;
         db.AuditEntries.Add(new AuditEntry
         {

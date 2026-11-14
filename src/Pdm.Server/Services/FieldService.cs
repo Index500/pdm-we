@@ -7,7 +7,7 @@ namespace Pdm.Server.Services;
 /// <summary>
 /// Feldwerte eines Dokuments nach Felddefinition: Vorgabe aus Projekt / PDM / manueller Eingabe,
 /// verglichen mit dem Wert, der beim letzten Check-in in der Datei stand.
-/// Das Zurueckschreiben in die Dateien folgt in Etappe E6/E7 (Job-Server bzw. Add-in).
+/// Das Zurueckschreiben in die Dateien: Inventor ueber "In Datei uebertragen" (E6), HiCAD ueber das Plugin (E7).
 /// </summary>
 public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.Extensions.Options.IOptions<LifecycleOptions> lifecycle)
 {
@@ -58,7 +58,11 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
         // Freigabedatum und Freigegeben von werden nicht in die Datei uebertragen (stehen im PDF-Stempel): kein Abgleich
         var notTransferred = IsReleaseField(def) && def.SourceField != "Revision";
         if (notTransferred && value is not null) origin = "PDM · steht im PDF-Stempel";
-        bool? inSync = value is null || notTransferred ? null : string.Equals(Norm(value), Norm(fileValue), StringComparison.Ordinal);
+        // Ohne Ziel im CAD-System des Dokuments kein Abgleich (Probelauf 14.11.2026: HiCAD-Szene zeigte dauerhaft ⚠, weil
+        // "Inhalt / Benennung" auf ein Teileattribut zielt und Projektbezeichnung/Konstrukteur fuer HiCAD gar kein Ziel haben)
+        bool? inSync = value is null || notTransferred || !Transferable(def, doc.CadSystem)
+            ? null
+            : string.Equals(Norm(value), Norm(fileValue), StringComparison.Ordinal);
         return new DocumentFieldInfo(sheet is null ? def.Key : FieldKeys.ForSheet(def.Key, sheet), sheet is null ? def.Label : $"{def.Label} · Blatt {sheet}",
             def.Source, value, origin, fileValue, def.InventorTarget, def.HiCadTarget,
             inSync, Editable: def.Source == FieldSource.Manual && doc.State == LifecycleState.InWork,
@@ -350,6 +354,18 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
     /// <summary>Wert in der Datei beim letzten Check-in (iProperty-Name aus dem Inventor-Ziel "Satz|Name").</summary>
     /// <summary>Ziel des Feldes im CAD-System des Dokuments (Inventor: iProperty, HiCAD: "Szene:"/"Blatt:"-Attribut).</summary>
     public static string? Target(FieldDefinition def, CadSystem cad) => cad == CadSystem.HiCad ? def.HiCadTarget : def.InventorTarget;
+
+    /// <summary>
+    /// Kann das Feld in diese Datei geschrieben werden? HiCAD-Szene: nur Szenen- und Blattattribute (Teileattribute
+    /// "Teil:" gelten fuer Teile, nicht fuer die Szene); Inventor: ein iProperty-Ziel. Sonst kein Abgleich.
+    /// </summary>
+    public static bool Transferable(FieldDefinition def, CadSystem cad) => cad switch
+    {
+        CadSystem.HiCad => HiCadTarget.AttributeOf(def.HiCadTarget, HiCadTarget.Scene) is not null
+                           || HiCadTarget.AttributeOf(def.HiCadTarget, HiCadTarget.Sheet) is not null,
+        CadSystem.Inventor => !string.IsNullOrWhiteSpace(def.InventorTarget),
+        _ => false,
+    };
 
     /// <summary>
     /// Wert beim letzten Check-in. Inventor: iProperty-Name; HiCAD: das Plugin liefert die Szenenattribute als Eigenschaften

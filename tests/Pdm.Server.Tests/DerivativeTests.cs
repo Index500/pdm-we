@@ -134,6 +134,27 @@ public sealed class DerivativeTests
     }
 
     [Fact]
+    public async Task Langer_Hinweis_wird_gekuerzt()
+    {
+        // Probelauf 14.11.2026: DXF-Hinweis mit allen Dateien > 4000 Zeichen -> PostgreSQL lehnte den Abschluss ab (HTTP 500)
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var (_, asm, _) = await CheckInAsync(client, Set(ws));
+        await client.RequestDerivativesAsync([asm]);
+        var work = await client.ClaimJobAsync("CAD-PC", [DerivativeFormat.Step]);
+        var bytes = System.Text.Encoding.UTF8.GetBytes("STEP");
+        var hash = FileHash.Sha256(bytes);
+        await client.UploadBlobAsync(hash, bytes);
+
+        await client.CompleteJobAsync(work!.JobId, new JobResult(hash, bytes.Length, work.TargetFileName, "HiCAD Test", new string('x', 6000)));
+
+        var job = (await client.GetJobsAsync()).Single(j => j.Id == work.JobId);
+        Assert.Equal(JobStatus.Done, job.Status);
+        Assert.True(job.Message!.Length <= 4000);
+    }
+
+    [Fact]
     public async Task Unpassende_Formate_werden_abgelehnt()
     {
         using var server = new PdmTestServer();

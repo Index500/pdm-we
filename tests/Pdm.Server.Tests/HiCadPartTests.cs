@@ -90,6 +90,22 @@ public sealed class HiCadPartTests
     }
 
     [Fact]
+    public async Task Projekt_spaeter_angelegt_bekommt_auch_die_Szenenartikel()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        await CheckInAsync(client, ws, "26099 - PDM Probelauf", "SZA", [Part("1", "Rahmen", null, kind: ArticleKind.Assembly), Part("2", "Blech", "S235JR", within: "1")]);
+        Assert.All(await client.SearchArticlesAsync("26099-"), a => Assert.Null(a.ProjectNumber));
+
+        await client.CreateProjectAsync(new ProjectSaveRequest("26099", "PDM Probelauf", "Testkunde"));
+
+        var articles = await client.SearchArticlesAsync("26099-");
+        Assert.Equal(2, articles.Count);
+        Assert.All(articles, a => Assert.Equal("26099", a.ProjectNumber));
+    }
+
+    [Fact]
     public async Task Within_nur_bei_HiCAD_Szenen()
     {
         using var server = new PdmTestServer();

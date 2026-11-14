@@ -68,7 +68,10 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
                 files = new List<string> { await PlotPdfAsync(files, output, work, notes, progress) };
             }
             var result = files.Count > 1 ? DerivativeFiles.Zip(files, output, work.Format) : files[0];
-            if (files.Count > 1) notes.Add($"{files.Count} {(work.Format == DerivativeFormat.Dxf ? "Abwicklungen" : "Blätter")}: {string.Join(", ", files.Select(Path.GetFileName))}");
+            if (files.Count > 1)
+                notes.Insert(0, work.Format == DerivativeFormat.Dxf
+                    ? $"{files.Count} Abwicklungen (je Position eine DXF)"
+                    : $"{files.Count} Blätter: {string.Join(", ", files.Select(Path.GetFileName))}");
             var hash = FileHash.Sha256(result);
             var size = new FileInfo(result).Length;
             if ((await client.GetMissingBlobsAsync(new[] { hash })).Count > 0) await client.UploadBlobAsync(hash, result);
@@ -179,24 +182,32 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
         FileIO.Save(dir, settings);
         var baseName = Path.GetFileNameWithoutExtension(output);
         var files = new List<string>();
-        var copied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var reported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var sheets = new List<FlatPatternSheet>();
         foreach (var d in settings.ResultingSheetDescriptions ?? new List<DXFSheetDescription>())
         {
             var source = string.IsNullOrEmpty(d.Filename) ? null : Path.IsPathRooted(d.Filename) ? d.Filename : Path.Combine(dir, d.Filename);
             if (source is null || !File.Exists(source)) { notes.Add($"Blech Pos. {d.ItemNumber} „{d.Name}“: keine DXF entstanden."); continue; }
-            if (!copied.Add(Path.GetFullPath(source))) continue;      // HiCAD meldet dieselbe Datei je Vorkommen erneut (Praxistest BV TAXI NAGEL)
-            var pos = d.ItemNumber > 0 ? d.ItemNumber.ToString() : Safe(Path.GetFileNameWithoutExtension(source));
-            var target = Path.Combine(Path.GetDirectoryName(output)!, $"{baseName}_Pos{pos}.dxf");
-            for (var n = 2; files.Contains(target, StringComparer.OrdinalIgnoreCase); n++)
-                target = Path.Combine(Path.GetDirectoryName(output)!, $"{baseName}_Pos{pos}_{n}.dxf");
-            File.Copy(source, target, overwrite: true);
+            source = Path.GetFullPath(source);
+            reported.Add(source);
+            sheets.Add(new FlatPatternSheet(source, d.ItemNumber, d.Name ?? "", d.NumberOfParts, d.Thickness, d.Length, d.Width, d.Material));
+        }
+        // je Position eine Datei (HiCAD schreibt je Blech-Instanz eine; Probelauf BV TAXI NAGEL: 115 Dateien, 41 Positionen)
+        foreach (var c in FlatPatterns.Select(sheets))
+        {
+            var d = c.Sheet;
+            var suffix = c.Suffix.Length > 0 ? c.Suffix : Safe(Path.GetFileNameWithoutExtension(d.Source));
+            var target = Path.Combine(Path.GetDirectoryName(output)!, $"{baseName}_{suffix}.dxf");
+            File.Copy(d.Source, target, overwrite: true);
             files.Add(target);
-            var line = $"Pos. {pos}: {d.Name}, {d.NumberOfParts} Stk., {d.Thickness:0.##} mm {d.Material}".TrimEnd();
+            var line = $"Pos. {(d.ItemNumber > 0 ? d.ItemNumber.ToString() : "–")}: {d.Name}, {d.Count} Stk., {d.Thickness:0.##} mm {d.Material}".TrimEnd()
+                       + (c.Deviating ? " (abweichendes Maß)" : "");
             notes.Add(line);
             PluginLog.Info($"  DXF {Path.GetFileName(target)} – {line} ({d.Length:0} x {d.Width:0} mm)");
         }
+        if (sheets.Count > files.Count) PluginLog.Info($"  {sheets.Count} Abwicklungen von HiCAD, {files.Count} nach Positionen behalten.");
         // Dateien, die HiCAD geschrieben, aber nicht gemeldet hat (sicherheitshalber mitnehmen)
-        foreach (var extra in Directory.GetFiles(dir, "*.dxf").Where(f => !copied.Contains(Path.GetFullPath(f))))
+        foreach (var extra in Directory.GetFiles(dir, "*.dxf").Where(f => !reported.Contains(Path.GetFullPath(f))))
         {
             var target = Path.Combine(Path.GetDirectoryName(output)!, $"{baseName}_{Safe(Path.GetFileNameWithoutExtension(extra))}.dxf");
             File.Copy(extra, target, overwrite: true);
@@ -215,15 +226,17 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
         var acc = AutoCadPlot.Find() ?? throw new InvalidOperationException(
             "Für PDF aus HiCAD wird die AutoCAD-Kernkonsole (accoreconsole.exe aus AutoCAD oder DWG TrueView) gebraucht – nicht gefunden.");
         var style = Environment.GetEnvironmentVariable("PDM_PLOT_STYLE") is { Length: > 0 } s ? s : "monochrome.ctb";
+        var logo = ClientSettings.PlotLogo();     // HiCAD exportiert das Bitmap-Logo nicht (Probelauf 14.11.2026)
         var pdfs = new List<string>();
         foreach (var dwg in dwgs)
         {
             progress($"{work.DocumentNumber}: PDF {pdfs.Count + 1}/{dwgs.Count} ...");
             var pdf = Path.ChangeExtension(dwg, ".pdf");
             var unitsPerMm = _scales.TryGetValue(dwg, out var k) ? k : 1.0;
-            var log = await Task.Run(() => AutoCadPlot.DwgToPdf(acc, dwg, pdf, PlotTimeout, style, unitsPerMm));
+            var log = await Task.Run(() => AutoCadPlot.DwgToPdf(acc, dwg, pdf, PlotTimeout, style, unitsPerMm, logo));
             var paper = log.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("PDM-Papier:", StringComparison.Ordinal));
-            PluginLog.Info($"  {Path.GetFileName(dwg)} -> PDF ({paper?.Split('"')[0] ?? "Papier ?"})");
+            var logoState = log.Contains("PDM-Logo: gesetzt") ? ", Logo" : "";
+            PluginLog.Info($"  {Path.GetFileName(dwg)} -> PDF ({paper?.Split('"')[0] ?? "Papier ?"}{logoState})");
             pdfs.Add(pdf);
         }
         var pages = DerivativeFiles.MergePdfs(pdfs, output);

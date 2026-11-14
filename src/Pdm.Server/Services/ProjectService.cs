@@ -88,7 +88,15 @@ public sealed partial class ProjectService(PdmDbContext db, TimeProvider time)
     private async Task AssignUnassignedAsync(Project project, CancellationToken ct)
     {
         var candidates = await db.Documents.Where(d => d.ProjectId == null && d.PathKey.StartsWith(project.Number)).ToListAsync(ct);
-        foreach (var doc in candidates.Where(d => NumberFromFolder(d.FolderPath) == project.Number)) doc.ProjectId = project.Id;
+        var assigned = candidates.Where(d => NumberFromFolder(d.FolderPath) == project.Number).ToList();
+        foreach (var doc in assigned) doc.ProjectId = project.Id;
+        // Artikel dieser Dokumente (auch die Szenenteile einer HiCAD-Szene) gleich mit (Probelauf 14.11.2026: "Artikel (0)")
+        var ids = assigned.Select(d => d.Id).ToList();
+        if (ids.Count > 0)
+        {
+            var articles = await db.Articles.Where(a => a.ProjectId == null && a.MainDocumentId != null && ids.Contains(a.MainDocumentId.Value)).ToListAsync(ct);
+            foreach (var a in articles) a.ProjectId = project.Id;
+        }
         await db.SaveChangesAsync(ct);
     }
 

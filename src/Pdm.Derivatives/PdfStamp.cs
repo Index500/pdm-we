@@ -39,8 +39,7 @@ public static class PdfStamp
         foreach (var page in document.Pages)
         {
             using var gfx = XGraphics.FromPdfPage(page, XGraphicsPdfPageOptions.Append);
-            var w = gfx.PageSize.Width;
-            var h = gfx.PageSize.Height;
+            var (w, h) = Upright(gfx, page);
 
             // Fusszeile unten links, mit weissem Hintergrund (lesbar auch ueber Zeichnungslinien)
             var size = gfx.MeasureString(footer, footerFont);
@@ -65,5 +64,65 @@ public static class PdfStamp
         var pages = document.PageCount;   // nach Save ist das Dokument gesperrt
         document.Save(pdfPath);
         return pages;
+    }
+
+    /// <summary>
+    /// Zeichnet ab hier in der Lage, in der die Seite angezeigt wird (/Rotate der Seite, HiCAD-Blaetter im Querformat
+    /// sind hochkant angelegt und gedreht). Liefert Breite und Hoehe in dieser Lage; Ursprung oben links.
+    /// </summary>
+    public static (double Width, double Height) Upright(XGraphics gfx, PdfPage page)
+    {
+        var w = gfx.PageSize.Width;
+        var h = gfx.PageSize.Height;
+        switch (((page.Rotate % 360) + 360) % 360)
+        {
+            case 90:
+                gfx.TranslateTransform(0, h);
+                gfx.RotateTransform(-90);
+                return (h, w);
+            case 180:
+                gfx.TranslateTransform(w, h);
+                gfx.RotateTransform(180);
+                return (w, h);
+            case 270:
+                gfx.TranslateTransform(w, 0);
+                gfx.RotateTransform(90);
+                return (h, w);
+            default:
+                return (w, h);
+        }
+    }
+
+    /// <summary>
+    /// Logo in den Plankopf einer einseitigen PDF aus der AutoCAD-Kernkonsole (Probelauf 14.11.2026: HiCAD laesst das
+    /// Bitmap-Logo beim DWG-Export weg). Das Blatt (<paramref name="sheetWidthMm"/> x <paramref name="sheetHeightMm"/>)
+    /// liegt eingepasst und zentriert auf der Seite ("_F" "_C" im Plotskript); das Logo sitzt relativ zur rechten unteren
+    /// Blattecke (<see cref="PlotLogo"/>).
+    /// </summary>
+    public static void Logo(string pdfPath, PlotLogo logo, double sheetWidthMm, double sheetHeightMm)
+    {
+        using (var document = PdfReader.Open(pdfPath, PdfDocumentOpenMode.Modify))
+        {
+            var image = XImage.FromFile(logo.File);
+            foreach (var page in document.Pages)
+            {
+                using var gfx = XGraphics.FromPdfPage(page, XGraphicsPdfPageOptions.Append);
+                var (w, h) = Upright(gfx, page);
+                var r = LogoRect(w, h, sheetWidthMm, sheetHeightMm, logo, image.PixelWidth, image.PixelHeight);
+                gfx.DrawImage(image, r);
+            }
+            document.Save(pdfPath);
+        }
+    }
+
+    /// <summary>Lage des Logos auf der Seite (pt, Ursprung oben links, aufrechte Lage).</summary>
+    public static XRect LogoRect(double pageWidth, double pageHeight, double sheetWidthMm, double sheetHeightMm, PlotLogo logo, int pixelWidth, int pixelHeight)
+    {
+        var s = Math.Min(pageWidth / sheetWidthMm, pageHeight / sheetHeightMm);      // pt je Blatt-mm
+        var sheetRight = (pageWidth + sheetWidthMm * s) / 2;
+        var sheetBottom = (pageHeight + sheetHeightMm * s) / 2;
+        var width = logo.Width * s;
+        var height = width * pixelHeight / pixelWidth;
+        return new XRect(sheetRight - logo.Right * s, sheetBottom - logo.Bottom * s - height, width, height);
     }
 }

@@ -577,7 +577,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (doc is null || dirty.Count == 0) { Status = "Keine geänderten Felder."; return; }
         var result = await _client.SetFieldsAsync(doc.Id, dirty.ToDictionary(f => f.Info.Key, f => f.Value));
         ShowFields(result);
-        Status = $"{dirty.Count} Feld(er) gespeichert. Übertragung in die Datei folgt mit Etappe E6 (Job-Server).";
+        Status = $"{dirty.Count} Feld(er) gespeichert. In die Datei: Inventor über „In Datei übertragen …“, HiCAD im Plugin über „Felder übernehmen“.";
     });
 
     private void ShowFields(IReadOnlyList<DocumentFieldInfo> fields)

@@ -121,7 +121,7 @@ internal sealed class PdmSession(UnconstrainedContext context, PdmClient client)
         var sheetAttributes = (await DefinitionsAsync())
             .Select(d => HiCadTarget.AttributeOf(d.HiCadTarget, HiCadTarget.Sheet))
             .Where(a => a is not null).Select(a => a!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var filled = SceneAccess.FillTitleBlocks(scene, sheetAttributes, ClientSettings.TitleBlockMap());
+        var filled = SceneAccess.FillTitleBlocks(scene, sheetAttributes, ClientSettings.TitleBlockMapForPdm());
         PluginLog.Info($"Felder übernommen: {plan.Number} {changed} Wert(e), {filled} Schriftkopf/-köpfe" + (forSubmit ? " (Zur Prüfung)" : ""));
         return (changed, filled);
     }

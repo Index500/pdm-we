@@ -83,6 +83,14 @@ public sealed class HiCadFieldTests
         var id = await SceneAsync(client, ws, new Dictionary<string, string> { ["_SZNATTRS05"] = "26001", ["_SZNATTRS29"] = "Autohaus Günster" });
         Assert.Equal(DocumentHint.None, (await client.SearchAsync()).Single(d => d.Id == id).Hints);
 
+        // Felder ohne Ziel in der Szene (Benennung zielt auf ein Teileattribut, Projektbezeichnung hat kein HiCAD-Ziel):
+        // kein Abgleich, kein Hinweis (Probelauf 14.11.2026: dauerhaftes ⚠)
+        await client.SetFieldsAsync(id, new Dictionary<string, string?> { ["benennung"] = "Halle" });
+        var fields = await client.GetFieldsAsync(id);
+        Assert.Null(fields.Single(f => f.Key == "benennung").InSync);
+        Assert.Null(fields.Single(f => f.Key == "projektbezeichnung").InSync);
+        Assert.Equal(DocumentHint.None, (await client.SearchAsync()).Single(d => d.Id == id).Hints);
+
         await client.SetFieldsAsync(id, new Dictionary<string, string?> { ["planinhalt@1000"] = "Neu" });
         Assert.Equal(DocumentHint.FieldMismatch, (await client.SearchAsync()).Single(d => d.Id == id).Hints);
     }
@@ -136,5 +144,17 @@ public sealed class HiCadFieldTests
         await new CheckInBuilder(ws.Root).AddFile(file, CadSystem.HiCad, DocumentKind.Scene, new Dictionary<string, string>()).ExecuteAsync(client);
         await client.ChangeStateAsync(LifecycleAction.Submit, [id], changeNote: "Maße korrigiert");
         Assert.Equal(expected, await RowsAsync(forSubmit: false));
+    }
+
+    [Fact]
+    public void Map_fuer_das_PDM_liest_den_Massstab_aus_dem_PDM_Attribut()
+    {
+        // Ausschnitt aus C:\HiCAD\sys\SchrFe_ausAttr.dat (Probelauf 14.11.2026: Massstab 1:75 wurde ueber die API zu 1:1)
+        const string map = "#  Zuordnung der Szenen- oder Koerperattribute zu\r\n"
+                           + "  1  s     _SZNATTRS04   Planinhalt\r\n  1  s     $MASSSTAB     Masstab1\r\n  1  s     _SZNATTRS35   Index\r\n";
+        var pdm = HiCadTitleBlockMap.WithPdmScale(map);
+        Assert.Contains("  1  s     PDM_MASSSTAB     Masstab1\r\n", pdm);
+        Assert.DoesNotContain("$MASSSTAB", pdm);
+        Assert.Equal(map.Replace("$MASSSTAB", "PDM_MASSSTAB"), pdm);       // alle anderen Zeilen unveraendert
     }
 }
