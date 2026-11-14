@@ -69,24 +69,38 @@ internal sealed class PdmSession(UnconstrainedContext context, PdmClient client)
         status.Plan = (await Client.GetTransferPlanAsync(new[] { status.Entry.DocumentId }, writer: CadSystem.HiCad)).FirstOrDefault();
         if (status.Plan is not null)
         {
-            foreach (var v in status.Plan.Values)
+            foreach (var v in status.Plan.Values.Where(v => !RevisionTable.IsKey(v.Key, out _)))
             {
                 var current = Current(scene, v);
                 status.Fields.Add(new FieldRow(v.Label, v.Value, current, string.Equals((current ?? "").Trim(), v.Value.Trim(), StringComparison.Ordinal)));
             }
+            status.Fields.AddRange(RevisionRows(scene, status.Plan.Values));
         }
         return status;
+    }
+
+    /// <summary>Indextabelle im Panel: eine Zeile je Tabellenzeile (Index · Datum · Änderung · Name), leere Zeilen weglassen.</summary>
+    private static IEnumerable<FieldRow> RevisionRows(Scene scene, IEnumerable<TransferValue> values)
+    {
+        foreach (var row in values.Where(v => RevisionTable.IsKey(v.Key, out _)).GroupBy(v => { RevisionTable.IsKey(v.Key, out var r); return r; }))
+        {
+            var cells = row.OrderBy(v => v.Key, StringComparer.Ordinal).ToList();
+            var pdm = string.Join(" · ", cells.Select(c => c.Value.Trim()).Where(s => s.Length > 0));
+            var inScene = string.Join(" · ", cells.Select(c => (SceneAccess.Get(scene.AttributeSet, c.Name) ?? "").Trim()).Where(s => s.Length > 0));
+            if (pdm.Length == 0 && inScene.Length == 0) continue;
+            yield return new FieldRow("Indextabelle " + row.Key, pdm.Length == 0 ? "(leer)" : pdm, inScene, string.Equals(pdm, inScene, StringComparison.Ordinal));
+        }
     }
 
     /// <summary>
     /// PDM-Werte in die offene Szene schreiben und die Schriftkoepfe neu ausfuellen. <paramref name="forSubmit"/>: mit dem
     /// kommenden Index (Entscheidung 14). Liefert die Zahl geaenderter Werte.
     /// </summary>
-    public async Task<(int Changed, int Sheets)> ApplyFieldsAsync(SceneStatus status, bool forSubmit)
+    public async Task<(int Changed, int Sheets)> ApplyFieldsAsync(SceneStatus status, bool forSubmit, string? changeNote = null)
     {
         var scene = SceneAccess.ActiveScene(context) ?? throw new InvalidOperationException("Keine Szene geöffnet.");
         if (status.Entry is null) throw new InvalidOperationException("Die Szene ist noch nicht im PDM. Bitte zuerst einchecken.");
-        var plan = (await Client.GetTransferPlanAsync(new[] { status.Entry.DocumentId }, forSubmit: forSubmit, writer: CadSystem.HiCad)).Single();
+        var plan = (await Client.GetTransferPlanAsync(new[] { status.Entry.DocumentId }, forSubmit: forSubmit, writer: CadSystem.HiCad, changeNote: changeNote)).Single();
         if (!plan.Allowed) throw new InvalidOperationException(plan.Reason ?? "Übernehmen nicht möglich.");
 
         var changed = 0;
@@ -134,12 +148,12 @@ internal sealed class PdmSession(UnconstrainedContext context, PdmClient client)
     /// <summary>
     /// Zur Pruefung (Entscheidung 14): kommenden Index und Felder in die Szene, Schriftkoepfe, speichern, einchecken, Status.
     /// </summary>
-    public async Task<string> SubmitAsync(SceneStatus status, string? comment)
+    public async Task<string> SubmitAsync(SceneStatus status, string? comment, string? changeNote = null)
     {
-        var (changed, _) = await ApplyFieldsAsync(status, forSubmit: true);
+        var (changed, _) = await ApplyFieldsAsync(status, forSubmit: true, changeNote);
         var checkIn = await CheckInAsync(status, comment);
         var id = checkIn.Result.Files.Single().DocumentId;
-        var result = await Client.ChangeStateAsync(LifecycleAction.Submit, new[] { id }, comment);
+        var result = await Client.ChangeStateAsync(LifecycleAction.Submit, new[] { id }, comment, changeNote: changeNote);
         var doc = result.Single();
         var index = (await Client.GetFieldsAsync(doc.Id)).FirstOrDefault(f => f.Key == "index")?.Value ?? doc.Revision;
         return $"{doc.Number} ist zur Prüfung gegeben (kommender Index {index} im Plankopf), {changed} Wert(e) in die Szene übernommen.";

@@ -89,7 +89,7 @@ public static class PdmApi
                 v.VersionNumber, v.BlobHash, v.Size, v.CreatedBy, v.CreatedAtUtc, v.Comment, v.Properties,
                 v.References.Select(r => new ReferenceInfo(r.ChildVersion!.DocumentId, r.ChildVersion.Document!.FolderPath,
                     r.ChildVersion.Document.FileName, r.ChildVersion.VersionNumber)).OrderBy(r => r.FileName).ToList(),
-                v.ReleasedRevision, v.PreviewHash)).ToList();
+                v.ReleasedRevision, v.PreviewHash, v.ChangeNote)).ToList();
             var hints = await HintService.ComputeAsync(db, fields, [doc], ct);
             return new DocumentDetail(ToSummary(doc) with { Hints = hints.GetValueOrDefault(doc.Id) }, versions);
         });
@@ -162,7 +162,7 @@ public static class PdmApi
         api.MapPost("/documents/transfer-plan", async (TransferRequest req, FieldService fields, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
         {
             await users.RequireAsync(user, PdmRole.Designer, "Felder übertragen", ct);
-            return await fields.TransferPlanAsync(req.DocumentIds, UserName(user), ct, req.ForSubmit, req.Writer);
+            return await fields.TransferPlanAsync(req.DocumentIds, UserName(user), ct, req.ForSubmit, req.Writer, req.ChangeNote);
         });
 
         api.MapGet("/fields", async (FieldService fields, CancellationToken ct) =>

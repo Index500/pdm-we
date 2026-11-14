@@ -22,9 +22,11 @@ public enum LifecycleAction { Submit, Reject, Release, Revise, Obsolete }
 /// <summary>Statuswechsel fuer ein oder mehrere Dokumente in EINER Transaktion (z. B. Baugruppe mit Teilen freigeben).</summary>
 /// <summary>
 /// Statuswechsel. <see cref="AssignTo"/> (nur bei "Zur Pruefung", E12): Pruefer, der die Aufgabe bekommt (Anmeldename);
-/// ohne Angabe geht sie an alle mit der Rolle Pruefer.
+/// ohne Angabe geht sie an alle mit der Rolle Pruefer. <see cref="ChangeNote"/> (nur bei "Zur Pruefung"): Aenderungstext
+/// fuer den kommenden Index (Indextabelle im Schriftkopf); wird an der neuesten Version gespeichert.
 /// </summary>
-public sealed record LifecycleRequest(IReadOnlyList<Guid> DocumentIds, LifecycleAction Action, string? Comment = null, string? AssignTo = null);
+public sealed record LifecycleRequest(IReadOnlyList<Guid> DocumentIds, LifecycleAction Action, string? Comment = null, string? AssignTo = null,
+    string? ChangeNote = null);
 
 // ------------------------------------------------------------------ Einchecken
 
@@ -138,7 +140,8 @@ public sealed record DocumentVersionInfo(
     IReadOnlyDictionary<string, string> Properties,
     IReadOnlyList<ReferenceInfo> References,
     string? ReleasedRevision = null,
-    string? PreviewHash = null);
+    string? PreviewHash = null,
+    string? ChangeNote = null);
 
 // ------------------------------------------------------------------ Projekte und Felder
 
@@ -230,9 +233,48 @@ public sealed record SetFieldsRequest(IReadOnlyDictionary<string, string?> Value
 /// der KOMMENDE Index dazu (Entscheidung 14: der Index steht ab der Pruefung im Schriftkopf).
 /// <see cref="Writer"/>: wer schreibt - Inventor (Explorer ueber Apprentice) oder HiCAD (das PDM-Plugin in der offenen Szene, E7).
 /// Fuer HiCAD enthaelt der Plan ALLE Werte mit HiCAD-Ziel (das Plugin vergleicht mit der offenen Szene), PropertySet ist
-/// "Szene" bzw. "Blatt:&lt;Blatt&gt;", Name das Attribut.
+/// "Szene" bzw. "Blatt:&lt;Blatt&gt;", Name das Attribut. Dazu die Indextabelle (Schluessel <see cref="RevisionTable.KeyPrefix"/>):
+/// die letzten freigegebenen Indizes, mit <see cref="ForSubmit"/> auch der kommende mit <see cref="ChangeNote"/>.
 /// </summary>
-public sealed record TransferRequest(IReadOnlyList<Guid> DocumentIds, bool ForSubmit = false, CadSystem Writer = CadSystem.Inventor);
+public sealed record TransferRequest(IReadOnlyList<Guid> DocumentIds, bool ForSubmit = false, CadSystem Writer = CadSystem.Inventor,
+    string? ChangeNote = null);
+
+/// <summary>
+/// Indextabelle im Schriftkopf (HiCAD, Plankopf W+E): Zeilen von unten nach oben (A = unterste), je Zeile Index, Datum,
+/// Aenderung, Name. Es stehen die letzten <see cref="Rows"/> Indizes darin, der neueste oben. Schluessel der
+/// Uebertragungswerte: "indextabelle.A.1" (Zeile A, Spalte 1).
+/// </summary>
+public static class RevisionTable
+{
+    public const string KeyPrefix = "indextabelle.";
+
+    /// <summary>Szenenattribute je Zeile (Index, Datum, Aenderung, Name) laut Standard-Map SchrFe_ausAttr.dat.</summary>
+    public static readonly IReadOnlyList<IReadOnlyList<string>> HiCadAttributes =
+    [
+        ["_SZNATTRS37", "_SZNATTRS38", "_SZNATTRS39", "_SZNATTRS40"],
+        ["_SZNATTRS41", "_SZNATTRS42", "_SZNATTRS43", "_SZNATTRS44"],
+        ["_SZNATTRS45", "_SZNATTRS46", "_SZNATTRS47", "_SZNATTRS48"],
+    ];
+
+    public static int Rows => HiCadAttributes.Count;
+
+    public static readonly IReadOnlyList<string> Columns = ["Index", "Datum", "Änderung", "Name"];
+
+    /// <summary>Aenderungstext des ersten Index, wenn keiner angegeben ist.</summary>
+    public const string FirstIssue = "Erstausgabe";
+
+    public static string RowName(int row) => ((char)('A' + row)).ToString();
+
+    public static string Key(int row, int column) => $"{KeyPrefix}{RowName(row)}.{column + 1}";
+
+    public static bool IsKey(string key, out string row)
+    {
+        row = "";
+        if (!key.StartsWith(KeyPrefix, StringComparison.Ordinal) || key.Length < KeyPrefix.Length + 1) return false;
+        row = key.Substring(KeyPrefix.Length, 1);
+        return true;
+    }
+}
 
 /// <summary>Ein Wert, der in die Datei muss: iProperty-Satz und Name aus dem Inventor-Ziel der Felddefinition.</summary>
 public sealed record TransferValue(string Key, string Label, string PropertySet, string Name, string Value, string? FileValue);
@@ -552,7 +594,7 @@ public sealed record ServerInfo(string Product, string Version, int ApiLevel, st
 /// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
 public static class PdmApiInfo
 {
-    public const int ApiLevel = 12;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11), 11: Arbeitsbereich, Hinweise (E13), 12: HiCAD-Plugin, Blattfelder (E7)
+    public const int ApiLevel = 13;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11), 11: Arbeitsbereich, Hinweise (E13), 12: HiCAD-Plugin, Blattfelder (E7), 13: Indextabelle (Aenderungstext je Index)
 }
 
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>

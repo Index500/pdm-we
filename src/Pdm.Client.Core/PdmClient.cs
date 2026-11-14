@@ -211,8 +211,8 @@ public sealed class PdmClient(HttpClient http)
     }
 
     public Task<IReadOnlyList<DocumentSummary>> ChangeStateAsync(LifecycleAction action, IEnumerable<Guid> documentIds, string? comment = null,
-        CancellationToken ct = default, string? assignTo = null) =>
-        PostAsync<IReadOnlyList<DocumentSummary>>("api/documents/lifecycle", new LifecycleRequest(documentIds.ToList(), action, comment, assignTo), ct);
+        CancellationToken ct = default, string? assignTo = null, string? changeNote = null) =>
+        PostAsync<IReadOnlyList<DocumentSummary>>("api/documents/lifecycle", new LifecycleRequest(documentIds.ToList(), action, comment, assignTo, changeNote), ct);
 
     // ------------------------------------------------------------------ Benutzer, Rollen, Aufgaben (E12)
 
@@ -258,8 +258,8 @@ public sealed class PdmClient(HttpClient http)
 
     /// <summary>Uebertragungsplan: welche PDM-Werte je Dokument in die Datei muessen.</summary>
     public Task<IReadOnlyList<TransferPlan>> GetTransferPlanAsync(IEnumerable<Guid> documentIds, CancellationToken ct = default, bool forSubmit = false,
-        CadSystem writer = CadSystem.Inventor) =>
-        PostAsync<IReadOnlyList<TransferPlan>>("api/documents/transfer-plan", new TransferRequest(documentIds.ToList(), forSubmit, writer), ct);
+        CadSystem writer = CadSystem.Inventor, string? changeNote = null) =>
+        PostAsync<IReadOnlyList<TransferPlan>>("api/documents/transfer-plan", new TransferRequest(documentIds.ToList(), forSubmit, writer, changeNote), ct);
 
     // ------------------------------------------------------------------ Umlauf-Vermerk (E5)
 

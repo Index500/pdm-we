@@ -171,7 +171,7 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
         LifecycleService.NextRevision(current, lifecycle.Value.RevisionScheme, lifecycle.Value.RevisionDigits);
 
     public async Task<List<TransferPlan>> TransferPlanAsync(IReadOnlyList<Guid> documentIds, string user, CancellationToken ct, bool forSubmit = false,
-        CadSystem writer = CadSystem.Inventor)
+        CadSystem writer = CadSystem.Inventor, string? changeNote = null)
     {
         if (documentIds is null || documentIds.Count == 0) throw PdmException.BadRequest("Keine Dokumente angegeben.");
         var defs = (await DefinitionsAsync(ct)).ToDictionary(d => d.Key, StringComparer.OrdinalIgnoreCase);
@@ -183,7 +183,10 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
             var fields = await GetAsync(doc.Id, ct);
             if (writer == CadSystem.HiCad)
             {
-                plans.Add(HiCadPlan(doc, latest, fields, defs, user, forSubmit));
+                var plan = HiCadPlan(doc, latest, fields, defs, user, forSubmit);
+                if (doc.CadSystem == CadSystem.HiCad)
+                    plan = plan with { Values = plan.Values.Concat(await RevisionTableAsync(doc, latest, user, forSubmit, changeNote, ct)).ToList() };
+                plans.Add(plan);
                 continue;
             }
             var values = fields
@@ -238,6 +241,51 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
         else if (doc.LockedBy is not null && !string.Equals(doc.LockedBy, user, StringComparison.OrdinalIgnoreCase)) reason = $"Ausgecheckt von {doc.LockedBy}.";
         return new TransferPlan(doc.Id, doc.Number, doc.FolderPath, doc.FileName, latest.VersionNumber, latest.BlobHash, reason is null, reason, values);
     }
+
+    /// <summary>
+    /// Indextabelle (HiCAD-Plankopf): die freigegebenen Indizes des Dokuments, vor "Zur Pruefung" zusaetzlich der kommende.
+    /// Datum und Name sind die des Eincheckens bei "Zur Pruefung" (die Datei wird bei der Freigabe nicht mehr geaendert,
+    /// Entscheidung 14) - so bleibt die Tabelle ueber die Freigabe hinweg gleich. Es stehen die letzten
+    /// <see cref="RevisionTable.Rows"/> Indizes darin, der aelteste unten (Zeile A); freie Zeilen werden geleert.
+    /// </summary>
+    private async Task<List<TransferValue>> RevisionTableAsync(Document doc, DocumentVersion latest, string user, bool forSubmit, string? changeNote,
+        CancellationToken ct)
+    {
+        var released = await db.DocumentVersions.AsNoTracking()
+            .Where(v => v.DocumentId == doc.Id && v.ReleasedRevision != null)
+            .OrderBy(v => v.VersionNumber)
+            .Select(v => new { v.ReleasedRevision, v.CreatedAtUtc, v.CreatedBy, v.ChangeNote })
+            .ToListAsync(ct);
+        var entries = released
+            .Select((v, i) => new[] { v.ReleasedRevision!, LocalDate(v.CreatedAtUtc), Note(v.ChangeNote, i == 0), ShortName(v.CreatedBy) })
+            .ToList();
+        if (forSubmit && doc.State == LifecycleState.InWork)
+        {
+            entries.Add([NextRevision(doc.Revision), time.GetLocalNow().ToString("dd.MM.yyyy"), Note(changeNote, entries.Count == 0), ShortName(user)]);
+        }
+        else if (doc.State == LifecycleState.InReview && latest.ReleasedRevision is null)
+        {
+            // in Pruefung steht der kommende Index schon in der Datei (geschrieben bei "Zur Pruefung" mit dieser Version)
+            entries.Add([NextRevision(doc.Revision), LocalDate(latest.CreatedAtUtc), Note(latest.ChangeNote, entries.Count == 0), ShortName(latest.CreatedBy)]);
+        }
+        var shown = entries.Skip(Math.Max(0, entries.Count - RevisionTable.Rows)).ToList();
+        var values = new List<TransferValue>();
+        for (var row = 0; row < RevisionTable.Rows; row++)
+        {
+            for (var col = 0; col < RevisionTable.Columns.Count; col++)
+            {
+                var value = row < shown.Count ? shown[row][col] : "";
+                values.Add(new TransferValue(RevisionTable.Key(row, col), $"Indextabelle {RevisionTable.RowName(row)} · {RevisionTable.Columns[col]}",
+                    HiCadTarget.Scene, RevisionTable.HiCadAttributes[row][col], value, null));
+            }
+        }
+        return values;
+
+        static string Note(string? note, bool first) => !string.IsNullOrWhiteSpace(note) ? note!.Trim() : first ? RevisionTable.FirstIssue : "";
+        string LocalDate(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), time.LocalTimeZone).ToString("dd.MM.yyyy");
+    }
+
+    private static string ShortName(string user) => user.Substring(user.LastIndexOf('\\') + 1);
 
     private static TransferValue? HiCadValue(DocumentFieldInfo f, string value)
     {

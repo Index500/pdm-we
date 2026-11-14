@@ -402,6 +402,9 @@ namespace Pdm.Server.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("ChangeNote")
+                        .HasColumnType("text");
+
                     b.Property<Guid>("CheckInId")
                         .HasColumnType("uuid");
 

@@ -101,6 +101,12 @@ public sealed class LifecycleService(PdmDbContext db, TimeProvider time, Microso
             var from = doc.State;
             doc.State = transition.To;
             var details = $"{doc.Number} {doc.FileName}: {Texts.State(from)} -> {Texts.State(transition.To)}";
+            if (request.Action == LifecycleAction.Submit && latest[doc.Id].ReleasedRevision is null)   // Text eines frueheren Index nie ueberschreiben
+            {
+                // Aenderungstext fuer die Indextabelle (gehoert zum kommenden Index dieser Version)
+                latest[doc.Id].ChangeNote = string.IsNullOrWhiteSpace(request.ChangeNote) ? null : request.ChangeNote!.Trim();
+                if (latest[doc.Id].ChangeNote is { } note) details += $", Änderung: {note}";
+            }
             if (request.Action == LifecycleAction.Release)
             {
                 doc.Revision = NextRevision(doc.Revision, options.Value.RevisionScheme, options.Value.RevisionDigits);

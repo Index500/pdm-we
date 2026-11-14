@@ -220,10 +220,46 @@ internal sealed class PdmPanel : UserControl
         var session = Require();
         var question = $"{_current!.Entry!.Number} zur Prüfung geben?\n\nDer kommende Index und die PDM-Felder werden in die Szene und die Schriftköpfe geschrieben, " +
                        "die Szene wird gespeichert und eingecheckt. Danach ist sie bis zur Freigabe oder Zurückweisung schreibgeschützt.";
-        if (MessageBox.Show(question, "PDM W+E – Zur Prüfung", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-        var message = await session.SubmitAsync(_current, comment: null);
+        if (AskChangeNote(question) is not { } note) return;
+        var message = await session.SubmitAsync(_current, comment: null, changeNote: note.Length == 0 ? null : note);
         await RefreshCoreAsync();
         _status.Text = message;
+    }
+
+    /// <summary>
+    /// Rueckfrage "Zur Pruefung" mit dem Aenderungstext fuer die Indextabelle. null = abgebrochen, "" = ohne Text
+    /// (beim ersten Index setzt das PDM "Erstausgabe").
+    /// </summary>
+    private string? AskChangeNote(string question)
+    {
+        var box = new TextBox { Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(4, 3, 4, 3), MaxLength = 120 };
+        var ok = new Button { Content = "Zur Prüfung", IsDefault = true, MinWidth = 90, Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(10, 4, 10, 4) };
+        var cancel = new Button { Content = "Abbrechen", IsCancel = true, MinWidth = 90, Padding = new Thickness(10, 4, 10, 4) };
+        var window = new Window
+        {
+            Title = "PDM W+E – Zur Prüfung", Width = 460, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterScreen, ShowInTaskbar = false, Background = Bg, FontFamily = FontFamily,
+            Content = new StackPanel
+            {
+                Margin = new Thickness(16),
+                Children =
+                {
+                    new TextBlock { Text = question, TextWrapping = TextWrapping.Wrap, Foreground = Fg },
+                    new TextBlock { Text = "Änderung (für die Indextabelle im Plankopf):", Margin = new Thickness(0, 12, 0, 0), Foreground = Fg, FontWeight = FontWeights.SemiBold },
+                    box,
+                    new TextBlock { Text = "Leer lassen beim ersten Index – dann steht „Erstausgabe“ in der Tabelle.", FontSize = 11, Foreground = Subtle, Margin = new Thickness(0, 3, 0, 0), TextWrapping = TextWrapping.Wrap },
+                    new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0), Children = { ok, cancel } },
+                },
+            },
+        };
+        try
+        {
+            if (_plugin.HostWindow is { } owner && owner != IntPtr.Zero) new System.Windows.Interop.WindowInteropHelper(window).Owner = owner;
+        }
+        catch (Exception ex) { PluginLog.Error("Dialog-Besitzer", ex); }
+        ok.Click += (_, _) => window.DialogResult = true;
+        window.Loaded += (_, _) => box.Focus();
+        return window.ShowDialog() == true ? box.Text.Trim() : null;
     }
 
     private PdmSession Require(bool allowNew = false)

@@ -86,4 +86,55 @@ public sealed class HiCadFieldTests
         await client.SetFieldsAsync(id, new Dictionary<string, string?> { ["planinhalt@1000"] = "Neu" });
         Assert.Equal(DocumentHint.FieldMismatch, (await client.SearchAsync()).Single(d => d.Id == id).Hints);
     }
+
+    [Fact]
+    public async Task Indextabelle_mit_den_letzten_drei_Indizes_und_dem_kommenden()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        await client.CreateProjectAsync(new ProjectSaveRequest("26001", "Wasserdrehdurchführung", "Autohaus Günster"));
+        var id = await SceneAsync(client, ws);
+        var today = DateTime.Now.ToString("dd.MM.yyyy");
+
+        async Task<string[]> RowsAsync(bool forSubmit, string? note = null)
+        {
+            var plan = Assert.Single(await client.GetTransferPlanAsync([id], forSubmit: forSubmit, writer: CadSystem.HiCad, changeNote: note));
+            var table = plan.Values.Where(v => RevisionTable.IsKey(v.Key, out _)).ToList();
+            Assert.Equal(12, table.Count);                                              // 3 Zeilen x 4 Spalten, immer vollstaendig
+            Assert.All(table, v => Assert.Equal(HiCadTarget.Scene, v.PropertySet));
+            return new[] { "A", "B", "C" }.Select(r => string.Join("|", Enumerable.Range(1, 4)
+                .Select(c => table.Single(v => v.Key == $"indextabelle.{r}.{c}").Value))).ToArray();
+        }
+
+        async Task ReleaseAsync(int n, string? note)
+        {
+            var file = ws.Write($"{Order}/06_Zeichnungen/26001.SZA", "SZA Stand " + n);
+            await new CheckInBuilder(ws.Root).AddFile(file, CadSystem.HiCad, DocumentKind.Scene,
+                new Dictionary<string, string>()).ExecuteAsync(client);
+            await client.ChangeStateAsync(LifecycleAction.Submit, [id], changeNote: note);
+            await client.ChangeStateAsync(LifecycleAction.Release, [id]);
+            await client.ChangeStateAsync(LifecycleAction.Revise, [id]);
+        }
+
+        // vor der ersten Freigabe: nur der kommende Index, ohne Text = "Erstausgabe"
+        Assert.Equal([$"001|{today}|Erstausgabe|alice", "|||", "|||"], await RowsAsync(forSubmit: true));
+        Assert.Equal(["|||", "|||", "|||"], await RowsAsync(forSubmit: false));       // in Arbeit ohne Freigabe: leer
+
+        await ReleaseAsync(1, null);
+        await ReleaseAsync(2, "Bohrung Ø12 statt Ø10");
+        Assert.Equal([$"001|{today}|Erstausgabe|alice", $"002|{today}|Bohrung Ø12 statt Ø10|alice", "|||"], await RowsAsync(forSubmit: false));
+        Assert.Equal("Bohrung Ø12 statt Ø10", (await client.GetDocumentAsync(id)).Versions.First(v => v.ReleasedRevision == "002").ChangeNote);
+
+        // vierter Index: die aelteste Zeile faellt heraus, der neueste steht oben (C)
+        await ReleaseAsync(3, "Blatt 1001 ergänzt");
+        string[] expected = [$"002|{today}|Bohrung Ø12 statt Ø10|alice", $"003|{today}|Blatt 1001 ergänzt|alice", $"004|{today}|Maße korrigiert|alice"];
+        Assert.Equal(expected, await RowsAsync(forSubmit: true, note: "Maße korrigiert"));
+
+        // in Pruefung: der eingereichte Index gehoert dazu (sonst meldet das Plugin eine Abweichung zur Datei)
+        var file = ws.Write($"{Order}/06_Zeichnungen/26001.SZA", "SZA Stand 4");
+        await new CheckInBuilder(ws.Root).AddFile(file, CadSystem.HiCad, DocumentKind.Scene, new Dictionary<string, string>()).ExecuteAsync(client);
+        await client.ChangeStateAsync(LifecycleAction.Submit, [id], changeNote: "Maße korrigiert");
+        Assert.Equal(expected, await RowsAsync(forSubmit: false));
+    }
 }

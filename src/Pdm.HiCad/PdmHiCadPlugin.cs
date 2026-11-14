@@ -25,6 +25,15 @@ public sealed class PdmHiCadPlugin : IPlugin, IDisposable
 
     internal HiCadJobRunner? Jobs { get; private set; }
 
+    /// <summary>HiCAD-Hauptfenster (Besitzer fuer eigene Dialoge).</summary>
+    internal IntPtr? HostWindow
+    {
+        get
+        {
+            try { return _host?.MainWindowHandle; } catch (Exception) { return null; }
+        }
+    }
+
     public string Name => "PDM W+E";
 
     public string Description => "Anbindung an PDM W+E: Stand im PDM, Felder im Schriftkopf, Einchecken, Zur Prüfung, Ableitungen";

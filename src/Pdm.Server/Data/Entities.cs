@@ -107,6 +107,9 @@ public sealed class DocumentVersion
 
     public string? ReleasedBy { get; set; }
 
+    /// <summary>Aenderungstext fuer die Indextabelle, angegeben bei "Zur Pruefung" dieser Version.</summary>
+    public string? ChangeNote { get; set; }
+
     /// <summary>Vorschaubild (PNG im Tresor) dieser Version.</summary>
     public string? PreviewHash { get; set; }
 
