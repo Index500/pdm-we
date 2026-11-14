@@ -301,6 +301,15 @@ public sealed class Article
     /// </summary>
     public string? LibraryKey { get; set; }
 
+    /// <summary>
+    /// HiCAD-Szenenteil (Entscheidung 15): Positionsnummer in der Szene <see cref="MainDocumentId"/>. Ein Artikel je
+    /// Position und Szene; Status und Index folgen der Szene. null bei allen anderen Artikeln.
+    /// </summary>
+    public string? ScenePosition { get; set; }
+
+    /// <summary>Werkstoff aus dem CAD (HiCAD-Teil), bei jedem Check-in aktualisiert.</summary>
+    public string? Material { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
 
     public string CreatedBy { get; set; } = "";

@@ -72,7 +72,31 @@ public sealed record StructureEntry(
     BomStructure BomStructure = BomStructure.Normal,
     string? ItemNumber = null,
     decimal? Quantity = null,
-    string? TotalQuantity = null);
+    string? TotalQuantity = null,
+    ScenePart? Part = null);
+
+/// <summary>
+/// Teil INNERHALB einer HiCAD-Szene (Stufe 1: Szene = Dokument, interne Teile = Artikel; Entscheidung 15). Es hat keine
+/// eigene Datei; das PDM fuehrt je Position der Szene einen Artikel, dessen Status und Index der Szene folgen.
+/// <see cref="Position"/> = HiCAD-Positionsnummer (Schluessel innerhalb der Szene), <see cref="PartNumber"/> = Sachnummer
+/// "Auftrag-Position" (z. B. 26001-1002, <see cref="SceneParts.PartNumber"/>).
+/// </summary>
+public sealed record ScenePart(string Position, ArticleKind Kind, string Name, string? Material = null, string? PartNumber = null);
+
+public static class SceneParts
+{
+    /// <summary>Auftragsnummer aus dem Tresorpfad ("26001 - Günster/06_Zeichnungen" -> "26001"), sonst null.</summary>
+    public static string? OrderNumber(string? folderPath)
+    {
+        if (string.IsNullOrEmpty(folderPath)) return null;
+        var m = System.Text.RegularExpressions.Regex.Match(folderPath, @"(?:^|/)(\d{5})(?=\D|$)");
+        return m.Success ? m.Groups[1].Value : null;
+    }
+
+    /// <summary>Sachnummer eines Szenenteils: Auftrag-Position (Entscheidung 15), ohne Auftrag nur die Position.</summary>
+    public static string PartNumber(string? folderPath, string position) =>
+        OrderNumber(folderPath) is { } order ? $"{order}-{position}" : position;
+}
 
 /// <summary>
 /// Blatt einer Zeichnung (Inventor-Blatt bzw. HiCAD-Blatt). <see cref="Index"/> ist die Reihenfolge ab 1,
@@ -496,7 +520,8 @@ public sealed record BomRow(
     string? FileName,
     LifecycleState? State,
     string? Revision,
-    BomStructure BomStructure);
+    BomStructure BomStructure,
+    string? Material = null);
 
 /// <summary>Stueckliste einer Baugruppe (neueste Version).</summary>
 public sealed record BomInfo(DocumentSummary Assembly, int Version, BomMode Mode, IReadOnlyList<BomRow> Rows);
@@ -594,7 +619,7 @@ public sealed record ServerInfo(string Product, string Version, int ApiLevel, st
 /// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
 public static class PdmApiInfo
 {
-    public const int ApiLevel = 13;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11), 11: Arbeitsbereich, Hinweise (E13), 12: HiCAD-Plugin, Blattfelder (E7), 13: Indextabelle (Aenderungstext je Index)
+    public const int ApiLevel = 14;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11), 11: Arbeitsbereich, Hinweise (E13), 12: HiCAD-Plugin, Blattfelder (E7), 13: Indextabelle (Aenderungstext je Index), 14: HiCAD-Szenenteile als Artikel
 }
 
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>

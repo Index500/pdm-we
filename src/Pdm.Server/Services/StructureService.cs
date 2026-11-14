@@ -17,7 +17,8 @@ public sealed partial class StructureService(PdmDbContext db, ArticleService art
     public const int MaxDepth = 30;
 
     /// <summary>Positionen einer Baugruppenversion anlegen (in der Check-in-Transaktion, ohne Speichern).</summary>
-    public async Task AddAsync(Guid versionId, IReadOnlyList<StructureEntry> entries, Func<string, Document> childDocument, string user, CancellationToken ct)
+    public async Task AddAsync(Document parent, Guid versionId, IReadOnlyList<StructureEntry> entries, Func<string, Document> childDocument, string user,
+        CancellationToken ct)
     {
         var sort = 0;
         foreach (var e in entries)
@@ -34,6 +35,7 @@ public sealed partial class StructureService(PdmDbContext db, ArticleService art
                 TotalQuantity = Trim(e.TotalQuantity is null ? null : Scale(e.TotalQuantity, 1, 1) ?? e.TotalQuantity, 64),   // "234.000 mm" -> "234 mm"
             };
             if (e.Child is not null) item.ChildDocumentId = childDocument(e.Child).Id;
+            else if (e.Part is not null) item.ChildArticleId = (await articles.ScenePartArticleAsync(parent, e.Part, user, ct)).Id;
             else item.ChildArticleId = (await articles.LibraryArticleAsync(e.Library!, user, ct)).Id;
             db.StructureItems.Add(item);
         }
@@ -191,7 +193,7 @@ public sealed partial class StructureService(PdmDbContext db, ArticleService art
             a?.PartNumber, a?.StandardDesignation, d?.Number, d?.FileName,
             a?.LibraryKey is not null ? a.State : d?.State ?? a?.State,
             a?.LibraryKey is not null ? a.Revision : d?.Revision ?? a?.Revision,
-            i.BomStructure);
+            i.BomStructure, a?.Material);
     }
 
     /// <summary>Gesamtmenge mit Einheit ("234.000 mm" bei 2 Stueck) auf eine andere Stueckzahl umrechnen.</summary>

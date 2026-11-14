@@ -116,6 +116,15 @@ public sealed class CheckInBuilder
         return this;
     }
 
+    /// <summary>Strukturposition mit einem Teil innerhalb einer HiCAD-Szene (Entscheidung 15); je Position einmal.</summary>
+    public CheckInBuilder AddScenePart(string parentPath, ScenePart part, int occurrences, BomStructure bomStructure = BomStructure.Normal)
+    {
+        var parent = Get(parentPath);
+        parent.Structure.RemoveAll(p => p.Part is not null && string.Equals(p.Part.Position, part.Position, StringComparison.Ordinal));
+        parent.Structure.Add(new StructureEntry(null, null, occurrences, bomStructure, part.Position, occurrences, null, part));
+        return this;
+    }
+
     public int Count => _entries.Count;
 
     /// <summary>Berechnet Hashes und baut den Request (ohne Serverkontakt).</summary>

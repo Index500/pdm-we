@@ -48,6 +48,10 @@ namespace Pdm.Server.Data.Migrations
                     b.Property<Guid?>("MainDocumentId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Material")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -77,6 +81,10 @@ namespace Pdm.Server.Data.Migrations
                         .HasMaxLength(8)
                         .HasColumnType("character varying(8)");
 
+                    b.Property<string>("ScenePosition")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<string>("StandardDesignation")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
@@ -92,7 +100,8 @@ namespace Pdm.Server.Data.Migrations
                         .IsUnique();
 
                     b.HasIndex("MainDocumentId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"ScenePosition\" IS NULL");
 
                     b.HasIndex("Number")
                         .IsUnique();
@@ -100,6 +109,10 @@ namespace Pdm.Server.Data.Migrations
                     b.HasIndex("PartNumber");
 
                     b.HasIndex("ProjectId");
+
+                    b.HasIndex("MainDocumentId", "ScenePosition")
+                        .IsUnique()
+                        .HasFilter("\"ScenePosition\" IS NOT NULL");
 
                     b.ToTable("articles", (string)null);
                 });

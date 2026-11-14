@@ -140,6 +140,14 @@ internal sealed class PdmSession(UnconstrainedContext context, PdmClient client)
         var sheets = SceneAccess.SheetInfos(scene);
         var builder = new CheckInBuilder(status.WorkspaceRoot)
             .AddFile(status.Path, CadSystem.HiCad, DocumentKind.Scene, properties, sheets: sheets.Count > 0 ? sheets : null);
+        // Teile der Szene als Stueckliste und Artikel (Entscheidung 15)
+        var parts = ScenePartReader.Read(scene, PluginLog.Info);
+        foreach (var p in parts)
+        {
+            if (p.Standard) builder.AddLibraryPart(status.Path, new LibraryPart(p.Name, ArticleKind.StandardPart, p.Name, p.Name), p.Count, BomStructure.Normal, p.Position, p.Count);
+            else builder.AddScenePart(status.Path, new ScenePart(p.Position, p.Kind, p.Name, p.Material, Pdm.Contracts.SceneParts.PartNumber(status.FolderPath, p.Position)), p.Count);
+        }
+        PluginLog.Info($"Stückliste: {parts.Count} Position(en), davon {parts.Count(p => p.Standard)} Normteil(e)");
         var result = await builder.ExecuteAsync(Client, comment);
         PluginLog.Info($"Eingecheckt: {status.Path} -> {string.Join(", ", result.Result.Files.Select(f => f.DocumentNumber + " V" + f.Version))}");
         return result;

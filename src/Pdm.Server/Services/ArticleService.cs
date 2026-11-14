@@ -94,6 +94,51 @@ public sealed class ArticleService(PdmDbContext db, NumberService numbers, TimeP
         return article;
     }
 
+    /// <summary>
+    /// Artikel eines HiCAD-Szenenteils (Entscheidung 15) zur Position finden oder anlegen - in der laufenden Transaktion.
+    /// Benennung beim Anlegen aus dem CAD (danach im PDM gepflegt), Sachnummer und Werkstoff bei jedem Check-in aus dem CAD.
+    /// Status, Index und Projekt folgen der Szene.
+    /// </summary>
+    public async Task<Article> ScenePartArticleAsync(Document scene, ScenePart part, string user, CancellationToken ct)
+    {
+        var position = part.Position.Trim();
+        var cacheKey = scene.Id + "|" + position;
+        if (_library.TryGetValue(cacheKey, out var article)) return article;
+        article = db.Articles.Local.FirstOrDefault(a => a.MainDocumentId == scene.Id && a.ScenePosition == position)
+                  ?? await db.Articles.FirstOrDefaultAsync(a => a.MainDocumentId == scene.Id && a.ScenePosition == position, ct);
+        var now = time.GetUtcNow().UtcDateTime;
+        if (article is null)
+        {
+            article = new Article
+            {
+                Id = Guid.NewGuid(),
+                Number = await numbers.ReserveInTransactionAsync(NumberService.ArticleKey, ct),
+                Kind = part.Kind,
+                Name = Limit(string.IsNullOrWhiteSpace(part.Name) ? "Position " + position : part.Name.Trim(), 256),
+                State = scene.State,
+                Revision = scene.Revision,
+                ProjectId = scene.ProjectId,
+                MainDocumentId = scene.Id,
+                ScenePosition = Limit(position, 32),
+                CreatedAtUtc = now,
+                CreatedBy = user,
+                ReleasedAtUtc = scene.ReleasedAtUtc,
+                ReleasedBy = scene.ReleasedBy,
+            };
+            db.Articles.Add(article);
+            db.AuditEntries.Add(new AuditEntry
+            {
+                TimestampUtc = now, User = user, Action = "ArticleCreated", DocumentId = scene.Id,
+                Details = $"Artikel {article.Number} „{article.Name}“ ({article.Kind}) zu {scene.Number} {scene.FileName}, Position {position}",
+            });
+        }
+        article.PartNumber = Trimmed(part.PartNumber, 128) ?? article.PartNumber;
+        article.Material = Trimmed(part.Material, 128);
+        article.ProjectId ??= scene.ProjectId;
+        _library[cacheKey] = article;
+        return article;
+    }
+
     private static string Limit(string s, int max) => s.Length <= max ? s : s.Substring(0, max);
 
     private static string? Trimmed(string? s, int max) => string.IsNullOrWhiteSpace(s) ? null : Limit(s!.Trim(), max);
@@ -171,7 +216,8 @@ public sealed class ArticleService(PdmDbContext db, NumberService numbers, TimeP
     /// <summary>Status, Index und Freigabe des Artikels folgen seinem Hauptdokument (Aufruf in der Freigabe-Transaktion).</summary>
     public async Task FollowDocuments(IEnumerable<Document> docs, CancellationToken ct)
     {
-        var main = docs.Where(d => d.ArticleId is not null).ToDictionary(d => d.Id);
+        // auch Dokumente ohne eigenen Artikel: eine HiCAD-Szene ist Hauptdokument ihrer Szenenteil-Artikel (Entscheidung 15)
+        var main = docs.GroupBy(d => d.Id).ToDictionary(g => g.Key, g => g.First());
         if (main.Count == 0) return;
         var mainIds = main.Keys.ToList();
         var articles = await db.Articles.Where(a => a.MainDocumentId != null && mainIds.Contains(a.MainDocumentId.Value)).ToListAsync(ct);

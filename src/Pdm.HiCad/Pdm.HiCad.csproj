@@ -35,6 +35,7 @@
     <Reference Include="ISD.CAD.Contexts"><HintPath>$(HiCadApi)\ISD.CAD.Contexts.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="ISD.CAD.Data"><HintPath>$(HiCadApi)\ISD.CAD.Data.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="ISD.CAD.Base"><HintPath>$(HiCadApi)\ISD.CAD.Base.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ISD.BaseTypes"><HintPath>$(HiCadApi)\ISD.BaseTypes.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="ISD.CAD.IO"><HintPath>$(HiCadApi)\ISD.CAD.IO.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="ISD.CAD.Steel"><HintPath>$(HiCadApi)\ISD.CAD.Steel.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>

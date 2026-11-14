@@ -803,7 +803,7 @@ public sealed partial class MainViewModel : ObservableObject
         BomHint = bom.Rows.Count == 0
             ? "Keine Struktur gespeichert. Die Baugruppe einmal neu einchecken (auch unverändert), dann wird die Struktur nachgetragen."
             : $"{bom.Rows.Count} Positionen aus Version {bom.Version}"
-              + (mode == BomMode.Structured ? ". Pos.-Nr. und Mengen wie in der Inventor-Stückliste." : ". Mengen über alle Ebenen multipliziert.");
+              + (mode == BomMode.Structured ? ". Pos.-Nr. und Mengen wie in der CAD-Stückliste." : ". Mengen über alle Ebenen multipliziert.");
     }
 
     [RelayCommand(CanExecute = nameof(HasBom))]
@@ -932,7 +932,8 @@ public sealed partial class MainViewModel : ObservableObject
             var fieldsTask = _client.GetFieldsAsync(doc.Id);
             var previewTask = LoadImageAsync(doc.Id, doc.PreviewHash);
             var sheetsTask = doc.Kind is DocumentKind.Drawing or DocumentKind.Scene ? _client.GetSheetsAsync(doc.Id) : Task.FromResult<IReadOnlyList<SheetInfo>>([]);
-            var structureTask = doc.Kind == DocumentKind.Assembly ? _client.GetStructureAsync(doc.Id) : Task.FromResult<IReadOnlyList<StructureNode>>([]);
+            var hasStructure = doc.Kind is DocumentKind.Assembly or DocumentKind.Scene;    // HiCAD-Szene: Teile der Szene (Entscheidung 15)
+            var structureTask = hasStructure ? _client.GetStructureAsync(doc.Id) : Task.FromResult<IReadOnlyList<StructureNode>>([]);
             HookJobPoll();
             var detail = await detailTask;
             var relations = await relationsTask;
@@ -957,8 +958,8 @@ public sealed partial class MainViewModel : ObservableObject
             foreach (var s in sheets) Sheets.Add(new SheetRow(s));
             foreach (var a in audit) Audit.Add(a);
             foreach (var n in structure) Structure.Add(new StructureRow(n));
-            StructureHeader = doc.Kind == DocumentKind.Assembly ? $"Struktur ({structure.Count})" : "Struktur";
-            if (doc.Kind == DocumentKind.Assembly) await LoadBomAsync(doc);
+            StructureHeader = hasStructure ? $"Struktur ({structure.Count})" : "Struktur";
+            if (hasStructure) await LoadBomAsync(doc);
             else BomHint = "Stücklisten gibt es für Baugruppen.";
             await LoadDerivativesAsync(doc);
             await LoadArticleAsync(doc);

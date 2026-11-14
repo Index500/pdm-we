@@ -192,12 +192,12 @@ public static class BomCsv
         var sb = new System.Text.StringBuilder();
         sb.AppendLine($"Stückliste;{Cell(bom.Assembly.Number)};{Cell(bom.Assembly.FileName)};Version {bom.Version};"
                       + (bom.Mode == BomMode.Structured ? "strukturiert" : "Teileliste"));
-        sb.AppendLine("Pos.;Menge;Gesamtmenge;Artikel;Teiletyp;Benennung;Sachnummer;Normbezeichnung;Dokument;Datei;Status;Index;Stücklistenstruktur");
+        sb.AppendLine("Pos.;Menge;Gesamtmenge;Artikel;Teiletyp;Benennung;Sachnummer;Normbezeichnung;Werkstoff;Dokument;Datei;Status;Index;Stücklistenstruktur");
         foreach (var r in bom.Rows)
         {
             sb.AppendLine(string.Join(";",
                 Cell(r.Position), Cell(Texts.Quantity(r.Quantity)), Cell(r.TotalQuantity), Cell(r.ArticleNumber),
-                Cell(r.Kind is { } k ? Texts.Kind(k) : null), Cell(r.Name), Cell(r.PartNumber), Cell(r.StandardDesignation),
+                Cell(r.Kind is { } k ? Texts.Kind(k) : null), Cell(r.Name), Cell(r.PartNumber), Cell(r.StandardDesignation), Cell(r.Material),
                 Cell(r.DocumentNumber), Cell(r.FileName), Cell(r.State is { } s ? StateTextConverter.Text(s) : null), Cell(r.Revision),
                 Cell(Texts.Bom(r.BomStructure))));
         }

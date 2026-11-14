@@ -607,6 +607,7 @@
                                     <DataGridTextColumn Header="Benennung" Binding="{Binding Name}" Width="2*" />
                                     <DataGridTextColumn Header="Sachnummer" Binding="{Binding PartNumber}" Width="1.3*" />
                                     <DataGridTextColumn Header="Normbezeichnung" Binding="{Binding StandardDesignation}" Width="1.3*" />
+                                    <DataGridTextColumn Header="Werkstoff" Binding="{Binding Material}" Width="85" />
                                     <DataGridTextColumn Header="Dokument" Binding="{Binding DocumentNumber}" Width="75" />
                                     <DataGridTextColumn Header="Status" Binding="{Binding State, Converter={StaticResource StateText}}" Width="85" />
                                     <DataGridTextColumn Header="Index" Binding="{Binding Revision}" Width="45" />

@@ -155,8 +155,12 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.Property(x => x.CreatedBy).HasMaxLength(128);
             e.Property(x => x.ReleasedBy).HasMaxLength(128);
             e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.SetNull);
-            e.HasIndex(x => x.MainDocumentId).IsUnique();
+            // ein Artikel je Hauptdokument - ausser HiCAD-Szenenteilen (Entscheidung 15): dort einer je Szene und Position
+            e.HasIndex(x => x.MainDocumentId).IsUnique().HasFilter("\"ScenePosition\" IS NULL");
+            e.HasIndex(x => new { x.MainDocumentId, x.ScenePosition }).IsUnique().HasFilter("\"ScenePosition\" IS NOT NULL");
             e.Property(x => x.LibraryKey).HasMaxLength(256);
+            e.Property(x => x.ScenePosition).HasMaxLength(32);
+            e.Property(x => x.Material).HasMaxLength(128);
             e.HasIndex(x => x.LibraryKey).IsUnique();
         });
 

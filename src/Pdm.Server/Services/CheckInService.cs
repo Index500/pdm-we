@@ -190,7 +190,7 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, Proje
         {
             var parent = resolved[file.ClientId];
             if (!parent.NewVersion && await db.StructureItems.AnyAsync(s => s.ParentVersionId == parent.Version.Id, ct)) continue;
-            await structure.AddAsync(parent.Version.Id, file.Structure!, id => resolved[id].Doc, user, ct);
+            await structure.AddAsync(parent.Doc, parent.Version.Id, file.Structure!, id => resolved[id].Doc, user, ct);
         }
 
         // ---- 6. Sperren und Protokoll
@@ -293,7 +293,8 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, Proje
         {
             foreach (var s in f.Structure!)
             {
-                if (s is null || (s.Child is null) == (s.Library is null)) errors.Add($"Strukturposition bei {f.FileName}: genau ein Kind (Datei oder Bibliotheksteil) angeben.");
+                if (s is null || new object?[] { s.Child, s.Library, s.Part }.Count(x => x is not null) != 1) errors.Add($"Strukturposition bei {f.FileName}: genau ein Kind (Datei, Bibliotheksteil oder Szenenteil) angeben.");
+                else if (s.Part is not null && (string.IsNullOrWhiteSpace(s.Part.Position) || f.CadSystem != CadSystem.HiCad)) errors.Add($"Szenenteil ohne Position oder nicht in einer HiCAD-Szene bei {f.FileName}.");
                 else if (s.Child == f.ClientId) errors.Add($"{f.FileName} enthält sich selbst.");
                 else if (s.Child is not null && !clientIds.Contains(s.Child)) errors.Add($"{f.FileName} enthält '{s.Child}', die nicht im Check-in enthalten ist.");
                 else if (s.Library is not null && LibraryParts.NormalizeKey(s.Library.Key).Length == 0) errors.Add($"Bibliotheksteil ohne Schlüssel bei {f.FileName}.");
