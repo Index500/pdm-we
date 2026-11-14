@@ -27,7 +27,7 @@ public partial class StateDialog : Window
                     ReviewerBox.Items.Add(new ComboBoxItem { Content = $"{r.DisplayName}  ({r.Login})", Tag = r.Login });
                 }
                 ReviewerBox.SelectedIndex = 0;
-                HintText.Text = "Die Prüfaufgabe erscheint in der ToDo-Liste der gewählten Person bzw. aller Prüfer.";
+                HintText.Text = "„Änderung“ steht im Versionsverlauf und in der Indextabelle von HiCAD-Plänen (leer beim ersten Index = „Erstausgabe“). Die Prüfaufgabe erscheint in der ToDo-Liste der gewählten Person bzw. aller Prüfer.";
                 break;
             case LifecycleAction.Reject:
                 Heading.Text = "Zurückweisen";
@@ -43,10 +43,13 @@ public partial class StateDialog : Window
                 HideReviewer();
                 break;
         }
-        Loaded += (_, _) => CommentBox.Focus();
+        Loaded += (_, _) => (action == LifecycleAction.Submit ? ChangeNoteBox : CommentBox).Focus();
     }
 
-    private void HideReviewer() => ReviewerLabel.Visibility = ReviewerBox.Visibility = Visibility.Collapsed;
+    private void HideReviewer() => ReviewerLabel.Visibility = ReviewerBox.Visibility = ChangeNoteLabel.Visibility = ChangeNoteBox.Visibility = Visibility.Collapsed;
+
+    /// <summary>Aenderungstext fuer den kommenden Index (nur "Zur Pruefung"); null = keiner.</summary>
+    public string? ChangeNote => ChangeNoteBox.Visibility != Visibility.Visible || string.IsNullOrWhiteSpace(ChangeNoteBox.Text) ? null : ChangeNoteBox.Text.Trim();
 
     /// <summary>Gewaehlter Pruefer (null = alle Pruefer).</summary>
     public string? AssignTo => (ReviewerBox.SelectedItem as ComboBoxItem)?.Tag as string;

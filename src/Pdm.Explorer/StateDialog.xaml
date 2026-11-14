@@ -14,11 +14,15 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <TextBlock x:Name="ReviewerLabel" Text="Prüfer" VerticalAlignment="Center" />
             <ComboBox x:Name="ReviewerBox" Grid.Column="1" Margin="0,4" />
-            <TextBlock x:Name="CommentLabel" Grid.Row="1" Text="Kommentar" VerticalAlignment="Top" Margin="0,9,0,0" />
-            <TextBox x:Name="CommentBox" Grid.Row="1" Grid.Column="1" Margin="0,4" Height="70" TextWrapping="Wrap" AcceptsReturn="True"
+            <TextBlock x:Name="ChangeNoteLabel" Grid.Row="1" Text="Änderung" VerticalAlignment="Center" />
+            <TextBox x:Name="ChangeNoteBox" Grid.Row="1" Grid.Column="1" Margin="0,4" MaxLength="120"
+                     ToolTip="Steht in der Indextabelle des Plankopfs und im Versionsverlauf. Leer beim ersten Index = „Erstausgabe“." />
+            <TextBlock x:Name="CommentLabel" Grid.Row="2" Text="Kommentar" VerticalAlignment="Top" Margin="0,9,0,0" />
+            <TextBox x:Name="CommentBox" Grid.Row="2" Grid.Column="1" Margin="0,4" Height="70" TextWrapping="Wrap" AcceptsReturn="True"
                      VerticalContentAlignment="Top" MaxLength="1000" />
         </Grid>
         <TextBlock x:Name="HintText" Style="{StaticResource Hint}" Margin="0,12,0,0" />

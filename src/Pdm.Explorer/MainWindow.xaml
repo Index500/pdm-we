@@ -630,6 +630,7 @@
                                 <DataGridTextColumn Header="Datum" Binding="{Binding CreatedAtUtc, Converter={StaticResource LocalTime}}" Width="110" />
                                 <DataGridTextColumn Header="Von" Binding="{Binding CreatedBy}" Width="*" />
                                 <DataGridTextColumn Header="Größe" Binding="{Binding Size, Converter={StaticResource Size}}" Width="70" />
+                                <DataGridTextColumn Header="Änderung" Binding="{Binding ChangeNote}" Width="1.5*" />
                                 <DataGridTextColumn Header="Kommentar" Binding="{Binding Comment}" Width="1.5*" />
                             </DataGrid.Columns>
                         </DataGrid>

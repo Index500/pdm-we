@@ -25,7 +25,7 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 | [src/HiCad.PdmSpike](src/HiCad.PdmSpike/README.md) | Technischer Spike HiCAD 2026 inkl. Prüfprotokoll |
 | [src/Inventor.PdmSpike](src/Inventor.PdmSpike/README.md) | Technischer Spike Inventor 2025 inkl. Prüfprotokoll |
 
-## Stand (14.11.2026, Version 0.19.0)
+## Stand (14.11.2026, Version 0.20.0)
 
 - Konzept v0.3, beide CAD-Anbindungen technisch nachgewiesen
 - **Phase 1 (Kern & Tresor) begonnen:** Server mit Datenmodell, inhaltsadressiertem Tresor, transaktionalem Check-in, Versionen, Referenzen „wie gespeichert“, Verwendungsnachweis, Sperren, Nummernkreisen und Protokoll. Rauchtest mit Windows-Anmeldung und echten Inventor-Dateien bestanden.
@@ -48,6 +48,7 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 - **HiCAD-Ableitungen (Version 0.17.0):** PDF, DWG (je Blatt, als ZIP) und STEP aus HiCAD-Szenen – bei Freigabe automatisch oder über „Ableitungen“ im Explorer angefordert, erzeugt im HiCAD-Fenster „PDM W+E“ mit „Ableitungen erzeugen“ (HiCAD hat keinen Hintergrundbetrieb). Die Szene wird schreibgeschützt in einem eigenen Szenen-Slot geladen, die eigene Zeichnung bleibt unberührt. PDF über DWG je Blatt und die AutoCAD-Kernkonsole (Papier A4–A0 nach Blattgröße und Blattmaßstab, schwarz-weiß), mit Stempel bzw. ENTWURF wie bei Inventor; freigegebene Stände zusätzlich im Auftragsordner. Gemeinsame Teile mit dem Inventor-Worker in `src/Pdm.Derivatives`.
 - **Ableitungen ohne Klick (E7c, Version 0.18.0):** Das HiCAD-Plugin arbeitet wartende HiCAD-Aufträge selbst ab, wenn 5 Minuten lang niemand Maus oder Tastatur benutzt hat und kein HiCAD-Dialog offen ist; sobald wieder jemand arbeitet, hört es nach dem laufenden Auftrag auf. Einstellbar in `client.json` mit `"HiCadAutoDeriveMinutes"` (Minuten, `0` = nur auf Knopfdruck). Die HiCAD-Warnung zu skalierten Ansichten muss dafür nicht mehr abgeschaltet werden.
 - **Indextabelle (E7d, Version 0.19.0):** Bei „Zur Prüfung“ im HiCAD-Plugin wird ein Änderungstext abgefragt; der Plankopf bekommt dann die Indextabelle mit den letzten drei Indizes (Index, Datum, Änderung, Name – ältester unten, ohne Text beim ersten Index „Erstausgabe“). Datum und Name sind die von „Zur Prüfung“, so bleibt die Tabelle nach der Freigabe gleich. Der Text wird an der Version gespeichert.
+- **Änderungstext im Explorer (Version 0.20.0):** Der Dialog „Zur Prüfung“ im Explorer hat ein Feld „Änderung“ (für alle Dokumente, auch Inventor); der Reiter „Versionen“ zeigt den Text je Version. Die aktuellen Inventor-Vorlagen haben keine Änderungstabelle (nur `CAK_INDEX`), deshalb wird dort nichts in die Zeichnung geschrieben.
 - **181 Tests grün** (118 Server-E2E, 31 Windows-Client, 12 Worker, 20 Setup), Build ohne Warnungen.
 
 ## Bauen, testen, starten

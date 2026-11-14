@@ -501,7 +501,7 @@ public sealed partial class MainViewModel : ObservableObject
         var reviewers = (await _client.GetUsersAsync()).Where(u => u.Has(PdmRole.Reviewer)).ToList();
         var dialog = new StateDialog(LifecycleAction.Submit, Describe(_selection), reviewers, Me?.Login ?? "") { Owner = Application.Current.MainWindow };
         if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
-        var plans = await _client.GetTransferPlanAsync(ids, forSubmit: true);
+        var plans = await _client.GetTransferPlanAsync(ids, forSubmit: true, changeNote: dialog.ChangeNote);
         var todo = plans.Where(p => p.Allowed && p.Values.Count > 0).ToList();
         var written = 0;
         if (todo.Count > 0)
@@ -523,7 +523,7 @@ public sealed partial class MainViewModel : ObservableObject
                 }
             }
         }
-        var result = await _client.ChangeStateAsync(LifecycleAction.Submit, ids, dialog.Comment, assignTo: dialog.AssignTo);
+        var result = await _client.ChangeStateAsync(LifecycleAction.Submit, ids, dialog.Comment, assignTo: dialog.AssignTo, changeNote: dialog.ChangeNote);
         await RefreshAfterChangeAsync(result);
         await ReloadTasksAsync();
         Status = $"{result.Count} Dokument(e) zur Prüfung gegeben" + (written > 0 ? $", Index und Felder in {written} Datei(en) geschrieben" : "")
