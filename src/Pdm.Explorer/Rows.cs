@@ -226,9 +226,17 @@ public sealed record SheetRow(SheetInfo Sheet)
 
     public string? Views => Get("Ansichten");
 
+    /// <summary>HiCAD-Blattattribute des Plankopfs (SchrFe_ausAttr.dat) mit lesbarem Namen (E7).</summary>
+    private static readonly Dictionary<string, string> HiCadNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["_SZNATTRS04"] = "Planinhalt", ["_SZNATTRS02"] = "Bauabschnitt", ["_SZNATTRS05"] = "Projektnr.", ["_SZNATTRS35"] = "Index",
+        ["_SZNATTRS34"] = "Datum", ["_SZNATTRS33"] = "Planersteller", ["_SZNATTRS36"] = "Planformat",
+    };
+
     public string Other => Sheet.Attributes is null
         ? ""
-        : string.Join(", ", Sheet.Attributes.Where(a => !Known.Contains(a.Key)).Select(a => $"{a.Key}={a.Value}"));
+        : string.Join(", ", Sheet.Attributes.Where(a => !Known.Contains(a.Key))
+            .Select(a => $"{(HiCadNames.TryGetValue(a.Key, out var n) ? n : a.Key)}: {a.Value}"));
 
     private string? Get(string key) => Sheet.Attributes is not null && Sheet.Attributes.TryGetValue(key, out var v) ? v : null;
 }

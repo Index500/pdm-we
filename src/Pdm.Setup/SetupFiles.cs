@@ -265,6 +265,16 @@ public static class UninstallScript
         sb.AppendLine("Write-Host 'PDM W+E wird entfernt ...'");
         sb.AppendLine("Get-Process PdmExplorer, PdmWorker -ErrorAction SilentlyContinue | Stop-Process -Force");
         if (o.HasWorker) sb.AppendLine($"Remove-Item -LiteralPath {Q(WorkerAutostart)} -Force -ErrorAction SilentlyContinue");
+        if (o.HasExplorer && HiCadPlugin.FindHiCad() is { } hiCad)
+        {
+            // HiCAD-Plugin (E7): Eintrag deaktivieren, Ordner entfernen
+            var config = HiCadPlugin.ConfigPath(hiCad);
+            sb.AppendLine($"if (Test-Path -LiteralPath {Q(config)}) {{ $c = [IO.File]::ReadAllText({Q(config)}); " +
+                          $"$c = $c -replace '<Plugin\\s+Assembly=\"{HiCadPlugin.Assembly.Replace(".", "\\.")}\"[^>]*/>', " +
+                          $"'<Plugin Assembly=\"{HiCadPlugin.Assembly}\" Enabled=\"no\" LocationType=\"Path\" RelativePath=\"{HiCadPlugin.Folder}\" />'; " +
+                          $"[IO.File]::WriteAllText({Q(config)}, $c) }}");
+            sb.AppendLine($"Remove-Item -LiteralPath {Q(HiCadPlugin.PluginDirectory(hiCad))} -Recurse -Force -ErrorAction SilentlyContinue");
+        }
         if (o.HasServer)
         {
             sb.AppendLine($"sc.exe stop {PdmPaths.ServiceName} | Out-Null; Start-Sleep -Seconds 3");

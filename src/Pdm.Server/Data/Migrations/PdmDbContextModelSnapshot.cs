@@ -517,6 +517,7 @@ namespace Pdm.Server.Data.Migrations
                         new
                         {
                             Key = "projektnummer",
+                            HiCadTarget = "Szene:_SZNATTRS05",
                             InventorTarget = "Design Tracking Properties|Project",
                             Label = "Projektnummer",
                             Level = "Project",
@@ -529,6 +530,7 @@ namespace Pdm.Server.Data.Migrations
                         new
                         {
                             Key = "kunde",
+                            HiCadTarget = "Szene:_SZNATTRS29",
                             InventorTarget = "Inventor User Defined Properties|BENENNUNG1",
                             Label = "Kunde",
                             Level = "Project",
@@ -576,7 +578,19 @@ namespace Pdm.Server.Data.Migrations
                         },
                         new
                         {
+                            Key = "planinhalt",
+                            HiCadTarget = "Blatt:_SZNATTRS04",
+                            Label = "Planinhalt",
+                            Level = "Sheet",
+                            Required = false,
+                            SortOrder = 45,
+                            Source = "Manual",
+                            Type = "Text"
+                        },
+                        new
+                        {
                             Key = "index",
+                            HiCadTarget = "Szene:_SZNATTRS35",
                             InventorTarget = "Inventor User Defined Properties|CAK_INDEX",
                             Label = "Index",
                             Level = "Document",

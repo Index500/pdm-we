@@ -217,7 +217,8 @@ public sealed record DocumentFieldInfo(
     FieldType Type = FieldType.Text,
     string? Options = null,
     bool Required = false,
-    string? ClassName = null);
+    string? ClassName = null,
+    string? Sheet = null);
 
 /// <summary>Manuelle Feldwerte eines Dokuments setzen (leerer Wert = loeschen).</summary>
 public sealed record SetFieldsRequest(IReadOnlyDictionary<string, string?> Values);
@@ -227,8 +228,11 @@ public sealed record SetFieldsRequest(IReadOnlyDictionary<string, string?> Value
 /// <summary>
 /// Fuer welche Dokumente ein Uebertragungsplan gewuenscht ist. <see cref="ForSubmit"/>: vor "Zur Pruefung" - dann gehoert
 /// der KOMMENDE Index dazu (Entscheidung 14: der Index steht ab der Pruefung im Schriftkopf).
+/// <see cref="Writer"/>: wer schreibt - Inventor (Explorer ueber Apprentice) oder HiCAD (das PDM-Plugin in der offenen Szene, E7).
+/// Fuer HiCAD enthaelt der Plan ALLE Werte mit HiCAD-Ziel (das Plugin vergleicht mit der offenen Szene), PropertySet ist
+/// "Szene" bzw. "Blatt:&lt;Blatt&gt;", Name das Attribut.
 /// </summary>
-public sealed record TransferRequest(IReadOnlyList<Guid> DocumentIds, bool ForSubmit = false);
+public sealed record TransferRequest(IReadOnlyList<Guid> DocumentIds, bool ForSubmit = false, CadSystem Writer = CadSystem.Inventor);
 
 /// <summary>Ein Wert, der in die Datei muss: iProperty-Satz und Name aus dem Inventor-Ziel der Felddefinition.</summary>
 public sealed record TransferValue(string Key, string Label, string PropertySet, string Name, string Value, string? FileValue);
@@ -547,7 +551,7 @@ public sealed record ServerInfo(string Product, string Version, int ApiLevel, st
 /// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
 public static class PdmApiInfo
 {
-    public const int ApiLevel = 11;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11), 11: Arbeitsbereich, Hinweise (E13)
+    public const int ApiLevel = 12;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11), 11: Arbeitsbereich, Hinweise (E13), 12: HiCAD-Plugin, Blattfelder (E7)
 }
 
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>

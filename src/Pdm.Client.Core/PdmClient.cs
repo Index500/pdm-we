@@ -257,8 +257,9 @@ public sealed class PdmClient(HttpClient http)
     // ------------------------------------------------------------------ Felder uebertragen (E6)
 
     /// <summary>Uebertragungsplan: welche PDM-Werte je Dokument in die Datei muessen.</summary>
-    public Task<IReadOnlyList<TransferPlan>> GetTransferPlanAsync(IEnumerable<Guid> documentIds, CancellationToken ct = default, bool forSubmit = false) =>
-        PostAsync<IReadOnlyList<TransferPlan>>("api/documents/transfer-plan", new TransferRequest(documentIds.ToList(), forSubmit), ct);
+    public Task<IReadOnlyList<TransferPlan>> GetTransferPlanAsync(IEnumerable<Guid> documentIds, CancellationToken ct = default, bool forSubmit = false,
+        CadSystem writer = CadSystem.Inventor) =>
+        PostAsync<IReadOnlyList<TransferPlan>>("api/documents/transfer-plan", new TransferRequest(documentIds.ToList(), forSubmit, writer), ct);
 
     // ------------------------------------------------------------------ Umlauf-Vermerk (E5)
 

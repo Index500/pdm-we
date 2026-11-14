@@ -32,6 +32,11 @@ namespace WE.Pdm.HiCad.Spike
             buttons.Children.Add(CreateButton(plugin, "Szene analysieren", delegate { plugin.RunExport("manuell"); }));
             buttons.Children.Add(CreateButton(plugin, "Attribut-Schreibtest", delegate { plugin.RunAttributeWriteTest(); }));
             buttons.Children.Add(CreateButton(plugin, "Testattribut entfernen", delegate { plugin.RemoveTestAttribute(); }));
+            buttons.Children.Add(CreateButton(plugin, "E7: Blaetter lesen", delegate { SheetProbe.List(plugin.Context); }));
+            buttons.Children.Add(CreateButton(plugin, "E7: Blaetter schreiben + Schriftkopf", delegate { SheetProbe.WriteAndFill(plugin.Context); }));
+            buttons.Children.Add(CreateButton(plugin, "E7: Plankopf-Test", delegate { SheetProbe.PlanHeadTest(plugin.Context); }));
+            buttons.Children.Add(CreateButton(plugin, "E7: Feldnamen-Probe", delegate { SheetProbe.ProbeFieldNames(plugin.Context); }));
+            buttons.Children.Add(CreateButton(plugin, "E7: Export DWG/DXF/STEP", delegate { SheetProbe.Export(plugin.Context); }));
             buttons.Children.Add(CreateButton(plugin, "Kontextinfo", delegate { plugin.LogContextInfo(); }));
             buttons.Children.Add(CreateButton(plugin, "Ausgabeordner", delegate { PdmSpikePlugin.OpenOutputFolder(); }));
             DockPanel.SetDock(buttons, Dock.Top);

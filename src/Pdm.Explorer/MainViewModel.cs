@@ -931,7 +931,7 @@ public sealed partial class MainViewModel : ObservableObject
             var auditTask = _client.GetAuditAsync(doc.Id);
             var fieldsTask = _client.GetFieldsAsync(doc.Id);
             var previewTask = LoadImageAsync(doc.Id, doc.PreviewHash);
-            var sheetsTask = doc.Kind == DocumentKind.Drawing ? _client.GetSheetsAsync(doc.Id) : Task.FromResult<IReadOnlyList<SheetInfo>>([]);
+            var sheetsTask = doc.Kind is DocumentKind.Drawing or DocumentKind.Scene ? _client.GetSheetsAsync(doc.Id) : Task.FromResult<IReadOnlyList<SheetInfo>>([]);
             var structureTask = doc.Kind == DocumentKind.Assembly ? _client.GetStructureAsync(doc.Id) : Task.FromResult<IReadOnlyList<StructureNode>>([]);
             HookJobPoll();
             var detail = await detailTask;

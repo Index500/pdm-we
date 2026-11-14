@@ -44,16 +44,19 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
 
     /// <summary>
     /// Standard-Felder ("fest definierte Spalten") nach Erweiterungsplan §3.5. Inventor-Namen aus den
-    /// vorhandenen Vorlagen; HiCAD-Blattnamen werden in Spike S1 ermittelt (bis dahin null).
+    /// vorhandenen Vorlagen; HiCAD-Ziele aus Spike S1 (aktueller Plankopf, Standard-Map SchrFe_ausAttr.dat):
+    /// _SZNATTRS05 Projektnr, _SZNATTRS29 Auftraggeber (Kunde), _SZNATTRS35 Index, _SZNATTRS04 Planinhalt (je Blatt).
     /// </summary>
     public static readonly FieldDefinition[] DefaultFields =
     [
-        new() { Key = "projektnummer", Label = "Projektnummer", Level = FieldLevel.Project, Source = FieldSource.Project, SourceField = "Number", InventorTarget = "Design Tracking Properties|Project", SortOrder = 10 },
-        new() { Key = "kunde", Label = "Kunde", Level = FieldLevel.Project, Source = FieldSource.Project, SourceField = "Customer", InventorTarget = "Inventor User Defined Properties|BENENNUNG1", SortOrder = 20 },
+        new() { Key = "projektnummer", Label = "Projektnummer", Level = FieldLevel.Project, Source = FieldSource.Project, SourceField = "Number", InventorTarget = "Design Tracking Properties|Project", HiCadTarget = "Szene:_SZNATTRS05", SortOrder = 10 },
+        new() { Key = "kunde", Label = "Kunde", Level = FieldLevel.Project, Source = FieldSource.Project, SourceField = "Customer", InventorTarget = "Inventor User Defined Properties|BENENNUNG1", HiCadTarget = "Szene:_SZNATTRS29", SortOrder = 20 },
         new() { Key = "projektbezeichnung", Label = "Projektbezeichnung", Level = FieldLevel.Project, Source = FieldSource.Project, SourceField = "Name", InventorTarget = "Inventor User Defined Properties|BENENNUNG2", SortOrder = 30 },
         new() { Key = "benennung", Label = "Inhalt / Benennung", Level = FieldLevel.Document, Source = FieldSource.Manual, InventorTarget = "Inventor User Defined Properties|BENENNUNG3", HiCadTarget = "Teil:$BB", SortOrder = 40 },
         new() { Key = "sachnummer", Label = "Sachnummer", Level = FieldLevel.Document, Source = FieldSource.Manual, InventorTarget = "Design Tracking Properties|Part Number", HiCadTarget = "Teil:$PDM_SACHNR", SortOrder = 50 },
-        new() { Key = "index", Label = "Index", Level = FieldLevel.Document, Source = FieldSource.Pdm, SourceField = "Revision", InventorTarget = "Inventor User Defined Properties|CAK_INDEX", SortOrder = 60 },
+        // E7: Planinhalt je Zeichnungsblatt im HiCAD-Plankopf (SchrFe_ausAttr.dat: _SZNATTRS04 -> Planinhalt)
+        new() { Key = "planinhalt", Label = "Planinhalt", Level = FieldLevel.Sheet, Source = FieldSource.Manual, HiCadTarget = "Blatt:_SZNATTRS04", SortOrder = 45 },
+        new() { Key = "index", Label = "Index", Level = FieldLevel.Document, Source = FieldSource.Pdm, SourceField = "Revision", InventorTarget = "Inventor User Defined Properties|CAK_INDEX", HiCadTarget = "Szene:_SZNATTRS35", SortOrder = 60 },
         new() { Key = "freigabedatum", Label = "Freigabedatum", Level = FieldLevel.Document, Source = FieldSource.Pdm, SourceField = "ReleasedAt", InventorTarget = "Design Tracking Properties|Engr Date Approved", SortOrder = 70 },
         new() { Key = "freigegebenvon", Label = "Freigegeben von", Level = FieldLevel.Document, Source = FieldSource.Pdm, SourceField = "ReleasedBy", InventorTarget = "Design Tracking Properties|Engr Approved By", SortOrder = 80 },
         new() { Key = "konstrukteur", Label = "Konstrukteur", Level = FieldLevel.Document, Source = FieldSource.Pdm, SourceField = "CreatedBy", InventorTarget = "Design Tracking Properties|Designer", SortOrder = 90 },

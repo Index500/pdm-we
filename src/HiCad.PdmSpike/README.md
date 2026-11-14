@@ -105,6 +105,28 @@ interne Teile = Artikel im PDM).
 - Die Knöpfe funktionieren in 0.1.2 sofort (2 × „Kontextinfo“ ok, Maus → Klick → Aktion in ~0,1–0,2 s).
 - Das Ausbleiben der Klicks in der vorherigen Sitzung (21:43–21:58) ließ sich **nicht reproduzieren**. Eine Thread-Ursache ist ausgeschlossen. Wahrscheinlich hat ein aktiver HiCAD-Modus oder der Fokus den Klick abgefangen. Die Klick-Protokollierung bleibt drin, damit ein erneutes Auftreten sofort eingeordnet werden kann.
 
+## Spike S1 zu E7: Blätter, Schriftkopf, Export (14.11.2026, Version 0.2.0)
+
+Getestet an einer Kopie von 26001.SZA im Scratchpad (Original per SHA-256 unverändert). Knöpfe „E7: …“ in `SheetProbe.cs`, die nur in Szenen unter `\scratchpad\` schreiben.
+
+- **Blätter:** `Scene.DrawingSheets` liefert 6 Einträge. Id 1 und Id 2 haben keinen Namen (Modellbereich und Grundblatt). Die Zeichnungsblätter 1000–1003 haben Id 13–16 mit `Name` = Blattnummer. `IsSheetArea` ist bei ihnen `true` und taugt daher **nicht** als Filter; gefiltert wird über den Namen. `GetDrawingSheetInfos(pfad)` liefert dieselben Blätter aus der Datei, ohne sie zu laden (für Server/Worker brauchbar).
+- **Blattattribute:** Sie waren ursprünglich leer. `sheet.AttributeSet.SetValue` wirkt direkt, ohne Zurückschreiben, und wird je Blatt in der SZA gespeichert. Damit eignen sie sich als Speicher der Blatt-Felder.
+- **Schriftkopf:** `TitleBlock.Fillout(map, null, sheet)` (statisch) füllt den Schriftkopf **nur dieses Blatts**, liest dabei aber **Szenenattribute** (Kennung 1 in der Map) und keine Blattattribute.
+  - Weg je Blatt: Werte des Blatts kurz als Szenenattribute setzen, dann `Fillout` aufrufen, danach die Szenenattribute zurücksetzen.
+  - Ergebnis: Blatt 1002 zeigt „PDM-Test Blatt 1002“ und „26001-1002“. Das später gefüllte Blatt 1003 überschreibt es nicht.
+- **Aktueller Plankopf (Hinweis des Anwenders: 26001 und 25029 tragen noch das alte Schriftfeld):** Getestet an einer Kopie von `Konstruktion\BV TAXI NAGEL.SZA`.
+  - Der Plankopf ist senkrecht aufgebaut: Indextabelle, Bauherr, Auftraggeber/Bauleitung, Bauvorhaben, Planinhalt/Bauabschnitt, Beschichtung, Datum, Planersteller, Index, Planformat.
+  - Er wird über die **Standard-Map `C:\HiCAD\sys\SchrFe_ausAttr.dat` aus Szenenattributen** gefüllt (`_SZNATTRS02..48`, z. B. `_SZNATTRS04` Planinhalt, `_SZNATTRS35` Index „02“, `_SZNATTRS34` Datum, `_SZNATTRS33` Planersteller, `_SZNATTRS36` Planformat „A0“, `_SZNATTRS25..32` Bauherr/Bauleitung).
+  - Test „E7: Plankopf-Test“: `Fillout(SchrFe_ausAttr.dat, null, aktives Blatt)` schreibt Planinhalt und Indextabelle. Alle übrigen Felder bleiben erhalten, weil die Standard-Map sie alle enthält.
+  - **Indextabelle:** Zeile A (`_SZNATTRS37..40`) ist die **unterste** Zeile direkt über der Kopfzeile, mit A1 = Index, A2 = Datum, A3 = Änderung (A4 war nicht sichtbar). Darüber folgen B (`41..44`) und C (`45..48`). Es gibt also drei Indexzeilen.
+  - Folgerung für E7: Das PDM nutzt den aktuellen Plankopf mit der Standard-Map. Felder je Blatt gehen über kurz gesetzte Szenenattribute, so wie unten beschrieben.
+- **Map (altes Schriftfeld SCHRIFE, z. B. 26001):** `SchrFe_ausAttr.dat` (Stahlbau) passt nicht zum alten Wagner-Schriftkopf SCHRIFE. Es braucht eine eigene Map auf die Textnamen aus `schrfeld.dat`: `BENENNUNG`, `HEL_DOKUNUMMER`, `HEL_BLATT`, `HEL_PROJNUMMER`, `HEL_USER`, `HEL_GUELTIG`, `MASSTAB1`, `GEWICHT`, `HEL_INDEX[k:8]`, `INDEXNAME[k:8]`, `INDEXDATUM[k:8]`, `INDEXTEXT[k:8]` (ohne `D.`). Bestätigt sind `BENENNUNG`, `HEL_DOKUNUMMER`, `HEL_INDEX[1:8]`, `INDEXNAME[1:8]` und `INDEXTEXT[1:8]`.
+- **Achtung:** `Fillout` **leert Felder, die nicht in der Map stehen** (der Maßstab verschwand). Die Map muss deshalb alle Felder enthalten, die gefüllt bleiben sollen.
+- **Export:**
+  - `FileIO.Save(datei, new DXFDWGSettings { DrawingSheet = blatt })` erzeugt DWG/DXF **je Blatt** (120–250 KB, einige Sekunden). Dabei zeigt HiCAD je Blatt eine **modale Warnung** („Ansichten/Bauteile gegenüber dem Hauptkoordinatensystem gedreht … Meldung zukünftig abschalten?“). Für unbeaufsichtigtes Ableiten muss diese Meldung in HiCAD abgeschaltet werden.
+  - STEP: `FileIO.Save(datei, new StepExportSettings())` liefert 600 KB in 0,2 s ohne Rückfrage.
+- **PDF:** Die HiCAD-API hat keinen 2D-PDF-Export. Lösung: DWG je Blatt → PDF mit der AutoCAD-Kernkonsole (`accoreconsole.exe` aus AutoCAD 2026, vorhanden) und einem `-PLOT`-Skript mit sprachneutralen Schlüsselwörtern (`_Y`, `_E`, `_F` …) auf „DWG To PDF.pc3“, ISO full bleed A3. Das dauert etwa 3 s je Blatt, ohne Fenster. Ghostscript (vorhanden) kann für die Vorschau rendern.
+
 ## Noch offen (nicht durch dieses Plugin beantwortet)
 
 - **Eigene Ribbon-Registerkarte:** Die Plugin-API bietet Andockfenster und Menü. Ob/wie sich Ribbon-Befehle ergänzen lassen (HiCAD-GUI-Creator / Funktionsaufrufe), ist separat zu klären.

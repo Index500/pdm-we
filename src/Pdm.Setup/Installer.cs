@@ -39,6 +39,7 @@ public sealed class Installer(SetupOptions o, ISystemActions sys, Action<string>
             if (o.HasServer) log($"Server: {payload.Extract("server", o.ServerProgramDirectory)} Dateien nach {o.ServerProgramDirectory}");
             if (o.HasExplorer) log($"Explorer: {payload.Extract("explorer", o.ExplorerProgramDirectory)} Dateien nach {o.ExplorerProgramDirectory}");
             if (o.HasWorker) log($"Worker: {payload.Extract("worker", o.WorkerProgramDirectory)} Dateien nach {o.WorkerProgramDirectory}");
+            InstallHiCadPlugin(payload);
         }
 
         if (o.HasServer) await InstallServerAsync(ct);
@@ -119,6 +120,25 @@ public sealed class Installer(SetupOptions o, ISystemActions sys, Action<string>
         sys.CreateShortcut(Path.Combine(StartMenu, "PDM W+E Explorer.lnk"), o.ExplorerExe, "", "PDM W+E Explorer");
     }
 
+    /// <summary>
+    /// HiCAD-Plugin (E7) an Arbeitsplaetzen mit HiCAD. Laeuft HiCAD, wird nichts angefasst (die DLL ist geladen) - dann
+    /// Hinweis, das Setup nach dem Schliessen von HiCAD erneut auszufuehren.
+    /// </summary>
+    private void InstallHiCadPlugin(Payload payload)
+    {
+        if (!o.HasExplorer || o.Sandbox || !payload.Has("hicad")) return;
+        if (HiCadPlugin.FindHiCad() is not { } hiCad) { log("HiCAD nicht gefunden: kein HiCAD-Plugin."); return; }
+        if (HiCadPlugin.HiCadRunning())
+        {
+            log("HiCAD läuft: HiCAD-Plugin nicht installiert. Bitte HiCAD schließen und das Setup erneut ausführen.");
+            return;
+        }
+        var target = HiCadPlugin.PluginDirectory(hiCad);
+        log($"HiCAD-Plugin: {payload.Extract("hicad", target, log)} Dateien nach {target}");
+        HiCadPlugin.WriteConfig(hiCad, enabled: true);
+        log("HiCAD-Plugin in Plugins.config eingetragen (Sicherung: Plugins.config.vor-pdm-we.bak). Fenster „PDM W+E“ in HiCAD.");
+    }
+
     private void InstallWorker()
     {
         var autostart = o.Sandbox ? Path.Combine(StartMenu, "Autostart", "PDM W+E Worker.lnk") : UninstallScript.WorkerAutostart;
@@ -175,6 +195,7 @@ public sealed class Installer(SetupOptions o, ISystemActions sys, Action<string>
             {
                 log($"Worker: {payload.Extract("worker", o.WorkerProgramDirectory, log)} Dateien {(workerWasInstalled ? "ersetzt" : "neu installiert")}.");
             }
+            InstallHiCadPlugin(payload);
         }
 
         if (o.HasWorker && !string.IsNullOrWhiteSpace(o.OrderFolder)) ConfigFiles.WriteWorkspace(o.ClientConfigFile, o.OrderFolder);

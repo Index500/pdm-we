@@ -1,0 +1,55 @@
+using System;
+
+namespace Pdm.Contracts;
+
+/// <summary>
+/// Ziel eines Feldes in HiCAD (Erweiterung E7, Spike S1): <c>"Szene:_SZNATTRS05"</c> = Szenenattribut,
+/// <c>"Blatt:_SZNATTRS04"</c> = Wert je Zeichnungsblatt (in der Datei als Blattattribut gespeichert, im Schriftkopf des
+/// Blatts ueber die Map <c>SchrFe_ausAttr.dat</c>), <c>"Teil:$BB"</c> = Teileattribut (noch nicht uebertragen).
+/// </summary>
+public static class HiCadTarget
+{
+    public const string Scene = "Szene";
+
+    public const string Sheet = "Blatt";
+
+    public const string Part = "Teil";
+
+    /// <summary>Zerlegt "Ebene:Attribut"; false bei leerem oder ungueltigem Ziel.</summary>
+    public static bool TryParse(string? target, out string scope, out string attribute)
+    {
+        scope = attribute = "";
+        if (string.IsNullOrWhiteSpace(target)) return false;
+        var i = target!.IndexOf(':');
+        if (i <= 0 || i == target.Length - 1) return false;
+        scope = target.Substring(0, i).Trim();
+        attribute = target.Substring(i + 1).Trim();
+        return scope.Length > 0 && attribute.Length > 0;
+    }
+
+    /// <summary>Attribut eines Ziels mit der verlangten Ebene, sonst null.</summary>
+    public static string? AttributeOf(string? target, string wantedScope) =>
+        TryParse(target, out var scope, out var attribute) && string.Equals(scope, wantedScope, StringComparison.OrdinalIgnoreCase) ? attribute : null;
+
+    /// <summary>
+    /// <see cref="TransferValue.PropertySet"/> fuer HiCAD: "Szene" bzw. "Blatt:&lt;Blattname&gt;".
+    /// </summary>
+    public static string SheetSet(string sheetName) => Sheet + ":" + sheetName;
+}
+
+/// <summary>Schluessel von Blattfeldern: "&lt;Feld&gt;@&lt;Blattname&gt;", z. B. "planinhalt@1001".</summary>
+public static class FieldKeys
+{
+    public const char SheetSeparator = '@';
+
+    public static string ForSheet(string key, string sheet) => key + SheetSeparator + sheet;
+
+    /// <summary>Zerlegt einen Schluessel; <paramref name="sheet"/> ist null bei Dokumentfeldern.</summary>
+    public static string Split(string key, out string? sheet)
+    {
+        var i = key.IndexOf(SheetSeparator);
+        if (i <= 0) { sheet = null; return key; }
+        sheet = key.Substring(i + 1);
+        return key.Substring(0, i);
+    }
+}

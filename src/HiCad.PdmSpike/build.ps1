@@ -29,7 +29,8 @@ $frameworkRefs = @(
 # Nur referenzieren, nicht kopieren: HiCAD laedt diese Assemblies selbst.
 $hicadRefs = @(
     'ISD.Plugin.dll', 'ISD.Scripting.dll', 'ISD.Utilities.dll',
-    'ISD.CAD.Contexts.dll', 'ISD.CAD.Data.dll', 'ISD.CAD.Base.dll'
+    'ISD.CAD.Contexts.dll', 'ISD.CAD.Data.dll', 'ISD.CAD.Base.dll',
+    'ISD.CAD.IO.dll', 'ISD.CAD.Steel.dll'
 ) | ForEach-Object { Join-Path $api $_ }
 
 foreach ($r in $hicadRefs) { if (-not (Test-Path $r)) { throw "HiCAD-Assembly fehlt: $r" } }

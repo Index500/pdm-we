@@ -78,6 +78,17 @@ foreach ($exe in @((Join-Path $serverOut 'PdmServer.exe'), (Join-Path $explorerO
     if (-not (Test-Path -LiteralPath $exe)) { throw "Fehlt nach dem Veroeffentlichen: $exe" }
 }
 
+Step 'HiCAD-Plugin bauen'
+# Nur mit installiertem HiCAD (API-Assemblies); sonst enthaelt das Setup kein HiCAD-Plugin.
+$hiCadApi = if ($env:PDM_HICAD_API) { $env:PDM_HICAD_API } else { 'C:\HiCAD\exe\API' }
+if (Test-Path (Join-Path $hiCadApi 'ISD.Plugin.dll')) {
+    $hiCadOut = Join-Path $staging 'payload\hicad'
+    Invoke-Dotnet build (Join-Path $root 'src\Pdm.HiCad\Pdm.HiCad.csproj') -c Release "-p:Version=$Version" "-p:HiCadApi=$hiCadApi" -o $hiCadOut
+    Get-ChildItem $hiCadOut -File | Where-Object { $_.Extension -notin '.dll', '.pdb', '.config' } | Remove-Item -Force
+} else {
+    Write-Warning "HiCAD-API nicht gefunden ($hiCadApi): Setup ohne HiCAD-Plugin."
+}
+
 Step 'payload.zip'
 $payloadZip = Join-Path $staging 'payload.zip'
 # Eintraege selbst schreiben: ZipFile.CreateFromDirectory unter Windows PowerShell 5.1 benutzt '\' als Trenner

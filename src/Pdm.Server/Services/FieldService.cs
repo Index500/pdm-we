@@ -21,22 +21,48 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
         var latest = await db.DocumentVersions.AsNoTracking()
             .FirstOrDefaultAsync(v => v.DocumentId == doc.Id && v.VersionNumber == doc.LatestVersion, ct);
         var fileProps = latest?.Properties ?? new Dictionary<string, string>();
+        var sheets = latest is null
+            ? []
+            : await db.DocumentSheets.AsNoTracking().Where(s => s.DocumentVersionId == latest.Id).OrderBy(s => s.SheetIndex).ToListAsync(ct);
 
         var result = new List<DocumentFieldInfo>();
         // Maske (E11): allgemeine Felder plus die Felder der Klasse des Dokuments
         foreach (var def in (await DefinitionsAsync(ct)).Where(d => d.ClassId is null || d.ClassId == doc.ClassId))
         {
-            var (value, origin) = Resolve(def, doc, NextRevision);
-            var fileValue = FileValue(def, fileProps);
-            // Freigabedatum und Freigegeben von werden nicht in die Datei uebertragen (stehen im PDF-Stempel): kein Abgleich
-            var notTransferred = IsReleaseField(def) && def.SourceField != "Revision";
-            if (notTransferred && value is not null) origin = "PDM · steht im PDF-Stempel";
-            bool? inSync = value is null || notTransferred ? null : string.Equals(Norm(value), Norm(fileValue), StringComparison.Ordinal);
-            result.Add(new DocumentFieldInfo(def.Key, def.Label, def.Source, value, origin, fileValue, def.InventorTarget, def.HiCadTarget,
-                inSync, Editable: def.Source == FieldSource.Manual && doc.State == LifecycleState.InWork,
-                def.Type, def.Options, def.Required, def.ClassId is null ? null : doc.Class?.Name));
+            if (def.Level == FieldLevel.Sheet)
+            {
+                // Blattfelder (E7) nur, wo das CAD-System ein Ziel dafuer hat (heute HiCAD: Planinhalt je Blatt)
+                if (Target(def, doc.CadSystem) is null) continue;
+                if (sheets.Count == 0)
+                {
+                    result.Add(Info(def, doc, null, null));
+                    continue;
+                }
+                foreach (var sheet in sheets) result.Add(Info(def, doc, sheet.Name, SheetFileValue(def, doc.CadSystem, sheet.Attributes, fileProps)));
+                continue;
+            }
+            result.Add(Info(def, doc, null, FileValue(def, doc.CadSystem, fileProps)));
         }
         return result;
+    }
+
+    private DocumentFieldInfo Info(FieldDefinition def, Document doc, string? sheet, string? fileValue)
+    {
+        var (value, origin) = Resolve(def, doc, NextRevision);
+        if (sheet is not null && def.Source == FieldSource.Manual)
+        {
+            // Blattwert, sonst der Wert des Dokuments als Vorgabe fuer alle Blaetter
+            if (doc.Fields.TryGetValue(FieldKeys.ForSheet(def.Key, sheet), out var own)) (value, origin) = (own, "von Hand (Blatt)");
+            else if (value is not null) origin = "von Hand (alle Blätter)";
+        }
+        // Freigabedatum und Freigegeben von werden nicht in die Datei uebertragen (stehen im PDF-Stempel): kein Abgleich
+        var notTransferred = IsReleaseField(def) && def.SourceField != "Revision";
+        if (notTransferred && value is not null) origin = "PDM · steht im PDF-Stempel";
+        bool? inSync = value is null || notTransferred ? null : string.Equals(Norm(value), Norm(fileValue), StringComparison.Ordinal);
+        return new DocumentFieldInfo(sheet is null ? def.Key : FieldKeys.ForSheet(def.Key, sheet), sheet is null ? def.Label : $"{def.Label} · Blatt {sheet}",
+            def.Source, value, origin, fileValue, def.InventorTarget, def.HiCadTarget,
+            inSync, Editable: def.Source == FieldSource.Manual && doc.State == LifecycleState.InWork,
+            def.Type, def.Options, def.Required, def.ClassId is null ? null : doc.Class?.Name, sheet);
     }
 
     /// <summary>
@@ -46,6 +72,11 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
     public async Task<HashSet<Guid>> MismatchesAsync(IReadOnlyList<Document> docs, CancellationToken ct)
     {
         var result = new HashSet<Guid>();
+        // HiCAD-Szenen (E7): wenige, daher ueber die volle Feldliste (inkl. Blattfelder)
+        foreach (var scene in docs.Where(d => d.CadSystem == CadSystem.HiCad))
+        {
+            if ((await GetAsync(scene.Id, ct)).Any(f => f.Source != FieldSource.Pdm && f.HiCadTarget is not null && f.InSync == false)) result.Add(scene.Id);
+        }
         var candidates = docs.Where(d => d.CadSystem == CadSystem.Inventor).ToList();
         if (candidates.Count == 0) return result;
         var ids = candidates.Select(d => d.Id).ToList();
@@ -61,7 +92,7 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
             foreach (var def in defs.Where(d => d.ClassId is null || d.ClassId == doc.ClassId))
             {
                 var (value, _) = Resolve(def, doc, NextRevision);
-                if (value is not null && !string.Equals(Norm(value), Norm(FileValue(def, fileProps)), StringComparison.Ordinal))
+                if (value is not null && !string.Equals(Norm(value), Norm(FileValue(def, CadSystem.Inventor, fileProps)), StringComparison.Ordinal))
                 {
                     result.Add(doc.Id);
                     break;
@@ -85,21 +116,30 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
         }
 
         var defs = (await DefinitionsAsync(ct)).Where(d => d.ClassId is null || d.ClassId == doc.ClassId).ToDictionary(d => d.Key, StringComparer.OrdinalIgnoreCase);
-        var errors = req.Values.Keys.Where(k => !defs.TryGetValue(k, out var d) || d.Source != FieldSource.Manual)
-            .Select(k => defs.ContainsKey(k) ? $"'{defs[k].Label}' wird nicht manuell gepflegt (Quelle: {defs[k].Source})." : $"Unbekanntes Feld '{k}' (nicht in der Klasse des Dokuments).")
+        // Blattfelder (E7): "planinhalt@1001" - nur fuer Felder der Ebene Blatt
+        FieldDefinition? Def(string key)
+        {
+            var baseKey = FieldKeys.Split(key, out var sheet);
+            return defs.TryGetValue(baseKey, out var d) && (sheet is null || (d.Level == FieldLevel.Sheet && sheet.Trim().Length > 0)) ? d : null;
+        }
+        var errors = req.Values.Keys.Where(k => Def(k) is not { Source: FieldSource.Manual })
+            .Select(k => Def(k) is { } d ? $"'{d.Label}' wird nicht manuell gepflegt (Quelle: {d.Source})." : $"Unbekanntes Feld '{k}' (nicht in der Klasse des Dokuments).")
             .ToList();
         // Typ und Auswahl pruefen (E11)
-        errors.AddRange(req.Values.Where(v => defs.ContainsKey(v.Key) && !string.IsNullOrWhiteSpace(v.Value))
-            .Select(v => ClassService.Validate(defs[v.Key], v.Value!.Trim())).Where(e => e is not null).Select(e => e!));
+        errors.AddRange(req.Values.Where(v => Def(v.Key) is not null && !string.IsNullOrWhiteSpace(v.Value))
+            .Select(v => ClassService.Validate(Def(v.Key)!, v.Value!.Trim())).Where(e => e is not null).Select(e => e!));
         if (errors.Count > 0) throw PdmException.BadRequest("Felder können nicht gesetzt werden.", errors);
 
         var fields = new Dictionary<string, string>(doc.Fields);
         var changes = new List<string>();
         foreach (var (key, value) in req.Values)
         {
-            var k = defs[key].Key;
-            if (string.IsNullOrWhiteSpace(value)) { if (fields.Remove(k)) changes.Add($"{defs[k].Label} gelöscht"); }
-            else if (!fields.TryGetValue(k, out var old) || old != value.Trim()) { fields[k] = value.Trim(); changes.Add($"{defs[k].Label} = {value.Trim()}"); }
+            var def = Def(key)!;
+            FieldKeys.Split(key, out var sheet);
+            var k = sheet is null ? def.Key : FieldKeys.ForSheet(def.Key, sheet.Trim());
+            var label = sheet is null ? def.Label : $"{def.Label} (Blatt {sheet.Trim()})";
+            if (string.IsNullOrWhiteSpace(value)) { if (fields.Remove(k)) changes.Add($"{label} gelöscht"); }
+            else if (!fields.TryGetValue(k, out var old) || old != value.Trim()) { fields[k] = value.Trim(); changes.Add($"{label} = {value.Trim()}"); }
         }
         if (changes.Count > 0)
         {
@@ -130,7 +170,8 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
     private string NextRevision(string current) =>
         LifecycleService.NextRevision(current, lifecycle.Value.RevisionScheme, lifecycle.Value.RevisionDigits);
 
-    public async Task<List<TransferPlan>> TransferPlanAsync(IReadOnlyList<Guid> documentIds, string user, CancellationToken ct, bool forSubmit = false)
+    public async Task<List<TransferPlan>> TransferPlanAsync(IReadOnlyList<Guid> documentIds, string user, CancellationToken ct, bool forSubmit = false,
+        CadSystem writer = CadSystem.Inventor)
     {
         if (documentIds is null || documentIds.Count == 0) throw PdmException.BadRequest("Keine Dokumente angegeben.");
         var defs = (await DefinitionsAsync(ct)).ToDictionary(d => d.Key, StringComparer.OrdinalIgnoreCase);
@@ -140,20 +181,27 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
         {
             var latest = await db.DocumentVersions.AsNoTracking().FirstAsync(v => v.DocumentId == doc.Id && v.VersionNumber == doc.LatestVersion, ct);
             var fields = await GetAsync(doc.Id, ct);
+            if (writer == CadSystem.HiCad)
+            {
+                plans.Add(HiCadPlan(doc, latest, fields, defs, user, forSubmit));
+                continue;
+            }
             var values = fields
-                .Where(f => f.InventorTarget is not null && f.Value is not null && f.InSync == false && !IsReleaseField(defs[f.Key]))
+                .Where(f => f.InventorTarget is not null && f.Value is not null && f.InSync == false && !IsReleaseField(defs[FieldKeys.Split(f.Key, out _)]))
                 .Select(f => Value(f, f.Value!))
                 .ToList();
             // Vor "Zur Pruefung" (Entscheidung 14): der kommende Index in den Schriftkopf
             if (forSubmit && doc.State == LifecycleState.InWork
-                && fields.FirstOrDefault(f => defs[f.Key] is { Source: FieldSource.Pdm, SourceField: "Revision" } && f.InventorTarget is not null) is { } index)
+                && fields.FirstOrDefault(f => defs[FieldKeys.Split(f.Key, out _)] is { Source: FieldSource.Pdm, SourceField: "Revision" } && f.InventorTarget is not null) is { } index)
             {
                 var next = NextRevision(doc.Revision);
                 if (!string.Equals(Norm(index.FileValue), next, StringComparison.Ordinal)) values.Add(Value(index, next) with { Label = "Index (kommend)" });
             }
             string? reason = null;
-            if (doc.CadSystem != CadSystem.Inventor || doc.Kind is not (DocumentKind.Part or DocumentKind.Assembly or DocumentKind.Drawing))
-                reason = "Nur Inventor-Teile, -Baugruppen und -Zeichnungen (HiCAD folgt mit dem Add-in).";
+            if (doc.CadSystem == CadSystem.HiCad)
+                reason = "HiCAD-Szene: in HiCAD im PDM-Fenster „Felder übernehmen“ (bzw. „Zur Prüfung“).";
+            else if (doc.CadSystem != CadSystem.Inventor || doc.Kind is not (DocumentKind.Part or DocumentKind.Assembly or DocumentKind.Drawing))
+                reason = "Nur Inventor-Teile, -Baugruppen und -Zeichnungen sowie HiCAD-Szenen.";
             else if (doc.State != LifecycleState.InWork)
                 reason = $"{Texts.State(doc.State)} (Index {doc.Revision}): erst „Neuer Index“, dann übertragen.";
             else if (doc.LockedBy is not null && !string.Equals(doc.LockedBy, user, StringComparison.OrdinalIgnoreCase))
@@ -162,6 +210,46 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
                 reason is null, reason, values));
         }
         return plans;
+    }
+
+    /// <summary>
+    /// Plan fuer das HiCAD-Plugin (E7): alle Werte mit HiCAD-Ziel "Szene:"/"Blatt:" - das Plugin vergleicht mit der OFFENEN
+    /// Szene, nicht mit dem letzten Check-in. Freigabefelder wie bei Inventor nur als kommender Index vor "Zur Pruefung".
+    /// </summary>
+    private TransferPlan HiCadPlan(Document doc, DocumentVersion latest, IReadOnlyList<DocumentFieldInfo> fields,
+        IReadOnlyDictionary<string, FieldDefinition> defs, string user, bool forSubmit)
+    {
+        var values = new List<TransferValue>();
+        foreach (var f in fields)
+        {
+            var def = defs[FieldKeys.Split(f.Key, out _)];
+            if (f.Value is null || IsReleaseField(def) || HiCadValue(f, f.Value) is not { } v) continue;
+            values.Add(v);
+        }
+        if (forSubmit && doc.State == LifecycleState.InWork
+            && fields.FirstOrDefault(f => defs[FieldKeys.Split(f.Key, out _)] is { Source: FieldSource.Pdm, SourceField: "Revision" }) is { } index
+            && HiCadValue(index, NextRevision(doc.Revision)) is { } next)
+        {
+            values.Add(next with { Label = "Index (kommend)" });
+        }
+        string? reason = null;
+        if (doc.CadSystem != CadSystem.HiCad) reason = "Keine HiCAD-Szene.";
+        else if (doc.State != LifecycleState.InWork) reason = $"{Texts.State(doc.State)} (Index {doc.Revision}): erst „Neuer Index“, dann übernehmen.";
+        else if (doc.LockedBy is not null && !string.Equals(doc.LockedBy, user, StringComparison.OrdinalIgnoreCase)) reason = $"Ausgecheckt von {doc.LockedBy}.";
+        return new TransferPlan(doc.Id, doc.Number, doc.FolderPath, doc.FileName, latest.VersionNumber, latest.BlobHash, reason is null, reason, values);
+    }
+
+    private static TransferValue? HiCadValue(DocumentFieldInfo f, string value)
+    {
+        if (!HiCadTarget.TryParse(f.HiCadTarget, out var scope, out var attribute)) return null;
+        if (string.Equals(scope, HiCadTarget.Scene, StringComparison.OrdinalIgnoreCase))
+            return new TransferValue(f.Key, f.Label, HiCadTarget.Scene, attribute, value, f.FileValue);
+        if (string.Equals(scope, HiCadTarget.Sheet, StringComparison.OrdinalIgnoreCase))
+        {
+            // ohne bekannte Blaetter (noch nie mit Blaettern eingecheckt): fuer alle Blaetter
+            return new TransferValue(f.Key, f.Label, f.Sheet is null ? HiCadTarget.Sheet : HiCadTarget.SheetSet(f.Sheet), attribute, value, f.FileValue);
+        }
+        return null;     // "Teil:" folgt spaeter
     }
 
     private static TransferValue Value(DocumentFieldInfo f, string value)
@@ -212,10 +300,29 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
     }
 
     /// <summary>Wert in der Datei beim letzten Check-in (iProperty-Name aus dem Inventor-Ziel "Satz|Name").</summary>
-    private static string? FileValue(FieldDefinition def, IReadOnlyDictionary<string, string> props)
+    /// <summary>Ziel des Feldes im CAD-System des Dokuments (Inventor: iProperty, HiCAD: "Szene:"/"Blatt:"-Attribut).</summary>
+    public static string? Target(FieldDefinition def, CadSystem cad) => cad == CadSystem.HiCad ? def.HiCadTarget : def.InventorTarget;
+
+    /// <summary>
+    /// Wert beim letzten Check-in. Inventor: iProperty-Name; HiCAD: das Plugin liefert die Szenenattribute als Eigenschaften
+    /// (Name = Attribut), Blattattribute an den Blaettern.
+    /// </summary>
+    private static string? FileValue(FieldDefinition def, CadSystem cad, IReadOnlyDictionary<string, string> props)
     {
-        var name = def.InventorTarget?.Split('|').LastOrDefault();
+        var name = cad == CadSystem.HiCad
+            ? HiCadTarget.AttributeOf(def.HiCadTarget, HiCadTarget.Scene) ?? HiCadTarget.AttributeOf(def.HiCadTarget, HiCadTarget.Sheet)
+            : def.InventorTarget?.Split('|').LastOrDefault();
         return name is not null && props.TryGetValue(name, out var v) ? v : null;
+    }
+
+    /// <summary>Blattwert: Blattattribut, sonst das Szenenattribut (das bisher im Schriftkopf stand).</summary>
+    private static string? SheetFileValue(FieldDefinition def, CadSystem cad, IReadOnlyDictionary<string, string> sheetAttributes,
+        IReadOnlyDictionary<string, string> props)
+    {
+        if (cad != CadSystem.HiCad) return null;
+        var name = HiCadTarget.AttributeOf(def.HiCadTarget, HiCadTarget.Sheet);
+        if (name is null) return FileValue(def, cad, props);
+        return sheetAttributes.TryGetValue(name, out var v) ? v : props.GetValueOrDefault(name);
     }
 
     private static string Norm(string? s) => (s ?? "").Trim();

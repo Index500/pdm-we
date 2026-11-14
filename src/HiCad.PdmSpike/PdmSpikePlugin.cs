@@ -53,7 +53,7 @@ namespace WE.Pdm.HiCad.Spike
 
         public string Author { get { return "PDM W+E"; } }
 
-        public Version Version { get { return new Version(0, 1, 2); } }
+        public Version Version { get { return new Version(0, 2, 0); } }
 
         public Control UserInterface
         {
@@ -499,6 +499,9 @@ namespace WE.Pdm.HiCad.Spike
             root.Items.Add(CreateMenuItem("Szene analysieren und exportieren", delegate { RunExport("manuell"); }));
             root.Items.Add(CreateMenuItem("Attribut-Schreibtest (aktives Teil)", delegate { RunAttributeWriteTest(); }));
             root.Items.Add(CreateMenuItem("Testattribut entfernen (aktives Teil)", delegate { RemoveTestAttribute(); }));
+            root.Items.Add(CreateMenuItem("E7: Blaetter lesen", delegate { SheetProbe.List(Context); }));
+            root.Items.Add(CreateMenuItem("E7: Blaetter schreiben + Schriftkopf (nur Kopie)", delegate { SheetProbe.WriteAndFill(Context); }));
+            root.Items.Add(CreateMenuItem("E7: Export DWG/DXF/STEP (nur Kopie)", delegate { SheetProbe.Export(Context); }));
             root.Items.Add(CreateMenuItem("Kontextinfo protokollieren", delegate { LogContextInfo(); }));
             root.Items.Add(CreateMenuItem("Ausgabeordner oeffnen", delegate { OpenOutputFolder(); }));
             menu.Items.Add(root);

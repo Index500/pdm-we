@@ -162,7 +162,7 @@ public static class PdmApi
         api.MapPost("/documents/transfer-plan", async (TransferRequest req, FieldService fields, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
         {
             await users.RequireAsync(user, PdmRole.Designer, "Felder übertragen", ct);
-            return await fields.TransferPlanAsync(req.DocumentIds, UserName(user), ct, req.ForSubmit);
+            return await fields.TransferPlanAsync(req.DocumentIds, UserName(user), ct, req.ForSubmit, req.Writer);
         });
 
         api.MapGet("/fields", async (FieldService fields, CancellationToken ct) =>

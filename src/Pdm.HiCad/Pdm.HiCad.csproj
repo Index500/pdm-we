@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- PDM-Plugin fuer HiCAD 2026 (Erweiterung E7). HiCAD laedt .NET-Framework-Plugins (x64) ueber exe\Plugins\Plugins.config.
+       Die HiCAD-API wird nur referenziert, nicht kopiert. Bauen nur dort, wo HiCAD installiert ist (HiCadApi). -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>Pdm.HiCad</RootNamespace>
+    <AssemblyName>Pdm.HiCad</AssemblyName>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <GenerateBindingRedirectsOutputType>false</GenerateBindingRedirectsOutputType>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <HiCadApi Condition="'$(HiCadApi)' == ''">C:\HiCAD\exe\API</HiCadApi>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Pdm.Client.Core\Pdm.Client.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Net.Http" />
+    <PackageReference Include="PolySharp" Version="1.15.0">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="ISD.Plugin"><HintPath>$(HiCadApi)\ISD.Plugin.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ISD.Scripting"><HintPath>$(HiCadApi)\ISD.Scripting.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ISD.Utilities"><HintPath>$(HiCadApi)\ISD.Utilities.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ISD.CAD.Contexts"><HintPath>$(HiCadApi)\ISD.CAD.Contexts.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ISD.CAD.Data"><HintPath>$(HiCadApi)\ISD.CAD.Data.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ISD.CAD.Base"><HintPath>$(HiCadApi)\ISD.CAD.Base.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ISD.CAD.Steel"><HintPath>$(HiCadApi)\ISD.CAD.Steel.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+</Project>
