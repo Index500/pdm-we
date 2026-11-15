@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Pdm.Client.Core\Pdm.Client.Core.csproj" />
+    <PackageReference Include="ClosedXML" Version="0.104.2" />
   </ItemGroup>
 
 </Project>

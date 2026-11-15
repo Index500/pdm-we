@@ -129,6 +129,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ExportBomCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ExportBomExcelCommand))]
     private BomInfo? _bom;
 
     [ObservableProperty] private int _bomModeIndex;
@@ -823,6 +824,40 @@ public sealed partial class MainViewModel : ObservableObject
         File.WriteAllText(dialog.FileName, BomCsv.Create(bom), new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         Status = $"Stückliste gespeichert: {dialog.FileName} ({bom.Rows.Count} Positionen)";
     }
+
+    /// <summary>
+    /// Stueckliste als Excel (E14): Vorlage "Stueckliste_Vorlage.xlsx" aus dem Auftragsordner bzw. ProgramData\PDM W+E\Vorlagen,
+    /// sonst eine schlichte Liste im Stil der Zeichnungsliste. Neue Datei im Auftragsordner (06_Zeichnungen), Vorlage bleibt.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(HasBom))]
+    private Task ExportBomExcelAsync() => RunAsync("Erstelle Stückliste ...", async () =>
+    {
+        var bom = Bom!;
+        var project = bom.Assembly.ProjectId is { } pid ? (await _client.GetProjectsAsync()).FirstOrDefault(p => p.Id == pid) : null;
+        var orderFolder = project is null ? null : Pdm.Client.Windows.LocalWorkspace.FindOrderFolder(project.Number);
+        var template = Pdm.Client.Windows.BomExcel.FindTemplate(orderFolder);
+        var folder = orderFolder is null ? null : Path.Combine(orderFolder, "06_Zeichnungen");
+        var suffix = bom.Mode == BomMode.Structured ? "Stueckliste" : "Teileliste";
+        var dialog = new SaveFileDialog
+        {
+            FileName = $"{Path.GetFileNameWithoutExtension(bom.Assembly.FileName)}_{suffix}_v{bom.Version}_{DateTime.Today:yyyy-MM-dd}.xlsx",
+            Filter = "Excel-Arbeitsmappe (*.xlsx)|*.xlsx",
+            InitialDirectory = folder is not null && Directory.Exists(folder) ? folder : orderFolder ?? "",
+            Title = "Stückliste als Excel speichern",
+        };
+        if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
+        if (template is not null && string.Equals(Path.GetFullPath(dialog.FileName), Path.GetFullPath(template), StringComparison.OrdinalIgnoreCase))
+        {
+            Status = "Die Vorlage wird nicht überschrieben. Bitte einen anderen Dateinamen wählen.";
+            return;
+        }
+        var head = new Pdm.Client.Windows.BomHead(project?.Number ?? bom.Assembly.ProjectNumber, project?.Customer, project?.Name,
+            Environment.UserName, DateTime.Today);
+        Pdm.Client.Windows.BomExcel.Write(bom, head, template, dialog.FileName);
+        Status = $"Stückliste mit {bom.Rows.Count} Position(en) gespeichert: {dialog.FileName}"
+                 + (template is null ? " (ohne Vorlage – keine Stueckliste_Vorlage.xlsx gefunden)." : $" (Vorlage: {Path.GetFileName(template)}).");
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dialog.FileName) { UseShellExecute = true });
+    });
 
     private bool HasBom() => Bom is { Rows.Count: > 0 };
 

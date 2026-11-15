@@ -595,6 +595,7 @@
                             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                                 <ComboBox ItemsSource="{Binding BomModes}" SelectedIndex="{Binding BomModeIndex}" Width="200" Margin="0,0,8,0" />
                                 <Button DockPanel.Dock="Right" Content="Als CSV exportieren …" Command="{Binding ExportBomCommand}" Margin="0" />
+                                <Button DockPanel.Dock="Right" Content="Als Excel …" Command="{Binding ExportBomExcelCommand}" Margin="0,0,6,0" />
                                 <TextBlock Text="{Binding BomHint}" Style="{StaticResource Hint}" VerticalAlignment="Center" />
                             </DockPanel>
                             <DataGrid ItemsSource="{Binding BomRows}">
