@@ -67,11 +67,12 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
             {
                 files = new List<string> { await PlotPdfAsync(files, output, work, notes, progress) };
             }
+            if (work.Format == DerivativeFormat.Dwg) files = await AddLogoToDwgsAsync(files, notes, progress);
             var result = files.Count > 1 ? DerivativeFiles.Zip(files, output, work.Format) : files[0];
             if (files.Count > 1)
                 notes.Insert(0, work.Format == DerivativeFormat.Dxf
                     ? $"{files.Count} Abwicklungen (je Position eine DXF)"
-                    : $"{files.Count} Blätter: {string.Join(", ", files.Select(Path.GetFileName))}");
+                    : $"{files.Count(f => !f.EndsWith(AutoCadPlot.DwgLogoFileName, StringComparison.OrdinalIgnoreCase))} Blätter: {string.Join(", ", files.Select(Path.GetFileName).Where(n => n != AutoCadPlot.DwgLogoFileName))}");
             var hash = FileHash.Sha256(result);
             var size = new FileInfo(result).Length;
             if ((await client.GetMissingBlobsAsync(new[] { hash })).Count > 0) await client.UploadBlobAsync(hash, result);
@@ -168,7 +169,7 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
                 FileIO.Save(target, new DXFDWGSettings { DrawingSheet = sheet.Sheet });
                 if (!File.Exists(target)) { notes.Add($"Blatt {sheet.Name}: keine DWG entstanden (leer?)."); continue; }
                 files.Add(target);
-                if (format == DerivativeFormat.Pdf) _scales[target] = scale;
+                _scales[target] = scale;      // PDF: Papier; DWG: Lage des Logos
                 PluginLog.Info($"  Blatt {sheet.Name}: {Path.GetFileName(target)} ({new FileInfo(target).Length / 1024} KB, Maßstab {scale})");
             }
             return Exists(files);
@@ -234,6 +235,36 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
     }
 
     private readonly Dictionary<string, double> _scales = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Logo in die DWGs (HiCAD laesst das Bitmap-Logo beim DWG-Export weg): als Bild mit relativem Verweis, die PNG kommt
+    /// mit in die Ableitung (ZIP im PDM, Kopie im Auftragsordner). Ohne Logo-Datei oder Kernkonsole bleibt alles wie bisher.
+    /// </summary>
+    private async Task<List<string>> AddLogoToDwgsAsync(List<string> dwgs, List<string> notes, Action<string> progress)
+    {
+        var logo = ClientSettings.PlotLogo();
+        var acc = AutoCadPlot.Find();
+        if (logo is null || acc is null || dwgs.Count == 0) return dwgs;
+        var withLogo = 0;
+        foreach (var dwg in dwgs)
+        {
+            progress($"Logo in {Path.GetFileName(dwg)} ...");
+            var unitsPerMm = _scales.TryGetValue(dwg, out var k) ? k : 1.0;
+            try
+            {
+                if (await Task.Run(() => AutoCadPlot.AddLogoToDwg(acc, dwg, logo, unitsPerMm, PlotTimeout))) withLogo++;
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Error("Logo in " + Path.GetFileName(dwg), ex);
+                notes.Add($"{Path.GetFileName(dwg)}: Logo nicht gesetzt ({ex.Message}).");
+            }
+        }
+        if (withLogo == 0) return dwgs;
+        var png = Path.Combine(Path.GetDirectoryName(dwgs[0])!, AutoCadPlot.DwgLogoFileName);
+        notes.Add($"Logo in {withLogo} DWG(s), Bild {AutoCadPlot.DwgLogoFileName} liegt daneben.");
+        return dwgs.Concat(new[] { png }).ToList();
+    }
 
     /// <summary>DWG je Blatt -> PDF (Kernkonsole, ausserhalb des HiCAD-Threads), zusammenfuehren, stempeln.</summary>
     private async Task<string> PlotPdfAsync(List<string> dwgs, string output, JobWork work, List<string> notes, Action<string> progress)

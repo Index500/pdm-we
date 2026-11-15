@@ -34,6 +34,37 @@ public sealed class DerivativeFilesTests : IDisposable
         Assert.Contains("\".\" \"_Y\"", color);                                                      // Plotstil "." = Farben wie gezeichnet
     }
 
+    /// <summary>Offene Klammer = die Kernkonsole wartet ewig auf Eingabe (15.11.2026 beim Logo-Skript passiert).</summary>
+    private static void AssertBalanced(string lisp)
+    {
+        var depth = 0;
+        var inString = false;
+        for (var i = 0; i < lisp.Length; i++)
+        {
+            var c = lisp[i];
+            if (c == '\\' && inString) { i++; continue; }
+            if (c == '"') inString = !inString;
+            else if (!inString && c == '(') depth++;
+            else if (!inString && c == ')') { depth--; Assert.True(depth >= 0, "zu viele schließende Klammern"); }
+        }
+        Assert.False(inString, "offener Text");
+        Assert.Equal(0, depth);
+    }
+
+    [Fact]
+    public void Skripte_haben_geschlossene_Klammern()
+    {
+        var logo = new PlotLogo(@"C:\PDM\logo.png");
+        AssertBalanced(AutoCadPlot.Script("x.pdf", "monochrome.ctb", 2, logo));
+        AssertBalanced(AutoCadPlot.Script("x.pdf", ".", 1, logo));
+        var dwg = AutoCadPlot.DwgLogoScript(@"C:\Job\plankopf-logo.png", logo, 2);
+        AssertBalanced(dwg);
+        Assert.Contains("(cons 1 \"plankopf-logo.png\")", dwg);                                        // relativer Bildverweis
+        Assert.Contains("(setvar \"IMAGEFRAME\" 2)", dwg);                                             // Rahmen nicht drucken
+        Assert.Contains("(* k 125.43)", dwg);                                                          // Lage im Blattmassstab
+        Assert.Contains("_.QSAVE", dwg);
+    }
+
     [Fact]
     public void Logo_sitzt_an_der_rechten_unteren_Blattecke()
     {
