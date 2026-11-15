@@ -330,3 +330,22 @@ internal static class Images
         return image;
     }
 }
+
+/// <summary>Eine Zeile im Ausgangskorb der ERP-Uebergabe.</summary>
+public sealed record ErpOutboxRow(ErpOutboxInfo Info)
+{
+    public string StatusText => Info.Status switch
+    {
+        "Queued" => "wartet",
+        "Done" => "✓ übergeben",
+        "Failed" => "✗ aufgegeben",
+        _ => Info.Status,
+    };
+
+    public string TriggerText => Info.Trigger == "Release" ? "Freigabe" : "von Hand";
+
+    /// <summary>Bei erledigten Eintraegen sagt der naechste Versuch nichts mehr.</summary>
+    public string NextAttemptText => Info.Status == "Queued"
+        ? Info.NextAttemptUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+        : "";
+}

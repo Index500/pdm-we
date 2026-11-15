@@ -5,18 +5,6 @@ using Pdm.Server.Data;
 
 namespace Pdm.Server.Services.Erp;
 
-/// <summary>Ein Eintrag im Ausgangskorb, wie ihn die Oberflaeche zeigt.</summary>
-public sealed record ErpOutboxItem(
-    Guid Id,
-    Guid ArticleId,
-    string ArticleNumber,
-    string Status,
-    string Trigger,
-    int Attempts,
-    DateTime CreatedAtUtc,
-    DateTime NextAttemptUtc,
-    DateTime? SentAtUtc,
-    string? LastError);
 
 /// <summary>
 /// Ausgangskorb der ERP-Uebergabe.
@@ -148,7 +136,7 @@ public sealed class ErpOutbox(PdmDbContext db, TimeProvider time, IOptions<ErpOp
     }
 
     /// <summary>Einen Artikel von Hand vormerken (ohne Freigabe-Transaktion).</summary>
-    public async Task<ErpOutboxItem> EnqueueManualAsync(Guid articleId, CancellationToken ct)
+    public async Task<ErpOutboxInfo> EnqueueManualAsync(Guid articleId, CancellationToken ct)
     {
         var artikel = await db.Articles.FirstOrDefaultAsync(a => a.Id == articleId, ct)
             ?? throw PdmException.NotFound("Artikel nicht gefunden.");
@@ -173,7 +161,7 @@ public sealed class ErpOutbox(PdmDbContext db, TimeProvider time, IOptions<ErpOp
     }
 
     /// <summary>Offene und gescheiterte Eintraege, neueste zuerst.</summary>
-    public async Task<List<ErpOutboxItem>> ListAsync(bool includeDone, CancellationToken ct)
+    public async Task<List<ErpOutboxInfo>> ListAsync(bool includeDone, CancellationToken ct)
     {
         var abfrage = db.ErpOutbox.AsNoTracking().AsQueryable();
         if (!includeDone) abfrage = abfrage.Where(o => o.Status != ErpOutboxStatus.Done);
@@ -181,7 +169,7 @@ public sealed class ErpOutbox(PdmDbContext db, TimeProvider time, IOptions<ErpOp
         return eintraege.Select(Zeige).ToList();
     }
 
-    private static ErpOutboxItem Zeige(ErpOutboxEntry o) => new(
+    private static ErpOutboxInfo Zeige(ErpOutboxEntry o) => new(
         o.Id, o.ArticleId, o.ArticleNumber, o.Status.ToString(), o.Trigger,
         o.Attempts, o.CreatedAtUtc, o.NextAttemptUtc, o.SentAtUtc, o.LastError);
 }

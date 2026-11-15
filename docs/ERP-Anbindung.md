@@ -15,6 +15,13 @@ Die Freigabe eines Artikels merkt ihn im **Ausgangskorb** vor; ein
 Hintergrunddienst schickt ihn ans ERP. Zusätzlich lässt sich ein Artikel von
 Hand übergeben:
 
+Im Explorer zeigt die Schaltfläche **ERP-Übergabe** den Ausgangskorb: was
+wartet, was übergeben ist und was aufgegeben wurde, mit der letzten Meldung
+des ERP. Die Ansicht aktualisiert sich alle fünf Sekunden von selbst;
+aufgegebene Einträge lassen sich dort erneut einreihen.
+
+Über die API:
+
 | Zweck | Aufruf |
 | --- | --- |
 | Sofort übergeben | `POST /api/articles/{id}/erp-export` |
@@ -113,8 +120,9 @@ PUT ohne unitPrice    → 200, Preis danach: 42.5   (vorher gesetzt, bleibt erha
 
 ## Offen
 
-- **Keine Oberfläche für den Ausgangskorb.** Offene und gescheiterte Einträge
-  gibt es nur über die API; im Explorer sieht man sie noch nicht.
+- **Die Explorer-Ansicht ist nicht im laufenden Programm geprüft.** Sie folgt
+  der Auftragsübersicht Zeile für Zeile, gebaut und übersetzt wird sie
+  fehlerfrei — angesehen hat sie noch niemand.
 - **Stücklisten.** `GET /documents/{id}/bom` liefert sie bereits; die
   Gegenstelle im ERP (`/bom`) erwartet Fertigteile als Bezugspunkt. Die
   Zuordnung PDM-Artikel ↔ ERP-Fertigteil ist noch nicht entschieden.

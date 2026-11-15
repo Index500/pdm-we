@@ -120,6 +120,8 @@
                 </Button>
                 <Button Style="{StaticResource ToolButton}" Tag="&#xE7C4;" Content="Aufträge" Command="{Binding ShowJobsCommand}"
                         ToolTip="Alle Ableitungsaufträge: wartend, laufend, fertig, Fehler" />
+                <Button Style="{StaticResource ToolButton}" Tag="&#xE8AB;" Content="ERP-Übergabe" Command="{Binding ShowErpOutboxCommand}"
+                        ToolTip="Übergabe freigegebener Artikel ans ERP: wartend, übergeben, aufgegeben" />
             </WrapPanel>
         </Border>
 

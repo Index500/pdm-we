@@ -810,3 +810,21 @@ public static class ProjectSettings
         attributes is not null && attributes.TryGetValue(ColorPdf, out var v)
         && (string.Equals(v, "ja", StringComparison.OrdinalIgnoreCase) || string.Equals(v, "true", StringComparison.OrdinalIgnoreCase));
 }
+
+// ------------------------------------------------------------------ ERP-Uebergabe
+
+/// <summary>Ein Eintrag im Ausgangskorb der ERP-Uebergabe.</summary>
+/// <param name="Status">Queued, Done oder Failed.</param>
+/// <param name="Trigger">Release (aus der Freigabe) oder Manual.</param>
+/// <param name="NextAttemptUtc">Fruehester naechster Sendeversuch.</param>
+public sealed record ErpOutboxInfo(
+    Guid Id,
+    Guid ArticleId,
+    string ArticleNumber,
+    string Status,
+    string Trigger,
+    int Attempts,
+    DateTime CreatedAtUtc,
+    DateTime NextAttemptUtc,
+    DateTime? SentAtUtc,
+    string? LastError);

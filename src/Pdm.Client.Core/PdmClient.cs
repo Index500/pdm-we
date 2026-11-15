@@ -326,6 +326,17 @@ public sealed class PdmClient(HttpClient http)
     public Task<IReadOnlyList<JobInfo>> GetJobsAsync(Guid? documentId = null, bool openOnly = false, int take = 200, CancellationToken ct = default) =>
         GetAsync<IReadOnlyList<JobInfo>>($"api/jobs?take={take}" + (documentId is null ? "" : "&documentId=" + documentId) + (openOnly ? "&open=true" : ""), ct);
 
+    /// <summary>Ausgangskorb der ERP-Uebergabe: offene und gescheiterte Eintraege.</summary>
+    public Task<IReadOnlyList<ErpOutboxInfo>> GetErpOutboxAsync(bool includeDone = false, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<ErpOutboxInfo>>($"api/erp/outbox?includeDone={(includeDone ? "true" : "false")}", ct);
+
+    /// <summary>Einen aufgegebenen Eintrag erneut einreihen.</summary>
+    public async Task RetryErpOutboxAsync(Guid id, CancellationToken ct = default)
+    {
+        using var response = await http.PostAsync($"api/erp/outbox/{id}/retry", new StringContent("{}", Encoding.UTF8, "application/json"), ct).ConfigureAwait(false);
+        await EnsureSuccessAsync(response).ConfigureAwait(false);
+    }
+
     public async Task CancelJobAsync(Guid jobId, CancellationToken ct = default)
     {
         using var response = await http.PostAsync($"api/jobs/{jobId}/cancel", new StringContent("{}", Encoding.UTF8, "application/json"), ct).ConfigureAwait(false);

@@ -901,6 +901,9 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void ShowJobs() => new JobsWindow(_client) { Owner = Application.Current.MainWindow }.Show();
 
+    [RelayCommand]
+    private void ShowErpOutbox() => new ErpOutboxWindow(_client) { Owner = Application.Current.MainWindow }.Show();
+
     private async Task LoadDerivativesAsync(DocumentSummary? doc)
     {
         Derivatives.Clear();
