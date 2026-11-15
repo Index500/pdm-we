@@ -79,6 +79,16 @@ builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<TaskService>();
 builder.Services.AddScoped<ClassService>();
 builder.Services.AddScoped<ViewService>();
+// ERP-Anbindung: typisierter HttpClient mit API-Schluessel (siehe Services/Erp).
+builder.Services.Configure<Pdm.Server.Services.Erp.ErpOptions>(config.GetSection("Pdm:Erp"));
+builder.Services.AddHttpClient<Pdm.Server.Services.Erp.ErpClient>((sp, http) =>
+{
+    var erp = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Pdm.Server.Services.Erp.ErpOptions>>().Value;
+    var basis = erp.BaseUrl.EndsWith('/') ? erp.BaseUrl : erp.BaseUrl + "/";
+    http.BaseAddress = new Uri(basis);
+    http.Timeout = erp.Timeout;
+});
+builder.Services.AddScoped<Pdm.Server.Services.Erp.ErpExportService>();
 builder.Services.Configure<RoleOptions>(config.GetSection("Pdm:Roles"));
 builder.Services.Configure<DerivativeOptions>(config.GetSection("Pdm:Derivatives"));
 builder.Services.Configure<LifecycleOptions>(config.GetSection("Pdm:Lifecycle"));

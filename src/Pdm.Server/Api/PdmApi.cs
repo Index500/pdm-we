@@ -357,6 +357,15 @@ public static class PdmApi
 
         api.MapGet("/articles/{id:guid}", (Guid id, ArticleService svc, CancellationToken ct) => svc.DetailAsync(id, ct));
 
+        // Uebergabe eines freigegebenen Artikels an das ERP. Vorerst von Hand
+        // angestossen; die automatische Uebergabe bei der Freigabe folgt, sobald
+        // die offenen Fragen zur Nummernhoheit geklaert sind.
+        api.MapPost("/articles/{id:guid}/erp-export", async (Guid id, Pdm.Server.Services.Erp.ErpExportService erp, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer, "Artikel ans ERP uebergeben", ct);
+            return await erp.ExportArticleAsync(id, ct);
+        });
+
         api.MapPut("/articles/{id:guid}", async (Guid id, ArticleSaveRequest req, ArticleService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
         {
             await users.RequireAsync(user, PdmRole.Designer, "Artikel ändern", ct);
