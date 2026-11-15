@@ -75,10 +75,25 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
             var hash = FileHash.Sha256(result);
             var size = new FileInfo(result).Length;
             if ((await client.GetMissingBlobsAsync(new[] { hash })).Count > 0) await client.UploadBlobAsync(hash, result);
-            if (work.Released && ClientSettings.CopyToOrderFolder()) notes.AddRange(DerivativeFiles.CopyToOrderFolder(work, files, ClientSettings.WorkspaceRoots()));
+            var copy = work.Released && ClientSettings.CopyToOrderFolder();
+            if (copy) notes.Add(DerivativeFiles.OrderFolderNote(work, ClientSettings.WorkspaceRoots()));
             await client.CompleteJobAsync(work.JobId, new JobResult(hash, size, Path.GetFileName(result), "HiCAD " + HiCadVersion(),
                 notes.Count == 0 ? null : string.Join(Environment.NewLine, notes)));
             foreach (var n in notes) PluginLog.Info("  " + n);
+            // erst nach dem Abschluss in den Auftragsordner (ein gescheiterter Abschluss hinterlaesst dort nichts)
+            if (copy)
+            {
+                try
+                {
+                    foreach (var n in DerivativeFiles.CopyToOrderFolder(work, files, ClientSettings.WorkspaceRoots())) PluginLog.Info("  " + n);
+                }
+                catch (Exception ex)
+                {
+                    PluginLog.Error("Kopie in den Auftragsordner", ex);
+                    ok = true;
+                    return $"✓ {work.DocumentNumber} {work.Format}: {Path.GetFileName(result)} – Kopie in den Auftragsordner fehlgeschlagen: {ex.Message}";
+                }
+            }
             PluginLog.Info($"  fertig: {Path.GetFileName(result)} ({size / 1024.0:0} KB)");
             ok = true;
             return $"✓ {work.DocumentNumber} {work.Format}: {Path.GetFileName(result)}";

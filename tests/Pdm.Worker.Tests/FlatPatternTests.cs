@@ -76,6 +76,23 @@ public sealed class FlatPatternTests
     }
 
     [Fact]
+    public void Hinweis_nennt_den_Auftragsordner_ohne_zu_kopieren()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pdm-test-" + Guid.NewGuid().ToString("N"));
+        var order = Path.Combine(root, "26099 - Test", "06_Zeichnungen");
+        Directory.CreateDirectory(order);
+        try
+        {
+            var work = new Pdm.Contracts.JobWork(Guid.NewGuid(), Pdm.Contracts.DerivativeFormat.Pdf, Guid.NewGuid(), "D000001", "26099 - Test/06_Zeichnungen",
+                "Szene.SZA", 3, "001", true, null, null, "Szene_rev.001.pdf", [], []);
+            Assert.Equal("Kopie in den Auftragsordner: " + order, DerivativeFiles.OrderFolderNote(work, [root]));
+            Assert.Empty(Directory.GetFiles(order));                                   // kopiert wird erst nach dem Abschluss
+            Assert.StartsWith("Kein Arbeitsbereich", DerivativeFiles.OrderFolderNote(work with { FolderPath = "26098 - Fehlt/06_Zeichnungen" }, [root]));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void Viele_Kopien_werden_eine_Zeile()
     {
         var few = new[] { @"Kopie im Auftragsordner: C:\A\x.pdf", @"Kopie im Auftragsordner: C:\A\x.stp" };

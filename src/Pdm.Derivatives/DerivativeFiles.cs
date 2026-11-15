@@ -38,7 +38,16 @@ public static class DerivativeFiles
     }
 
     /// <summary>
-    /// Kopie in den Auftragsordner (Entscheidung 5): neben die Quelldatei. Aeltere Indexstaende desselben Formats wandern
+    /// Hinweis fuer den Auftrag VOR der Kopie (Probelauf 14.11.2026): kopiert wird erst, wenn der Server den Auftrag
+    /// angenommen hat - sonst hinterlaesst ein gescheiterter Abschluss Dateien im Auftragsordner.
+    /// </summary>
+    public static string OrderFolderNote(JobWork work, IEnumerable<string> workspaces) =>
+        FindOrderFolder(workspaces, work.FolderPath) is { } dir
+            ? "Kopie in den Auftragsordner: " + dir
+            : $"Kein Arbeitsbereich mit dem Ordner {work.FolderPath} eingerichtet - keine Kopie in den Auftragsordner.";
+
+    /// <summary>
+    /// Kopie in den Auftragsordner (Entscheidung 5): neben die Quelldatei. Erst aufrufen, wenn der Auftrag abgeschlossen ist. Aeltere Indexstaende desselben Formats wandern
     /// in den Unterordner "Veraltet", damit im Ordner nur der gueltige Stand liegt. Nichts wird geloescht.
     /// </summary>
     public static IReadOnlyList<string> CopyToOrderFolder(JobWork work, IReadOnlyList<string> files, IEnumerable<string> workspaces)

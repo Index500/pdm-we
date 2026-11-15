@@ -91,15 +91,24 @@ public sealed class JobProcessor(PdmClient client, WorkerSettings settings, Inve
             {
                 await client.UploadBlobAsync(hash, result, ct).ConfigureAwait(false);
             }
-            if (work.Released && settings.CopyToOrderFolder)
-            {
-                var copied = DerivativeFiles.CopyToOrderFolder(work, files, settings.Workspaces);
-                foreach (var n in copied) log("  " + n);
-                notes.AddRange(copied);
-            }
+            var copy = work.Released && settings.CopyToOrderFolder;
+            if (copy) notes.Add(DerivativeFiles.OrderFolderNote(work, settings.Workspaces));
             await client.CompleteJobAsync(work.JobId, new JobResult(hash, size, Path.GetFileName(result), inventor.Version,
                 notes.Count == 0 ? null : string.Join(Environment.NewLine, notes)), ct).ConfigureAwait(false);
             log($"  fertig: {Path.GetFileName(result)} ({size / 1024.0:0} KB)");
+            // erst nach dem Abschluss in den Auftragsordner (ein gescheiterter Abschluss hinterlaesst dort nichts);
+            // ein Fehler hier meldet den fertigen Auftrag nicht nachtraeglich als gescheitert
+            if (copy)
+            {
+                try
+                {
+                    foreach (var n in DerivativeFiles.CopyToOrderFolder(work, files, settings.Workspaces)) log("  " + n);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    log("  Kopie in den Auftragsordner fehlgeschlagen: " + ex.Message);
+                }
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
