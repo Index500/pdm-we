@@ -62,7 +62,7 @@ public sealed class JobProcessor(PdmClient client, WorkerSettings settings, Inve
             var output = Path.Combine(folder, "ergebnis", work.TargetFileName);
             Directory.CreateDirectory(Path.GetDirectoryName(output)!);
 
-            var export = inventor.Export(source, work.Format, output, ExportTimeout);
+            var export = inventor.Export(source, work.Format, output, ExportTimeout, work.Color);
             notes.AddRange(export.Dialogs.Select(d => "Inventor-Dialog: " + d));
             var files = export.Files.ToList();
             if (files.Count == 1 && !string.Equals(files[0], output, StringComparison.OrdinalIgnoreCase))

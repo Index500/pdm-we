@@ -25,7 +25,7 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 | [src/HiCad.PdmSpike](src/HiCad.PdmSpike/README.md) | Technischer Spike HiCAD 2026 inkl. Prüfprotokoll |
 | [src/Inventor.PdmSpike](src/Inventor.PdmSpike/README.md) | Technischer Spike Inventor 2025 inkl. Prüfprotokoll |
 
-## Stand (15.11.2026, Version 0.28.0)
+## Stand (15.11.2026, Version 0.29.0)
 
 - Konzept v0.3, beide CAD-Anbindungen technisch nachgewiesen
 - **Phase 1 (Kern & Tresor) begonnen:** Server mit Datenmodell, inhaltsadressiertem Tresor, transaktionalem Check-in, Versionen, Referenzen „wie gespeichert“, Verwendungsnachweis, Sperren, Nummernkreisen und Protokoll. Rauchtest mit Windows-Anmeldung und echten Inventor-Dateien bestanden.
@@ -58,7 +58,8 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 - **Vorschau für HiCAD-Szenen (E7i, Version 0.26.0):** Beim Einchecken aus HiCAD erzeugt das Plugin ein Vorschaubild der aktiven Ansicht (HiCAD-`SnapShot`, 512 Pixel, weißer Grund) und gibt es mit; der Explorer zeigt es als Miniatur und Vorschau. Der Windows-Vorschau-Handler von HiCAD bleibt aus (liefert für Szenen ohne eingebettetes Bild ein Werbebild). Bestehende Szenen bekommen die Vorschau beim nächsten Check-in.
 - **Kopie erst nach Abschluss (Version 0.27.0):** Plugin und Worker kopieren Ableitungen erst in den Auftragsordner, wenn der Server den Auftrag angenommen hat; der Hinweis nennt vorher nur den Zielordner. Ein gescheiterter Abschluss hinterlässt keine Dateien mehr im Auftragsordner (Befund Probelauf 1), ein Fehler beim Kopieren wird protokolliert, ohne den fertigen Auftrag als gescheitert zu melden.
 - **Stückliste als Excel (E14, Version 0.28.0):** Im Reiter „Stückliste“ des Explorers „Als Excel …“: strukturiert (eingerückt je Ebene, Baugruppen fett) oder als Teileliste, mit Kopf (Auftrag, Kunde, Bezeichnung, Dokument, Version/Index, Datum, Ersteller) und den Spalten Ebene, Pos., Menge, Gesamt, Benennung, Sachnummer, Werkstoff, Normbezeichnung, Artikel, Teiletyp. Eine eigene Vorlage `Stueckliste_Vorlage.xlsx` (im Auftragsordner unter 06_Zeichnungen oder in `ProgramDataPDM W+EVorlagen`) wird nach Beschriftungen gefüllt: Kopfwerte rechts neben „Auftrag Nr.:“, „Kunde:“ …, Spalten über die Überschriftenzeile mit „Pos.“; die Vorlage bleibt unverändert. Ohne Vorlage entsteht eine schlichte Liste im Stil der Zeichnungsliste.
-- **201 Tests grün** (128 Server-E2E, 34 Windows-Client, 18 Worker, 21 Setup), Build ohne Warnungen.
+- **Farbige PDFs je Projekt (Version 0.29.0):** Im Projektdialog „PDFs farbig (sonst schwarz-weiß)“ (Projektattribut `PDM:PdfFarbig`). Der Server gibt die Einstellung mit jedem Auftrag mit (`JobWork.Color`): HiCAD plottet mit „Farben wie gezeichnet“ statt `monochrome.ctb` und setzt dabei Gelb (Text und Maße, in HiCAD auf schwarzem Grund) wie im HiCAD-Druck auf Schwarz; Inventor exportiert ohne „Alle Farben als Schwarz“. Ohne Haken bleibt alles wie bisher.
+- **202 Tests grün** (129 Server-E2E, 34 Windows-Client, 18 Worker, 21 Setup), Build ohne Warnungen.
 
 ## Bauen, testen, starten
 

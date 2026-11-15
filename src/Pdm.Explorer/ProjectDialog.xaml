@@ -15,6 +15,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <TextBlock Text="Projektnummer *" VerticalAlignment="Center" />
             <TextBox x:Name="NumberBox" Grid.Column="1" Margin="0,4"
@@ -28,6 +29,9 @@
                 <ComboBoxItem Content="Offen" />
                 <ComboBoxItem Content="Abgeschlossen" />
             </ComboBox>
+            <TextBlock Grid.Row="4" Text="Ableitungen" VerticalAlignment="Center" />
+            <CheckBox x:Name="ColorPdfBox" Grid.Row="4" Grid.Column="1" Margin="0,6" Content="PDFs farbig (sonst schwarz-weiß)"
+                      ToolTip="Gilt für neu erzeugte PDFs dieses Projekts: HiCAD mit den Farben wie gezeichnet, Inventor ohne „Alle Farben als Schwarz“." />
         </Grid>
         <TextBlock Margin="0,14,0,0" Style="{StaticResource Hint}"
                    Text="Diese Werte werden einmal hier gepflegt und von allen Dokumenten des Projekts übernommen (Projektnummer, Kunde, Bezeichnung). Dokumente im Ordner „Nummer …“ werden automatisch zugeordnet." />

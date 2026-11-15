@@ -17,6 +17,7 @@ public partial class ProjectDialog : Window
         NameBox.Text = existing?.Name ?? "";
         CustomerBox.Text = existing?.Customer ?? "";
         StatusBox.SelectedIndex = existing?.Status == ProjectStatus.Closed ? 1 : 0;
+        ColorPdfBox.IsChecked = ProjectSettings.IsColorPdf(existing?.Attributes);
         Loaded += (_, _) => (existing is null ? NumberBox : NameBox).Focus();
     }
 
@@ -34,7 +35,16 @@ public partial class ProjectDialog : Window
             NameBox.Text.Trim(),
             string.IsNullOrWhiteSpace(CustomerBox.Text) ? null : CustomerBox.Text.Trim(),
             StatusBox.SelectedIndex == 1 ? ProjectStatus.Closed : ProjectStatus.Open,
-            _existing?.Attributes);
+            Attributes());
         DialogResult = true;
+    }
+
+    /// <summary>Vorhandene Projektattribute mit der Einstellung „PDFs farbig“.</summary>
+    private Dictionary<string, string> Attributes()
+    {
+        var attributes = _existing?.Attributes is { } a ? new Dictionary<string, string>(a) : new Dictionary<string, string>();
+        if (ColorPdfBox.IsChecked == true) attributes[ProjectSettings.ColorPdf] = "ja";
+        else attributes.Remove(ProjectSettings.ColorPdf);
+        return attributes;
     }
 }

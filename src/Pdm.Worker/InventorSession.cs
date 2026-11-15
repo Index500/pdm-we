@@ -35,11 +35,11 @@ public sealed class InventorSession : IDisposable
     /// Erzeugt die Ableitung im Ordner von <paramref name="target"/>. Ergebnis: die erzeugten Dateien (meist genau
     /// <paramref name="target"/>; bei DWG aus mehrblaettrigen Zeichnungen eine Datei je Blatt) und die bestaetigten Dialoge.
     /// </summary>
-    public ExportOutput Export(string source, DerivativeFormat format, string target, TimeSpan timeout)
+    public ExportOutput Export(string source, DerivativeFormat format, string target, TimeSpan timeout, bool color = false)
     {
         EnsureStarted();
         using var watcher = new DialogWatcher(_processId, _log);
-        var task = Task.Run(() => _sta.Invoke(() => { ExportCore(source, format, target); return 0; }));
+        var task = Task.Run(() => _sta.Invoke(() => { ExportCore(source, format, target, color); return 0; }));
         bool completed;
         try
         {
@@ -93,7 +93,7 @@ public sealed class InventorSession : IDisposable
         catch (ArgumentException) { return false; }
     }
 
-    private void ExportCore(string source, DerivativeFormat format, string target)
+    private void ExportCore(string source, DerivativeFormat format, string target, bool color = false)
     {
         dynamic app = _app!;
         if (File.Exists(target)) File.Delete(target);
@@ -105,7 +105,9 @@ public sealed class InventorSession : IDisposable
                 case DerivativeFormat.Pdf:
                     // Inventors eigene Standardoptionen (wie „Exportieren → PDF“), aber ALLE Blaetter: Der Standard
                     // ist kPrintCurrentSheet (nur Blatt 1) - so fehlte bei 25031 bisher Blatt 2 in der PDF.
-                    Translate((object)app, (object)doc, PdfTranslator, target, ("Publish_All_Sheets", 1), ("Sheet_Range", PrintAllSheets));
+                    // farbig je Projekt (ProjectSettings.ColorPdf); sonst Inventors Vorgabe wie bisher
+                    if (color) Translate((object)app, (object)doc, PdfTranslator, target, ("Publish_All_Sheets", 1), ("Sheet_Range", PrintAllSheets), ("All_Color_AS_Black", 0));
+                    else Translate((object)app, (object)doc, PdfTranslator, target, ("Publish_All_Sheets", 1), ("Sheet_Range", PrintAllSheets));
                     break;
                 case DerivativeFormat.Dwg:
                     var ini = DwgIni((object)app, Path.Combine(Path.GetDirectoryName(target)!, "..", "exportdwg.ini"));

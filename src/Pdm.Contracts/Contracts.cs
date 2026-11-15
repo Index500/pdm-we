@@ -647,7 +647,8 @@ public sealed record JobWork(
     string? ReleasedBy,
     string TargetFileName,
     IReadOnlyList<WorkFile> Files,
-    IReadOnlyList<WorkReference> References);
+    IReadOnlyList<WorkReference> References,
+    bool Color = false);
 
 public sealed record JobResult(string BlobHash, long Size, string FileName, string? Generator = null, string? Message = null);
 
@@ -797,4 +798,15 @@ public static class PdmJson
         Apply(options);
         return options;
     }
+}
+
+/// <summary>Projekteinstellungen im Attribut-Woerterbuch des Projekts (ohne eigene Datenbankspalte).</summary>
+public static class ProjectSettings
+{
+    /// <summary>PDFs farbig statt schwarz-weiss (HiCAD: Plotstil "Farben wie gezeichnet", Inventor: All_Color_AS_Black = 0).</summary>
+    public const string ColorPdf = "PDM:PdfFarbig";
+
+    public static bool IsColorPdf(IReadOnlyDictionary<string, string>? attributes) =>
+        attributes is not null && attributes.TryGetValue(ColorPdf, out var v)
+        && (string.Equals(v, "ja", StringComparison.OrdinalIgnoreCase) || string.Equals(v, "true", StringComparison.OrdinalIgnoreCase));
 }

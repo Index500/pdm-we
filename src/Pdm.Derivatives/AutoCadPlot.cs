@@ -39,6 +39,7 @@ public static class AutoCadPlot
         sb.AppendLine("(setq k " + unitsPerMm.ToString("0.######", inv) + ")");
         sb.AppendLine("(setq w (/ w k) h (/ h k))");
         if (logo is not null) sb.Append(TitleBlockLisp(logo.Marker));
+        if (plotStyle == ".") sb.Append(YellowToBlackLisp);
         sb.AppendLine("(setq big (max w h) small (min w h) land (>= w h))");
         sb.AppendLine("(setq paper (cond " +
                       "((and (<= big 298) (<= small 211)) \"ISO full bleed A4 (297.00 x 210.00 MM)\") " +
@@ -53,6 +54,22 @@ public static class AutoCadPlot
         sb.AppendLine("_.QUIT _Y");
         return sb.ToString();
     }
+
+    /// <summary>
+    /// Farbige PDF: Gelb (AutoCAD-Farbe 2, in HiCAD Text und Masse auf schwarzem Grund) wird wie im HiCAD-Druck schwarz
+    /// (Farbe 7) - auf weissem Papier waere Gelb kaum lesbar. Ebenen und Elemente (Modellbereich und Bloecke), nur in der
+    /// Arbeitskopie der DWG. Ausgabe "PDM-Gelb: n".
+    /// </summary>
+    public const string YellowToBlackLisp =
+        "(setq pdm-n 0)\n"
+        + "(defun pdm-ent7 (e / d) (setq d (entget e)) (if (= (cdr (assoc 62 d)) 2) (progn (entmod (subst '(62 . 7) (assoc 62 d) d)) (setq pdm-n (1+ pdm-n)))))\n"
+        + "(setq pdm-b (tblnext \"LAYER\" T))\n"
+        + "(while pdm-b (if (= (abs (cdr (assoc 62 pdm-b))) 2) (progn (setq pdm-d (entget (tblobjname \"LAYER\" (cdr (assoc 2 pdm-b)))))\n"
+        + "  (entmod (subst (cons 62 (if (minusp (cdr (assoc 62 pdm-d))) -7 7)) (assoc 62 pdm-d) pdm-d)) (setq pdm-n (1+ pdm-n)))) (setq pdm-b (tblnext \"LAYER\")))\n"
+        + "(setq pdm-b (tblnext \"BLOCK\" T))\n"
+        + "(while pdm-b (setq pdm-e (cdr (assoc -2 pdm-b))) (while pdm-e (pdm-ent7 pdm-e) (setq pdm-e (entnext pdm-e))) (setq pdm-b (tblnext \"BLOCK\")))\n"
+        + "(if (setq pdm-s (ssget \"_X\" '((62 . 2)))) (progn (setq pdm-i 0) (repeat (sslength pdm-s) (pdm-ent7 (ssname pdm-s pdm-i)) (setq pdm-i (1+ pdm-i)))))\n"
+        + "(princ (strcat \"\\nPDM-Gelb: \" (itoa pdm-n)))\n";
 
     /// <summary>
     /// Steht der Plankopf-Text (<paramref name="marker"/>) in der Zeichnung - im Modellbereich oder in einer

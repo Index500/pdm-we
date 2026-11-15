@@ -231,7 +231,7 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
     /// <summary>Wurzeldatei und alle referenzierten Dateien "wie gespeichert" (rekursiv), dazu die Stempelangaben.</summary>
     private async Task<JobWork> BuildWorkAsync(Job job, CancellationToken ct)
     {
-        var doc = await db.Documents.AsNoTracking().FirstAsync(d => d.Id == job.DocumentId, ct);
+        var doc = await db.Documents.AsNoTracking().Include(d => d.Project).FirstAsync(d => d.Id == job.DocumentId, ct);
         var root = await db.DocumentVersions.AsNoTracking().FirstAsync(v => v.DocumentId == job.DocumentId && v.VersionNumber == job.VersionNumber, ct);
 
         var files = new List<WorkFile>();
@@ -268,7 +268,8 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
         var revision = root.ReleasedRevision ?? doc.Revision;
         return new JobWork(job.Id, job.Format, doc.Id, doc.Number, doc.FolderPath, doc.FileName, root.VersionNumber, revision, released,
             released ? doc.ReleasedAtUtc : null, released ? doc.ReleasedBy : null,
-            TargetFileName(doc.FileName, job.Format, released, revision, root.VersionNumber), files, references);
+            TargetFileName(doc.FileName, job.Format, released, revision, root.VersionNumber), files, references,
+            ProjectSettings.IsColorPdf(doc.Project?.Attributes));
     }
 
     public async Task<Derivative> CompleteAsync(Guid jobId, JobResult result, string user, CancellationToken ct)

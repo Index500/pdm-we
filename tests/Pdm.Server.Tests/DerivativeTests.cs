@@ -134,6 +134,26 @@ public sealed class DerivativeTests
     }
 
     [Fact]
+    public async Task Farbige_PDF_je_Projekt()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var project = await client.CreateProjectAsync(new ProjectSaveRequest("25031", "Hubjoch", "Autohaus"));
+        var (drawing, _, _) = await CheckInAsync(client, Set(ws));
+
+        await client.RequestDerivativesAsync([drawing], [DerivativeFormat.Pdf]);
+        Assert.False((await client.ClaimJobAsync("CAD-PC", [DerivativeFormat.Pdf]))!.Color);       // Standard: schwarz-weiss
+
+        await client.UpdateProjectAsync(project.Id, new ProjectSaveRequest("25031", "Hubjoch", "Autohaus",
+            Attributes: new Dictionary<string, string> { [ProjectSettings.ColorPdf] = "ja" }));
+        await new CheckInBuilder(ws.Root).AddFile(ws.Write("25031/06_Zeichnungen/25031.idw", "IDW v2"), CadSystem.Inventor, DocumentKind.Drawing).ExecuteAsync(client);
+        await client.RequestDerivativesAsync([drawing], [DerivativeFormat.Pdf]);
+        Assert.True((await client.ClaimJobAsync("CAD-PC", [DerivativeFormat.Pdf]))!.Color);
+        Assert.True(ProjectSettings.IsColorPdf((await client.GetProjectsAsync()).Single().Attributes));
+    }
+
+    [Fact]
     public async Task Langer_Hinweis_wird_gekuerzt()
     {
         // Probelauf 14.11.2026: DXF-Hinweis mit allen Dateien > 4000 Zeichen -> PostgreSQL lehnte den Abschluss ab (HTTP 500)

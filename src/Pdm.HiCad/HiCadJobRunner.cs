@@ -240,7 +240,8 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
     {
         var acc = AutoCadPlot.Find() ?? throw new InvalidOperationException(
             "Für PDF aus HiCAD wird die AutoCAD-Kernkonsole (accoreconsole.exe aus AutoCAD oder DWG TrueView) gebraucht – nicht gefunden.");
-        var style = Environment.GetEnvironmentVariable("PDM_PLOT_STYLE") is { Length: > 0 } s ? s : "monochrome.ctb";
+        // farbig je Projekt (ProjectSettings.ColorPdf): "." = Farben wie gezeichnet; PDM_PLOT_STYLE ueberschreibt beides
+        var style = Environment.GetEnvironmentVariable("PDM_PLOT_STYLE") is { Length: > 0 } s ? s : work.Color ? "." : "monochrome.ctb";
         var logo = ClientSettings.PlotLogo();     // HiCAD exportiert das Bitmap-Logo nicht (Probelauf 14.11.2026)
         var pdfs = new List<string>();
         foreach (var dwg in dwgs)
@@ -257,7 +258,7 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
         var pages = DerivativeFiles.MergePdfs(pdfs, output);
         var footer = PdfStamp.Footer(work.DocumentNumber, work.FileName, work.Released, work.Revision, work.Version, work.ReleasedAtUtc, work.ReleasedBy, DateTime.Now);
         PdfStamp.Apply(output, footer, draft: !work.Released);
-        notes.Add($"PDF: {pages} Seite(n) über die AutoCAD-Kernkonsole ({Path.GetFileName(Path.GetDirectoryName(acc))}, {style}).");
+        notes.Add($"PDF: {pages} Seite(n) über die AutoCAD-Kernkonsole ({Path.GetFileName(Path.GetDirectoryName(acc))}, {(style == "." ? "farbig" : style)}).");
         return output;
     }
 

@@ -28,6 +28,10 @@ public sealed class DerivativeFilesTests : IDisposable
         Assert.Contains("\"C:/Temp/Blatt 1.pdf\"", script);
         Assert.Contains("\"monochrome.ctb\"", script);
         Assert.Contains("(setq k 0.5)", AutoCadPlot.Script("x.pdf", unitsPerMm: 0.5));                // Punkt als Dezimaltrenner
+        Assert.DoesNotContain("PDM-Gelb", script);                                                   // schwarz-weiss: Farben bleiben
+        var color = AutoCadPlot.Script("x.pdf", ".", 1);
+        Assert.Contains("PDM-Gelb", color);                                                          // farbig: Gelb wird schwarz wie im HiCAD-Druck
+        Assert.Contains("\".\" \"_Y\"", color);                                                      // Plotstil "." = Farben wie gezeichnet
     }
 
     [Fact]
