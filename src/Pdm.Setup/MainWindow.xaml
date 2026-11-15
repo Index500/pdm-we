@@ -111,6 +111,22 @@
                             </Grid>
                         </GroupBox>
 
+                        <GroupBox x:Name="UpdateBackupGroup" Header="Tägliche Sicherung" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock TextWrapping="Wrap" Margin="0,0,0,6"
+                                           Text="Auf diesem Rechner ist noch keine tägliche Sicherung eingerichtet. Bisher gibt es nur die Sicherungen, die das Setup vor jedem Update anlegt – auf demselben Laufwerk wie der Server." />
+                                <CheckBox x:Name="UpdBackupEnabled" Content="jetzt einrichten" Margin="0,2,0,2" IsChecked="True" Checked="OnBackupChanged" Unchecked="OnBackupChanged" />
+                                <StackPanel Orientation="Horizontal" x:Name="UpdBackupRow">
+                                    <TextBox x:Name="UpdBackupTarget" Width="320" Text="D:\PDM-Sicherung" />
+                                    <Button Content="…" MinWidth="32" Padding="6,2" Margin="6,2,0,2" Click="OnBrowseUpdBackup" />
+                                    <TextBlock Text="  um " VerticalAlignment="Center" />
+                                    <TextBox x:Name="UpdBackupTime" Width="60" Text="21:00" />
+                                </StackPanel>
+                                <TextBlock TextWrapping="Wrap" Foreground="#5A6B7F" FontSize="12"
+                                           Text="Ziel möglichst auf einem anderen Gerät (externe Platte, NAS). Die Sicherung läuft als SYSTEM: Ein NAS-Ordner muss für das Computerkonto beschreibbar sein." />
+                            </StackPanel>
+                        </GroupBox>
+
                         <GroupBox x:Name="WorkstationGroup" Header="Arbeitsplatz">
                             <Grid>
                                 <Grid.ColumnDefinitions>

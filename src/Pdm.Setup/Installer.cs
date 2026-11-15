@@ -186,6 +186,7 @@ public sealed class Installer(SetupOptions o, ISystemActions sys, Action<string>
             sys.StopService(PdmPaths.ServiceName);
             WaitForExit("PdmServer", o.ServerProgramDirectory);
         }
+        SetUpDailyBackupOnUpdate();
 
         using (var payload = Payload.Open(payloadFile))
         {
@@ -209,6 +210,24 @@ public sealed class Installer(SetupOptions o, ISystemActions sys, Action<string>
             if (!o.Sandbox) await WaitForServerAsync(o.LocalServerUrl, Version, ct);
         }
         log("Update abgeschlossen.");
+    }
+
+    /// <summary>
+    /// Taegliche Sicherung beim Update nachruesten (Sicherungstest 15.11.2026: bei der Erstinstallation nicht eingerichtet,
+    /// es gab nur die Sicherungen vor Updates auf demselben Laufwerk). Nur mit Server, nur wenn noch keine Aufgabe besteht
+    /// und ein Ziel angegeben ist; eine vorhandene Aufgabe bleibt unveraendert.
+    /// </summary>
+    private void SetUpDailyBackupOnUpdate()
+    {
+        if (!o.HasServer || string.IsNullOrWhiteSpace(o.BackupTarget)) return;
+        if (sys.TaskExists(UninstallScript.BackupTask))
+        {
+            log("Tägliche Sicherung ist schon eingerichtet – unverändert.");
+            return;
+        }
+        Directory.CreateDirectory(o.BackupTarget);
+        sys.CreateDailyTask(UninstallScript.BackupTask, o.ServerExe, $"backup \"{o.BackupTarget}\"", o.BackupTime);
+        log($"Tägliche Sicherung eingerichtet: um {o.BackupTime} nach {o.BackupTarget}");
     }
 
     /// <summary>Optionen fuer ein Update aus dem Registry-Eintrag der vorhandenen Installation.</summary>

@@ -137,6 +137,29 @@ public sealed class SetupTests : IDisposable
     }
 
     [Fact]
+    public async Task Update_richtet_die_taegliche_Sicherung_nach_wenn_keine_besteht()
+    {
+        // Sicherungstest 15.11.2026: Erstinstallation ohne taegliche Sicherung
+        var old = Sandbox(SetupMode.Complete) with { InstallWorker = false };
+        await new Installer(old, new SandboxSystem(_log.Add), _log.Add, FakePayload("server", "explorer")).InstallAsync(CancellationToken.None);
+        var existing = new InstalledProduct("0.30.0", old.InstallDirectory, old.DataDirectory, SetupMode.Complete, old.Port, old.VaultDirectory, "", "");
+        var target = Path.Combine(_root, "Sicherung");
+
+        var o = Installer.FromInstalled(existing) with { Sandbox = true, BackupTarget = target, BackupTime = "21:30" };
+        var sys = new SandboxSystem(_log.Add);
+        await new Installer(o, sys, _log.Add, FakePayload("server", "explorer")).UpdateAsync(existing, CancellationToken.None);
+
+        Assert.True(Directory.Exists(target));
+        Assert.Contains(sys.Actions, a => a.StartsWith("Aufgabe: " + UninstallScript.BackupTask) && a.Contains("21:30") && a.Contains($"backup \"{target}\""));
+
+        // vorhandene Aufgabe bleibt unveraendert
+        var sys2 = new SandboxSystem(_log.Add);
+        sys2.Tasks.Add(UninstallScript.BackupTask);
+        await new Installer(o, sys2, _log.Add, FakePayload("server", "explorer")).UpdateAsync(existing, CancellationToken.None);
+        Assert.DoesNotContain(sys2.Actions, a => a.StartsWith("Aufgabe: "));
+    }
+
+    [Fact]
     public async Task Ohne_Worker_kein_Autostart()
     {
         var o = Sandbox(SetupMode.Complete) with { InstallWorker = false };

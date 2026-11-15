@@ -25,7 +25,7 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 | [src/HiCad.PdmSpike](src/HiCad.PdmSpike/README.md) | Technischer Spike HiCAD 2026 inkl. Prüfprotokoll |
 | [src/Inventor.PdmSpike](src/Inventor.PdmSpike/README.md) | Technischer Spike Inventor 2025 inkl. Prüfprotokoll |
 
-## Stand (15.11.2026, Version 0.30.0)
+## Stand (15.11.2026, Version 0.31.0)
 
 - Konzept v0.3, beide CAD-Anbindungen technisch nachgewiesen
 - **Phase 1 (Kern & Tresor) begonnen:** Server mit Datenmodell, inhaltsadressiertem Tresor, transaktionalem Check-in, Versionen, Referenzen „wie gespeichert“, Verwendungsnachweis, Sperren, Nummernkreisen und Protokoll. Rauchtest mit Windows-Anmeldung und echten Inventor-Dateien bestanden.
@@ -60,7 +60,8 @@ Eigenes Produktdatenmanagement (PDM) für HiCAD und Autodesk Inventor. Funktions
 - **Stückliste als Excel (E14, Version 0.28.0):** Im Reiter „Stückliste“ des Explorers „Als Excel …“: strukturiert (eingerückt je Ebene, Baugruppen fett) oder als Teileliste, mit Kopf (Auftrag, Kunde, Bezeichnung, Dokument, Version/Index, Datum, Ersteller) und den Spalten Ebene, Pos., Menge, Gesamt, Benennung, Sachnummer, Werkstoff, Normbezeichnung, Artikel, Teiletyp. Eine eigene Vorlage `Stueckliste_Vorlage.xlsx` (im Auftragsordner unter 06_Zeichnungen oder in `ProgramDataPDM W+EVorlagen`) wird nach Beschriftungen gefüllt: Kopfwerte rechts neben „Auftrag Nr.:“, „Kunde:“ …, Spalten über die Überschriftenzeile mit „Pos.“; die Vorlage bleibt unverändert. Ohne Vorlage entsteht eine schlichte Liste im Stil der Zeichnungsliste.
 - **Farbige PDFs je Projekt (Version 0.29.0):** Im Projektdialog „PDFs farbig (sonst schwarz-weiß)“ (Projektattribut `PDM:PdfFarbig`). Der Server gibt die Einstellung mit jedem Auftrag mit (`JobWork.Color`): HiCAD plottet mit „Farben wie gezeichnet“ statt `monochrome.ctb` und setzt dabei Gelb (Text und Maße, in HiCAD auf schwarzem Grund) wie im HiCAD-Druck auf Schwarz; Inventor exportiert ohne „Alle Farben als Schwarz“. Ohne Haken bleibt alles wie bisher.
 - **Logo auch in der DWG (Version 0.30.0):** Nach dem DWG-Export hängt das Plugin das Logo als Bild in den W+E-Plankopf jeder Blatt-DWG (gleiche Lage wie in der PDF) und speichert sie; der Bildverweis ist relativ (`plankopf-logo.png` neben der DWG), die PNG liegt in der ZIP im PDM und neben den DWGs im Auftragsordner. Der Bildrahmen wird nur am Bildschirm gezeigt, nicht gedruckt (`IMAGEFRAME 2` in der DWG).
-- **203 Tests grün** (129 Server-E2E, 34 Windows-Client, 19 Worker, 21 Setup), Build ohne Warnungen.
+- **Sicherung geprüft (Version 0.31.0):** Die jüngste Sicherung des echten Systems (PostgreSQL-Dump und Tresor) wurde mit `PdmServer.exe restore` in einen eigenen, leeren PostgreSQL-Cluster und einen Test-Tresor zurückgespielt (Produktivsystem unberührt): 11 Inhalte geprüft, keiner fehlt oder ist beschädigt; ein Testserver darauf zeigte dieselben Dokumente, Versionen, Prüfsummen, Stückliste (205 Zeilen), Ableitungen und Felder wie das laufende System, die Szene kam Byte für Byte zurück. **Lücke:** Es war keine tägliche Sicherung eingerichtet – nur die Sicherungen vor Updates auf demselben Laufwerk. Ab 0.31.0 bietet das Setup beim Update „Tägliche Sicherung – jetzt einrichten“ mit Ziel und Uhrzeit an, solange keine eingerichtet ist.
+- **204 Tests grün** (129 Server-E2E, 34 Windows-Client, 19 Worker, 22 Setup), Build ohne Warnungen.
 
 ## Bauen, testen, starten
 

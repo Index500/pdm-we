@@ -85,6 +85,10 @@ public partial class MainWindow : Window
             WorkstationGroup.Visibility = _existing.Mode == SetupMode.Server ? Visibility.Collapsed : Visibility.Visible;
             ServerUrlLabel.Visibility = ServerUrl.Visibility = TestServerButton.Visibility = Visibility.Collapsed;
             OrderFolder.IsEnabled = InstallWorker.IsChecked == true;
+            // Taegliche Sicherung nachruesten, wenn der Server hier laeuft und noch keine eingerichtet ist (Sicherungstest 15.11.2026)
+            UpdateBackupGroup.Visibility = _existing.Mode != SetupMode.Workstation && !_sys.TaskExists(UninstallScript.BackupTask)
+                ? Visibility.Visible : Visibility.Collapsed;
+            UpdBackupRow.IsEnabled = UpdBackupEnabled.IsChecked == true;
             return;
         }
         var mode = SelectedMode;
@@ -124,6 +128,8 @@ public partial class MainWindow : Window
     }
 
     private void OnBrowseBackup(object sender, RoutedEventArgs e) => Browse(BackupTarget, "Ziel für die tägliche Sicherung wählen");
+
+    private void OnBrowseUpdBackup(object sender, RoutedEventArgs e) => Browse(UpdBackupTarget, "Ziel für die tägliche Sicherung wählen");
 
     private void Browse(System.Windows.Controls.TextBox box, string title)
     {
@@ -179,8 +185,15 @@ public partial class MainWindow : Window
             {
                 InstallWorker = InstallWorker.IsChecked == true,
                 OrderFolder = InstallWorker.IsChecked == true ? OrderFolder.Text.Trim() : "",
+                BackupTarget = UpdateBackupGroup.Visibility == Visibility.Visible && UpdBackupEnabled.IsChecked == true ? UpdBackupTarget.Text.Trim() : "",
+                BackupTime = UpdBackupTime.Text.Trim(),
             }
             : ReadOptions();
+        if (_existing is not null && !string.IsNullOrWhiteSpace(options.BackupTarget) && !TimeOnly.TryParse(options.BackupTime, out _))
+        {
+            MessageBox.Show(this, "Uhrzeit der Sicherung ungültig (z. B. 21:00).", "Bitte prüfen", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
         if (_existing is null)
         {
             var errors = options.Validate();

@@ -27,6 +27,7 @@ public interface ISystemActions
     void CreateShortcut(string linkPath, string target, string arguments, string description);
     void CreateDailyTask(string name, string exe, string arguments, string time);
     void DeleteTask(string name);
+    bool TaskExists(string name);
     void RegisterUninstall(InstalledProduct product);
     InstalledProduct? FindInstalled();
 }
@@ -127,6 +128,8 @@ public sealed class WindowsSystem(Action<string> log) : ISystemActions
 
     public void DeleteTask(string name) => Run("schtasks.exe", $"/Delete /TN \"{name}\" /F", throwOnError: false);
 
+    public bool TaskExists(string name) => Run("schtasks.exe", $"/Query /TN \"{name}\"", throwOnError: false) == 0;
+
     public void RegisterUninstall(InstalledProduct p)
     {
         using var key = Registry.LocalMachine.CreateSubKey(UninstallKey, writable: true);
@@ -191,6 +194,9 @@ public sealed class SandboxSystem(Action<string> log) : ISystemActions
 {
     public List<string> Actions { get; } = new();
 
+    /// <summary>Angelegte geplante Aufgaben (fuer Tests auch vorbelegbar).</summary>
+    public HashSet<string> Tasks { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     private void Note(string text)
     {
         Actions.Add(text);
@@ -207,8 +213,9 @@ public sealed class SandboxSystem(Action<string> log) : ISystemActions
     public void AddFirewallRule(string name, int port, string program) => Note($"Firewall: {name}, Port {port}");
     public void RemoveFirewallRule(string name) => Note("Firewall entfernen: " + name);
     public void CreateShortcut(string linkPath, string target, string arguments, string description) => Note($"Verknüpfung: {linkPath} → {target} {arguments}".TrimEnd());
-    public void CreateDailyTask(string name, string exe, string arguments, string time) => Note($"Aufgabe: {name} täglich {time}: {exe} {arguments}");
+    public void CreateDailyTask(string name, string exe, string arguments, string time) { Tasks.Add(name); Note($"Aufgabe: {name} täglich {time}: {exe} {arguments}"); }
     public void DeleteTask(string name) => Note("Aufgabe entfernen: " + name);
+    public bool TaskExists(string name) => Tasks.Contains(name);
     public void RegisterUninstall(InstalledProduct product) => Note($"Apps und Features: {PdmPaths.ProductName} {product.Version}");
     public InstalledProduct? FindInstalled() => null;
 }
