@@ -1,0 +1,70 @@
+<Window x:Class="Pdm.Explorer.SearchDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PDM W+E – Erweiterte Suche" Width="720" SizeToContent="Height" MaxHeight="760" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Style="{StaticResource AppWindow}">
+    <StackPanel Margin="22">
+        <TextBlock Text="Erweiterte Suche" FontFamily="{StaticResource DisplayFont}" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,4" />
+        <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,14"
+                   Text="Gilt zusätzlich zu Suchtext, Projekt, Status, Art und Klasse. Texte: „enthält“, Groß-/Kleinschreibung egal. Leere Felder werden nicht beachtet. Mit „Ansicht speichern“ bleibt alles erhalten." />
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="110" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="24" />
+                <ColumnDefinition Width="110" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock Text="Kunde" VerticalAlignment="Center" />
+            <TextBox x:Name="CustomerBox" Grid.Column="1" Margin="0,3" />
+            <TextBlock Text="Index" Grid.Column="3" VerticalAlignment="Center" />
+            <TextBox x:Name="RevisionBox" Grid.Column="4" Margin="0,3" ToolTip="genau, z. B. 001" />
+            <TextBlock Text="Bearbeiter" Grid.Row="1" VerticalAlignment="Center" />
+            <TextBox x:Name="UserBox" Grid.Row="1" Grid.Column="1" Margin="0,3" ToolTip="angelegt, zuletzt eingecheckt, freigegeben oder ausgecheckt von" />
+            <TextBlock Text="CAD-System" Grid.Row="1" Grid.Column="3" VerticalAlignment="Center" />
+            <ComboBox x:Name="CadBox" Grid.Row="1" Grid.Column="4" Margin="0,3" DisplayMemberPath="Label" />
+            <TextBlock Text="Geändert" Grid.Row="2" VerticalAlignment="Center" />
+            <ComboBox x:Name="ChangedBox" Grid.Row="2" Grid.Column="1" Margin="0,3" DisplayMemberPath="Label" SelectionChanged="OnChangedMode" />
+            <StackPanel x:Name="RangePanel" Grid.Row="2" Grid.Column="3" Grid.ColumnSpan="2" Orientation="Horizontal" Visibility="Collapsed">
+                <TextBlock Text="von" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <DatePicker x:Name="FromBox" Width="125" Margin="0,3" />
+                <TextBlock Text="bis" VerticalAlignment="Center" Margin="10,0,6,0" />
+                <DatePicker x:Name="ToBox" Width="125" Margin="0,3" />
+            </StackPanel>
+        </Grid>
+
+        <DockPanel Margin="0,16,0,6">
+            <Button DockPanel.Dock="Right" Content="Bedingung hinzufügen" Click="OnAddCondition" Margin="0" />
+            <TextBlock Text="Feldbedingungen (alle müssen passen)" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </DockPanel>
+        <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,6"
+                   Text="Geprüft wird der Wert im PDM (Projekt, von Hand gepflegt), sonst der Wert in der Datei beim letzten Einchecken – z. B. Sachnummer, Benennung, Material." />
+        <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+            <ItemsControl x:Name="ConditionsList">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel Margin="0,2">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE711;" Click="OnRemoveCondition" ToolTip="Bedingung entfernen" Margin="6,0,0,0" />
+                            <ComboBox DockPanel.Dock="Left" Width="200" ItemsSource="{Binding Fields}" DisplayMemberPath="Label" SelectedItem="{Binding Field}" Margin="0,0,6,0" />
+                            <ComboBox DockPanel.Dock="Left" Width="130" ItemsSource="{Binding Ops}" DisplayMemberPath="Label" SelectedItem="{Binding Op}" Margin="0,0,6,0" />
+                            <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding NeedsValue}" />
+                        </DockPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <DockPanel Margin="0,18,0,0">
+            <Button DockPanel.Dock="Left" Content="Zurücksetzen" Click="OnReset" Margin="0" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Suchen" IsDefault="True" Click="Ok_Click" Style="{StaticResource PrimaryButton}" />
+                <Button Content="Abbrechen" IsCancel="True" Margin="0" />
+            </StackPanel>
+        </DockPanel>
+    </StackPanel>
+</Window>

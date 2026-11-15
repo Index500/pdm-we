@@ -1050,11 +1050,91 @@ namespace Pdm.Server.Data.Migrations
                     b.ToTable("relations", (string)null);
                 });
 
+            modelBuilder.Entity("Pdm.Server.Data.ReleasePackage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AssignedTo")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("ChangeNote")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime?>("ClosedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ClosedBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("Status");
+
+                    b.ToTable("release_packages", (string)null);
+                });
+
+            modelBuilder.Entity("Pdm.Server.Data.ReleasePackageItem", b =>
+                {
+                    b.Property<Guid>("PackageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("PackageId", "DocumentId");
+
+                    b.HasIndex("DocumentId");
+
+                    b.ToTable("release_package_items", (string)null);
+                });
+
             modelBuilder.Entity("Pdm.Server.Data.SavedView", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Advanced")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
 
                     b.Property<Guid?>("ClassId")
                         .HasColumnType("uuid");
@@ -1387,6 +1467,23 @@ namespace Pdm.Server.Data.Migrations
                     b.Navigation("TargetDocument");
                 });
 
+            modelBuilder.Entity("Pdm.Server.Data.ReleasePackageItem", b =>
+                {
+                    b.HasOne("Pdm.Server.Data.Document", "Document")
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Pdm.Server.Data.ReleasePackage", null)
+                        .WithMany("Items")
+                        .HasForeignKey("PackageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Document");
+                });
+
             modelBuilder.Entity("Pdm.Server.Data.StructureItem", b =>
                 {
                     b.HasOne("Pdm.Server.Data.Article", "ChildArticle")
@@ -1463,6 +1560,11 @@ namespace Pdm.Server.Data.Migrations
                     b.Navigation("Sheets");
 
                     b.Navigation("Structure");
+                });
+
+            modelBuilder.Entity("Pdm.Server.Data.ReleasePackage", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("Pdm.Server.Data.WorkTask", b =>

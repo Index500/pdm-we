@@ -53,7 +53,8 @@ public sealed class LifecycleService(PdmDbContext db, TimeProvider time, Microso
         if (ids.Count == 0) throw PdmException.BadRequest("Keine Dokumente angegeben.");
         if (!Transitions.TryGetValue(request.Action, out var transition)) throw PdmException.BadRequest("Unbekannte Aktion.");
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // eigene Transaktion, ausser der Aufrufer (z. B. Freigabepaket) hat schon eine offen
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var docs = await db.Documents.Where(d => ids.Contains(d.Id)).ToListAsync(ct);
         var notFound = ids.Except(docs.Select(d => d.Id)).ToList();
         if (notFound.Count > 0) throw PdmException.NotFound($"{notFound.Count} Dokument(e) nicht gefunden.");
@@ -135,7 +136,7 @@ public sealed class LifecycleService(PdmDbContext db, TimeProvider time, Microso
         if (request.Action == LifecycleAction.Release) await erpOutbox.EnqueueForReleaseAsync(docs, ct);
 
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
         return docs;
     }
 

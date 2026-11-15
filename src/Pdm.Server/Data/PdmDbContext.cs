@@ -26,6 +26,10 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
     public DbSet<Collection> Collections => Set<Collection>();
     public DbSet<CollectionItem> CollectionItems => Set<CollectionItem>();
     public DbSet<WorkTask> Tasks => Set<WorkTask>();
+
+    public DbSet<ReleasePackage> Packages => Set<ReleasePackage>();
+
+    public DbSet<ReleasePackageItem> PackageItems => Set<ReleasePackageItem>();
     public DbSet<WorkTaskDocument> TaskDocuments => Set<WorkTaskDocument>();
 
     public DbSet<Job> Jobs => Set<Job>();
@@ -192,6 +196,7 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.Property(x => x.State).HasConversion<string>().HasMaxLength(16);
             e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(16);
             e.Property(x => x.HiddenColumns).HasMaxLength(512);
+            e.Property(x => x.Advanced).HasMaxLength(4000);
         });
 
         b.Entity<Collection>(e =>
@@ -243,6 +248,31 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
         {
             e.ToTable("task_documents");
             e.HasKey(x => new { x.TaskId, x.DocumentId });
+            e.HasIndex(x => x.DocumentId);
+            e.HasOne(x => x.Document).WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<ReleasePackage>(e =>
+        {
+            e.ToTable("release_packages");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(32).IsRequired();
+            e.HasIndex(x => x.Number).IsUnique();
+            e.Property(x => x.Title).HasMaxLength(200).IsRequired();
+            e.Property(x => x.ChangeNote).HasMaxLength(2000);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
+            e.HasIndex(x => x.Status);
+            e.Property(x => x.CreatedBy).HasMaxLength(128);
+            e.Property(x => x.AssignedTo).HasMaxLength(128);
+            e.Property(x => x.ClosedBy).HasMaxLength(128);
+            e.Property(x => x.Comment).HasMaxLength(2000);
+            e.HasMany(x => x.Items).WithOne().HasForeignKey(i => i.PackageId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<ReleasePackageItem>(e =>
+        {
+            e.ToTable("release_package_items");
+            e.HasKey(x => new { x.PackageId, x.DocumentId });
             e.HasIndex(x => x.DocumentId);
             e.HasOne(x => x.Document).WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
         });

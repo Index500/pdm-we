@@ -662,7 +662,7 @@ public sealed record ServerInfo(string Product, string Version, int ApiLevel, st
 /// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
 public static class PdmApiInfo
 {
-    public const int ApiLevel = 18;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11), 11: Arbeitsbereich, Hinweise (E13), 12: HiCAD-Plugin, Blattfelder (E7), 13: Indextabelle (Aenderungstext je Index), 14: HiCAD-Szenenteile als Artikel, 15: mehrstufige HiCAD-Stueckliste, 16: Papierkorb, 17: Umbenennen/Verschieben, 18: Kopieren
+    public const int ApiLevel = 20;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11), 11: Arbeitsbereich, Hinweise (E13), 12: HiCAD-Plugin, Blattfelder (E7), 13: Indextabelle (Aenderungstext je Index), 14: HiCAD-Szenenteile als Artikel, 15: mehrstufige HiCAD-Stueckliste, 16: Papierkorb, 17: Umbenennen/Verschieben, 18: Kopieren, 19: erweiterte Suche, 20: Freigabepakete, 19: erweiterte Suche
 }
 
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>
@@ -721,10 +721,11 @@ public sealed record ViewInfo(
     Guid? ClassId,
     Guid? ProjectId,
     bool LockedOnly,
-    IReadOnlyList<string> HiddenColumns);
+    IReadOnlyList<string> HiddenColumns,
+    SearchCriteria? Advanced = null);
 
 public sealed record ViewSaveRequest(Guid? Id, string Name, bool Shared, string? Query, LifecycleState? State, DocumentKind? Kind, Guid? ClassId,
-    Guid? ProjectId, bool LockedOnly, IReadOnlyList<string>? HiddenColumns);
+    Guid? ProjectId, bool LockedOnly, IReadOnlyList<string>? HiddenColumns, SearchCriteria? Advanced = null);
 
 /// <summary>Mappe (E11): freie Sammlung von Dokumenten quer zu den Projekten, z. B. "Wiederholteile".</summary>
 public sealed record CollectionInfo(Guid Id, string Name, string? Description, bool Shared, string Owner, int Count);
@@ -735,7 +736,7 @@ public sealed record CollectionItemsRequest(IReadOnlyList<Guid> DocumentIds);
 
 /// <summary>Suchfilter einer Ansicht bzw. Mappe (Client-Seite).</summary>
 public sealed record DocumentFilter(string? Query = null, Guid? ProjectId = null, LifecycleState? State = null, DocumentKind? Kind = null,
-    Guid? ClassId = null, Guid? CollectionId = null, bool LockedOnly = false, int Take = 500);
+    Guid? ClassId = null, Guid? CollectionId = null, bool LockedOnly = false, int Take = 500, SearchCriteria? Advanced = null, string? Folder = null);
 
 // ------------------------------------------------------------------ Rollen und Aufgaben (Erweiterung E12)
 
@@ -905,3 +906,70 @@ public sealed record CopyPlan(IReadOnlyList<CopySource> Files);
 public sealed record PathsRequest(IReadOnlyList<string> Paths);
 
 public sealed record PathsResponse(IReadOnlyList<string> Existing);
+
+// ------------------------------------------------------------------ Erweiterte Suche
+
+public enum FieldOp { Contains, Equals, StartsWith, Empty, NotEmpty }
+
+/// <summary>Bedingung auf ein PDM-Feld (Schluessel wie in der Feldliste, z. B. "kunde", "werkstoff"); Wert = PDM-Wert, sonst Wert aus der Datei.</summary>
+public sealed record FieldCondition(string Key, FieldOp Op, string? Value = null);
+
+/// <summary>
+/// Erweiterte Suchkriterien (zusaetzlich zu Suchtext, Status, Art, Klasse). Texte: enthaelt, Gross-/Kleinschreibung egal.
+/// <see cref="User"/>: angelegt, zuletzt eingecheckt, freigegeben oder ausgecheckt von. Geaendert = neueste Version.
+/// <see cref="ChangedWithinDays"/> ist fuer gespeicherte Ansichten gedacht ("letzte 7 Tage"), sonst Von/Bis.
+/// </summary>
+public sealed record SearchCriteria(
+    string? Revision = null,
+    string? Customer = null,
+    string? User = null,
+    CadSystem? CadSystem = null,
+    int? ChangedWithinDays = null,
+    DateTime? ChangedFrom = null,
+    DateTime? ChangedTo = null,
+    IReadOnlyList<FieldCondition>? Conditions = null)
+{
+    public bool IsEmpty => string.IsNullOrWhiteSpace(Revision) && string.IsNullOrWhiteSpace(Customer) && string.IsNullOrWhiteSpace(User)
+                           && CadSystem is null && ChangedWithinDays is null && ChangedFrom is null && ChangedTo is null && (Conditions is null || Conditions.Count == 0);
+}
+
+/// <summary>Feldwerte (Dokumentebene) fuer die Liste bzw. den Export.</summary>
+public sealed record FieldValuesRequest(IReadOnlyList<Guid> DocumentIds);
+
+public sealed record DocumentFieldValues(Guid DocumentId, IReadOnlyDictionary<string, string> Values);
+
+// ------------------------------------------------------------------ Freigabepakete
+
+public enum PackageStatus { InReview, Released, Rejected, Withdrawn }
+
+/// <summary>Was ein Paket aus diesen Dokumenten braucht: die Dokumente selbst, fehlende Teile und Zeichnungen, Hindernisse.</summary>
+public sealed record PackagePlanRequest(IReadOnlyList<Guid> DocumentIds);
+
+/// <summary>
+/// Ein Dokument des Paketvorschlags. <see cref="Requested"/>: vom Anwender gewaehlt; sonst vorgeschlagen mit <see cref="Reason"/>
+/// (z. B. "Teil von 25031.iam", "Zeichnung zu Blech.ipt"). <see cref="Problem"/>: so nicht freigebbar (bleibt trotzdem sichtbar).
+/// </summary>
+public sealed record PackageCandidate(DocumentSummary Document, bool Requested, string? Reason, string? Problem);
+
+/// <summary>Vorschlag; <see cref="Problems"/> muessen vor dem Absenden behoben werden (z. B. neu einchecken, Sperre aufheben).</summary>
+public sealed record PackagePlan(IReadOnlyList<PackageCandidate> Candidates, IReadOnlyList<string> Problems);
+
+/// <summary>Paket anlegen und zur Pruefung geben. <see cref="AssignTo"/> wie bei „Zur Prüfung“ (leer = alle Pruefer).</summary>
+public sealed record PackageCreateRequest(string Title, IReadOnlyList<Guid> DocumentIds, string? ChangeNote = null, string? AssignTo = null, string? Comment = null);
+
+/// <summary>Freigeben, zurueckweisen oder zurueckziehen - mit Kommentar.</summary>
+public sealed record PackageActionRequest(string? Comment = null);
+
+public sealed record PackageInfo(
+    Guid Id,
+    string Number,
+    string Title,
+    string? ChangeNote,
+    PackageStatus Status,
+    string CreatedBy,
+    DateTime CreatedAtUtc,
+    string? AssignedTo,
+    string? ClosedBy,
+    DateTime? ClosedAtUtc,
+    string? Comment,
+    IReadOnlyList<DocumentSummary> Documents);

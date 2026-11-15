@@ -1,0 +1,52 @@
+<Window x:Class="Pdm.Explorer.PackagesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PDM W+E – Freigabepakete" Width="1150" Height="680" WindowStartupLocation="CenterOwner"
+        Style="{StaticResource AppWindow}">
+    <DockPanel Margin="16">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <CheckBox x:Name="AllBox" Content="auch abgeschlossene" VerticalAlignment="Center" Margin="0,0,12,0" Click="OnRefresh" />
+                <Button Content="Aktualisieren" Click="OnRefresh" Margin="0,0,6,0" />
+                <Button x:Name="ReleaseButton" Content="Freigeben" Click="OnRelease" IsEnabled="False" Style="{StaticResource PrimaryButton}" Margin="0,0,6,0" />
+                <Button x:Name="RejectButton" Content="Zurückweisen …" Click="OnReject" IsEnabled="False" Margin="0,0,6,0" />
+                <Button x:Name="WithdrawButton" Content="Zurückziehen" Click="OnWithdraw" IsEnabled="False" Margin="0" />
+            </StackPanel>
+            <TextBlock x:Name="Summary" VerticalAlignment="Center" FontFamily="{StaticResource DisplayFont}" FontSize="15" FontWeight="SemiBold" />
+        </DockPanel>
+        <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" Style="{StaticResource Hint}" TextWrapping="Wrap"
+                   Text="Freigeben und Zurückweisen gelten für alle Dokumente des Pakets auf einmal (Prüfer). Zurückziehen kann, wer das Paket angelegt hat. Wird ein Dokument einzeln bearbeitet, lässt sich das Paket nicht mehr als Ganzes freigeben." />
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="8" />
+                <RowDefinition Height="1.2*" />
+            </Grid.RowDefinitions>
+            <DataGrid x:Name="PackagesGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" SelectionChanged="OnSelectionChanged"
+                      HeadersVisibility="Column" GridLinesVisibility="Horizontal">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Paket" Binding="{Binding Number}" Width="80" />
+                    <DataGridTextColumn Header="Titel" Binding="{Binding Title}" Width="2*" />
+                    <DataGridTextColumn Header="Status" Binding="{Binding StatusText}" Width="110" />
+                    <DataGridTextColumn Header="Dok." Binding="{Binding Info.Documents.Count}" Width="45" />
+                    <DataGridTextColumn Header="Änderung" Binding="{Binding Info.ChangeNote}" Width="1.5*" />
+                    <DataGridTextColumn Header="von" Binding="{Binding CreatedBy}" Width="90" />
+                    <DataGridTextColumn Header="am" Binding="{Binding Info.CreatedAtUtc, Converter={StaticResource LocalTime}}" Width="115" />
+                    <DataGridTextColumn Header="Prüfer" Binding="{Binding AssignedTo}" Width="90" />
+                    <DataGridTextColumn Header="Abschluss" Binding="{Binding Closed}" Width="1.5*" />
+                </DataGrid.Columns>
+            </DataGrid>
+            <DataGrid x:Name="DocumentsGrid" Grid.Row="2" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Nummer" Binding="{Binding Number}" Width="80" />
+                    <DataGridTextColumn Header="Datei" Binding="{Binding FileName}" Width="1.6*" />
+                    <DataGridTextColumn Header="Ordner" Binding="{Binding FolderPath}" Width="1.6*" />
+                    <DataGridTextColumn Header="Art" Binding="{Binding Kind, Converter={StaticResource DocKind}}" Width="85" />
+                    <DataGridTextColumn Header="Status" Binding="{Binding State, Converter={StaticResource StateText}}" Width="100" />
+                    <DataGridTextColumn Header="Index" Binding="{Binding Revision}" Width="55" />
+                    <DataGridTextColumn Header="Version" Binding="{Binding LatestVersion}" Width="60" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </Grid>
+    </DockPanel>
+</Window>

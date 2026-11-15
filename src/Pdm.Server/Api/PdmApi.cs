@@ -44,38 +44,27 @@ public static class PdmApi
 
         // ---------------------------------------------------------------- Dokumente
         api.MapGet("/documents", async (string? q, string? folder, Guid? projectId, int? take, string? state, string? kind, Guid? classId,
-            Guid? collectionId, bool? lockedOnly, PdmDbContext db, FieldService fields, CancellationToken ct) =>
+            Guid? collectionId, bool? lockedOnly, SearchService search, CancellationToken ct) =>
         {
-            var query = db.Documents.AsNoTracking().Include(d => d.Project).Include(d => d.Article).Include(d => d.Class).AsQueryable();
-            if (projectId is not null) query = query.Where(d => d.ProjectId == projectId);
-            // Filter fuer Ansichten (E11)
+            LifecycleState? s = null;
+            DocumentKind? k = null;
             if (state is not null)
             {
-                if (!Enum.TryParse<LifecycleState>(state, true, out var s)) throw PdmException.BadRequest($"Unbekannter Status '{state}'.");
-                query = query.Where(d => d.State == s);
+                if (!Enum.TryParse<LifecycleState>(state, true, out var sv)) throw PdmException.BadRequest($"Unbekannter Status '{state}'.");
+                s = sv;
             }
             if (kind is not null)
             {
-                if (!Enum.TryParse<DocumentKind>(kind, true, out var k)) throw PdmException.BadRequest($"Unbekannte Art '{kind}'.");
-                query = query.Where(d => d.Kind == k);
+                if (!Enum.TryParse<DocumentKind>(kind, true, out var kv)) throw PdmException.BadRequest($"Unbekannte Art '{kind}'.");
+                k = kv;
             }
-            if (classId is not null) query = query.Where(d => d.ClassId == classId);
-            if (collectionId is not null) query = query.Where(d => db.CollectionItems.Any(i => i.CollectionId == collectionId && i.DocumentId == d.Id));
-            if (lockedOnly == true) query = query.Where(d => d.LockedBy != null);
-            if (!string.IsNullOrWhiteSpace(q))
-            {
-                var term = q.Trim().ToUpperInvariant();
-                query = query.Where(d => d.PathKey.Contains(term) || d.Number.Contains(term) || (d.Article != null && d.Article.Number.Contains(term)));
-            }
-            if (!string.IsNullOrWhiteSpace(folder))
-            {
-                var prefix = (Document.NormalizeFolder(folder) + "/").ToUpperInvariant();
-                query = query.Where(d => d.PathKey.StartsWith(prefix));
-            }
-            var docs = await query.OrderBy(d => d.FolderPath).ThenBy(d => d.FileName).Take(Math.Clamp(take ?? 200, 1, 1000)).ToListAsync(ct);
-            var hints = await HintService.ComputeAsync(db, fields, docs, ct);                    // E13: ⚠ in der Liste
-            return docs.Select(d => ToSummary(d) with { Hints = hints.GetValueOrDefault(d.Id) }).ToList();
+            return await search.SearchAsync(new DocumentFilter(q, projectId, s, k, classId, collectionId, lockedOnly == true, take ?? 200, Folder: folder), ct);
         });
+
+        // Erweiterte Suche: dieselben Filter plus Index, Kunde, Bearbeiter, Aenderungsdatum und Feldbedingungen
+        api.MapPost("/documents/search", (DocumentFilter filter, SearchService search, CancellationToken ct) => search.SearchAsync(filter, ct));
+
+        api.MapPost("/documents/field-values", (FieldValuesRequest req, SearchService search, CancellationToken ct) => search.FieldValuesAsync(req, ct));
 
         api.MapGet("/documents/{id:guid}", async (Guid id, PdmDbContext db, FieldService fields, CancellationToken ct) =>
         {
@@ -383,6 +372,40 @@ public static class PdmApi
         api.MapPost("/documents/copy-plan", (CopyPlanRequest req, CopyService svc, CancellationToken ct) => svc.PlanAsync(req, ct));
 
         api.MapPost("/documents/paths-exist", (PathsRequest req, CopyService svc, CancellationToken ct) => svc.ExistingAsync(req, ct));
+
+        // ---------------------------------------------------------------- Freigabepakete
+        api.MapPost("/packages/plan", (PackagePlanRequest req, PackageService svc, CancellationToken ct) => svc.PlanAsync(req, ct));
+
+        api.MapPost("/packages", async (PackageCreateRequest req, PackageService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer, "Freigabepaket anlegen", ct);
+            if (req.AssignTo is { Length: > 0 } assignTo)
+            {
+                var reviewer = (await users.ListAsync(ct)).FirstOrDefault(u => string.Equals(u.Login, assignTo.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (reviewer is null || !reviewer.Has(PdmRole.Reviewer)) throw PdmException.BadRequest($"{assignTo} ist kein aktiver Prüfer.");
+                req = req with { AssignTo = reviewer.Login };
+            }
+            return await svc.CreateAsync(req, UserName(user), ct);
+        });
+
+        api.MapGet("/packages", (bool? all, PackageService svc, CancellationToken ct) => svc.ListAsync(all == true, ct));
+
+        api.MapGet("/packages/{id:guid}", (Guid id, PackageService svc, CancellationToken ct) => svc.GetAsync(id, ct));
+
+        api.MapPost("/packages/{id:guid}/release", async (Guid id, PackageActionRequest req, PackageService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Reviewer, "Freigeben", ct);
+            return await svc.ReleaseAsync(id, req.Comment, UserName(user), ct);
+        });
+
+        api.MapPost("/packages/{id:guid}/reject", async (Guid id, PackageActionRequest req, PackageService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Reviewer, "Zurückweisen", ct);
+            return await svc.RejectAsync(id, req.Comment, UserName(user), ct);
+        });
+
+        api.MapPost("/packages/{id:guid}/withdraw", async (Guid id, PackageActionRequest req, PackageService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+            await svc.WithdrawAsync(id, req.Comment, await users.RequireAsync(user, PdmRole.Designer, "Paket zurückziehen", ct), ct));
 
         // ---------------------------------------------------------------- Artikel (E8)
         api.MapGet("/articles", (string? q, Guid? projectId, int? take, ArticleService svc, CancellationToken ct) =>

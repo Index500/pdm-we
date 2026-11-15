@@ -70,6 +70,8 @@ builder.Services.AddScoped<LifecycleService>();
 builder.Services.AddScoped<TrashService>();
 builder.Services.AddScoped<RenameService>();
 builder.Services.AddScoped<CopyService>();
+builder.Services.AddScoped<SearchService>();
+builder.Services.AddScoped<PackageService>();
 builder.Services.AddScoped<ProjectService>();
 builder.Services.AddScoped<FieldService>();
 builder.Services.AddScoped<BackupService>();

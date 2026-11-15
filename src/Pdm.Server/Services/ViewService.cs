@@ -45,6 +45,8 @@ public sealed class ViewService(PdmDbContext db, TimeProvider time, ILogger<View
         view.ProjectId = request.ProjectId;
         view.LockedOnly = request.LockedOnly;
         view.HiddenColumns = request.HiddenColumns is { Count: > 0 } h ? string.Join(";", h) : null;
+        view.Advanced = request.Advanced is { IsEmpty: false } a ? System.Text.Json.JsonSerializer.Serialize(a) : null;
+        if (view.Advanced is { Length: > 4000 }) throw PdmException.BadRequest("Zu viele Suchbedingungen für eine Ansicht.");
         await db.SaveChangesAsync(ct);
         return ToInfo(view);
     }
@@ -61,7 +63,14 @@ public sealed class ViewService(PdmDbContext db, TimeProvider time, ILogger<View
         (user.Roles & PdmRole.Admin) != 0 || (!view.Shared && UserService.Key(view.Owner) == user.LoginKey);
 
     private static ViewInfo ToInfo(SavedView v) => new(v.Id, v.Name, v.Shared, v.Owner, v.Query, v.State, v.Kind, v.ClassId, v.ProjectId, v.LockedOnly,
-        (v.HiddenColumns ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries));
+        (v.HiddenColumns ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries), Advanced(v.Advanced));
+
+    private static SearchCriteria? Advanced(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try { return System.Text.Json.JsonSerializer.Deserialize<SearchCriteria>(json); }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
 
     /// <summary>Vorbelegung (einmalig, wenn es noch keine Ansicht gibt): "Offene Freigaben" fuer alle.</summary>
     public async Task EnsureDefaultsAsync(CancellationToken ct)

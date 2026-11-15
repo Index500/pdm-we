@@ -77,6 +77,8 @@
                 <Button Style="{StaticResource ToolButton}" Tag="&#xE785;" Content="Sperre aufheben" Command="{Binding UnlockCommand}" />
                 <Rectangle Style="{StaticResource ToolSeparator}" />
                 <Button Style="{StaticResource ToolButton}" Tag="&#xE724;" Content="Zur Prüfung" Command="{Binding SubmitCommand}" />
+                <Button Style="{StaticResource ToolButton}" Tag="&#xE7B8;" Content="Freigabepaket …" Command="{Binding CreatePackageCommand}"
+                        ToolTip="Auswahl mit fehlenden Teilen und Zeichnungen als ein Paket zur Prüfung geben – wird zusammen freigegeben oder zurückgewiesen" />
                 <Button Style="{StaticResource ToolButton}" Tag="&#xE7A7;" Content="Zurückweisen" Command="{Binding RejectCommand}" />
                 <Button Style="{StaticResource ToolButton}" Tag="&#xE73E;" Content="Freigeben" Command="{Binding ReleaseCommand}"
                         ToolTip="Vergibt den nächsten Index. Baugruppen nur mit freigegebenen Teilen (Teile mit auswählen)." />
@@ -128,6 +130,8 @@
                         ToolTip="Alle Ableitungsaufträge: wartend, laufend, fertig, Fehler" />
                 <Button Style="{StaticResource ToolButton}" Tag="&#xE8AB;" Content="ERP-Übergabe" Command="{Binding ShowErpOutboxCommand}"
                         ToolTip="Übergabe freigegebener Artikel ans ERP: wartend, übergeben, aufgegeben" />
+                <Button Style="{StaticResource ToolButton}" Tag="&#xE7B8;" Content="Pakete" Command="{Binding ShowPackagesCommand}"
+                        ToolTip="Freigabepakete: offene prüfen, freigeben, zurückweisen; abgeschlossene ansehen" />
                 <Button Style="{StaticResource ToolButton}" Tag="&#xE74D;" Content="Papierkorb" Command="{Binding ShowTrashCommand}"
                         ToolTip="Gelöschte Dokumente ansehen und wiederherstellen" />
             </WrapPanel>
@@ -260,8 +264,19 @@
                             <ComboBox ItemsSource="{Binding KindOptions}" SelectedItem="{Binding KindFilter}" Width="125" Margin="0,0,6,4" />
                             <ComboBox ItemsSource="{Binding ClassOptions}" SelectedItem="{Binding ClassFilter}" Width="135" Margin="0,0,10,4" />
                             <CheckBox Content="nur ausgecheckte" IsChecked="{Binding LockedOnly}" VerticalAlignment="Center" Margin="0,0,10,4" />
-                            <Button x:Name="ColumnsButton" Style="{StaticResource ToolButton}" Tag="&#xE8A9;" Content="Spalten" Click="ColumnsButton_Click" Margin="0,0,0,4" />
+                            <Button Style="{StaticResource ToolButton}" Tag="&#xE71C;" Content="Erweitert …" Command="{Binding AdvancedSearchCommand}" Margin="0,0,6,4"
+                                    ToolTip="Nach Kunde, Index, Bearbeiter, Änderungsdatum und PDM-Feldern (Sachnummer, Benennung, Material …) suchen" />
+                            <Button x:Name="ColumnsButton" Style="{StaticResource ToolButton}" Tag="&#xE8A9;" Content="Spalten" Click="ColumnsButton_Click" Margin="0,0,6,4" />
+                            <Button Style="{StaticResource ToolButton}" Tag="&#xE9F9;" Content="Excel" Command="{Binding ExportListCommand}" Margin="0,0,0,4"
+                                    ToolTip="Trefferliste mit allen PDM-Feldern als Excel-Datei speichern" />
                         </WrapPanel>
+                        <Border DockPanel.Dock="Top" Background="{StaticResource Bg}" BorderBrush="{StaticResource Border}" BorderThickness="1" CornerRadius="5"
+                                Padding="10,4" Margin="0,0,0,8" Visibility="{Binding HasAdvanced, Converter={StaticResource BoolToVisibility}}">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE711;" Command="{Binding ClearAdvancedCommand}" ToolTip="Erweiterte Suche aufheben" Margin="6,0,0,0" />
+                                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap"><Run Text="Erweitert: " FontWeight="SemiBold" /><Run Text="{Binding AdvancedText, Mode=OneWay}" /></TextBlock>
+                            </DockPanel>
+                        </Border>
                         <DataGrid x:Name="DocumentsGrid" ItemsSource="{Binding Documents}" SelectedItem="{Binding Selected}"
                                   SelectionMode="Extended" SelectionChanged="DocumentsGrid_SelectionChanged" RowHeight="54">
                             <DataGrid.Columns>

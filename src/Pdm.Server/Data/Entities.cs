@@ -515,6 +515,9 @@ public sealed class SavedView
 
     /// <summary>Ausgeblendete Spalten, durch ";" getrennt.</summary>
     public string? HiddenColumns { get; set; }
+
+    /// <summary>Erweiterte Suchkriterien als JSON (<see cref="SearchCriteria"/>), null = keine.</summary>
+    public string? Advanced { get; set; }
 }
 
 /// <summary>Mappe (E11): freie Sammlung von Dokumenten.</summary>
@@ -671,4 +674,48 @@ public sealed class ErpOutboxEntry
     public DateTime? SentAtUtc { get; set; }
 
     public string? LastError { get; set; }
+}
+
+/// <summary>
+/// Freigabepaket: mehrere Dokumente, die zusammen geprueft und freigegeben werden (z. B. Baugruppe mit Teilen und Zeichnungen),
+/// mit gemeinsamem Titel und Aenderungstext. Nummer P000001 ...
+/// </summary>
+public sealed class ReleasePackage
+{
+    public Guid Id { get; set; }
+
+    public string Number { get; set; } = "";
+
+    public string Title { get; set; } = "";
+
+    public string? ChangeNote { get; set; }
+
+    public PackageStatus Status { get; set; } = PackageStatus.InReview;
+
+    public string CreatedBy { get; set; } = "";
+
+    public DateTime CreatedAtUtc { get; set; }
+
+    public string? AssignedTo { get; set; }
+
+    public string? ClosedBy { get; set; }
+
+    public DateTime? ClosedAtUtc { get; set; }
+
+    /// <summary>Kommentar beim Absenden bzw. beim Abschluss (Freigabe, Zurueckweisen, Zurueckziehen).</summary>
+    public string? Comment { get; set; }
+
+    public List<ReleasePackageItem> Items { get; set; } = new();
+}
+
+public sealed class ReleasePackageItem
+{
+    public Guid PackageId { get; set; }
+
+    public Guid DocumentId { get; set; }
+
+    public Document? Document { get; set; }
+
+    /// <summary>Version beim Absenden.</summary>
+    public int Version { get; set; }
 }

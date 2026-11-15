@@ -155,6 +155,7 @@ public sealed class TrashService(PdmDbContext db, TimeProvider time)
                 || (r.SourceArticleId != null && articleIds.Contains(r.SourceArticleId.Value)))
             .ExecuteDeleteAsync(ct);
         await db.TaskDocuments.Where(t => ids.Contains(t.DocumentId)).ExecuteDeleteAsync(ct);
+        await db.PackageItems.Where(p => ids.Contains(p.DocumentId)).ExecuteDeleteAsync(ct);
         await db.CollectionItems.Where(c => ids.Contains(c.DocumentId)).ExecuteDeleteAsync(ct);
         await db.StructureItems.Where(s => versionIds.Contains(s.ParentVersionId)).ExecuteDeleteAsync(ct);
         await db.VersionReferences.Where(r => versionIds.Contains(r.ParentVersionId)).ExecuteDeleteAsync(ct);

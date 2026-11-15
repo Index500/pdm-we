@@ -70,6 +70,40 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
     }
 
     /// <summary>
+    /// Feldwerte auf Dokumentebene fuer Suche und Export: der PDM-Wert (Projekt, von Hand, PDM), sonst der Wert in der Datei
+    /// beim letzten Check-in. Dokumente brauchen Projekt und Klasse (Include). Leere Werte fehlen im Ergebnis.
+    /// </summary>
+    public async Task<Dictionary<Guid, Dictionary<string, string>>> ValuesAsync(IReadOnlyList<Document> docs, CancellationToken ct)
+    {
+        var result = new Dictionary<Guid, Dictionary<string, string>>();
+        if (docs.Count == 0) return result;
+        var ids = docs.Select(d => d.Id).ToList();
+        var props = new Dictionary<Guid, Dictionary<string, string>>();
+        foreach (var chunk in ids.Chunk(500))
+        {
+            var part = await db.DocumentVersions.AsNoTracking()
+                .Where(v => chunk.Contains(v.DocumentId))
+                .Join(db.Documents, v => v.DocumentId, d => d.Id, (v, d) => new { v.DocumentId, v.VersionNumber, d.LatestVersion, v.Properties })
+                .Where(x => x.VersionNumber == x.LatestVersion)
+                .ToListAsync(ct);
+            foreach (var x in part) props[x.DocumentId] = x.Properties;
+        }
+        var defs = (await DefinitionsAsync(ct)).Where(d => d.Level != FieldLevel.Sheet).ToList();
+        foreach (var doc in docs)
+        {
+            var fileProps = props.GetValueOrDefault(doc.Id) ?? new Dictionary<string, string>();
+            var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var def in defs.Where(d => d.ClassId is null || d.ClassId == doc.ClassId))
+            {
+                var value = Resolve(def, doc, NextRevision).Value ?? FileValue(def, doc.CadSystem, fileProps);
+                if (!string.IsNullOrWhiteSpace(value)) values[def.Key] = value.Trim();
+            }
+            result[doc.Id] = values;
+        }
+        return result;
+    }
+
+    /// <summary>
     /// Dokumente, bei denen ein gepflegter PDM-Wert (aus Projekt oder von Hand) nicht in der Datei steht (E13, ⚠ in der Liste).
     /// Werte aus dem PDM selbst (Konstrukteur, Index ...) zaehlen hier nicht, sonst traegt fast jedes Dokument ein ⚠.
     /// </summary>

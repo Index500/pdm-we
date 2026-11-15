@@ -52,6 +52,15 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private FilterOption? _classFilter;
     [ObservableProperty] private bool _lockedOnly;
 
+    /// <summary>Erweiterte Suchkriterien (Dialog „Erweitert …“), Teil der Ansicht.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(AdvancedText), nameof(HasAdvanced))] private SearchCriteria? _advanced;
+
+    private IReadOnlyList<FieldDefinitionInfo> _fieldDefinitions = [];
+
+    public string AdvancedText => SearchDialog.Describe(Advanced, _fieldDefinitions);
+
+    public bool HasAdvanced => Advanced is { IsEmpty: false };
+
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(DeleteViewCommand))]
     private FilterOption? _selectedView;
@@ -230,7 +239,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var keepId = Selected?.Id;
         var filter = new DocumentFilter(Query, SelectedProject?.Project?.Id, StateFilter?.Value as LifecycleState?, KindFilter?.Value as DocumentKind?,
-            (ClassFilter?.Value as ClassInfo)?.Id, SidebarTab == 2 ? SelectedCollection?.Id : null, LockedOnly);
+            (ClassFilter?.Value as ClassInfo)?.Id, SidebarTab == 2 ? SelectedCollection?.Id : null, LockedOnly, Advanced: Advanced);
         var result = await _client.SearchAsync(filter);
         var articles = await _client.SearchArticlesAsync(Query, SelectedProject?.Project?.Id);
         Articles.Clear();
@@ -534,6 +543,63 @@ public sealed partial class MainViewModel : ObservableObject
     private static string Describe(IReadOnlyList<DocumentSummary> docs) =>
         string.Join(", ", docs.Take(4).Select(d => $"{d.Number} {d.FileName}")) + (docs.Count > 4 ? $" und {docs.Count - 4} weitere" : "");
 
+    // ------------------------------------------------------------------ Freigabepakete
+
+    private bool CanPackage() => Can(PdmRole.Designer) && _selection.Count > 0 && _selection.Any(d => d.State == LifecycleState.InWork);
+
+    /// <summary>
+    /// Paket aus der Auswahl: Vorschlag vom Server (fehlende Teile, Zeichnungen, Hindernisse), Dialog, dann wie „Zur Prüfung“
+    /// Index und Felder in die Dateien schreiben und das Paket anlegen.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanPackage))]
+    private Task CreatePackageAsync() => RunAsync("Stelle das Freigabepaket zusammen ...", async () =>
+    {
+        var plan = await _client.GetPackagePlanAsync(_selection.Select(d => d.Id));
+        var reviewers = (await _client.GetUsersAsync()).Where(u => u.Has(PdmRole.Reviewer)).ToList();
+        var dialog = new PackageDialog(plan, reviewers, Me?.Login ?? "") { Owner = Application.Current.MainWindow };
+        if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
+        var docs = dialog.Documents;
+        var ids = docs.Select(d => d.Id).ToList();
+
+        var transferPlans = await _client.GetTransferPlanAsync(ids, forSubmit: true, changeNote: dialog.ChangeNote);
+        var todo = transferPlans.Where(p => p.Allowed && p.Values.Count > 0).ToList();
+        var written = 0;
+        if (todo.Count > 0)
+        {
+            var progress = new Progress<string>(m => Status = m);
+            var transfer = await Task.Run(() => FieldTransfer.RunAsync(_client, todo, progress: progress));
+            written = transfer.Written;
+            var failed = transfer.Outcomes.Where(o => !o.Written).ToList();
+            if (failed.Count > 0 && MessageBox.Show(
+                    "Bei diesen Dateien konnten Index und Felder nicht in den Schriftkopf geschrieben werden:\n\n"
+                    + string.Join("\n", failed.Select(f => $"{f.Number} {f.FileName}: {f.Message}")) + "\n\nTrotzdem zur Prüfung geben?",
+                    "PDM W+E – Freigabepaket", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            {
+                await SearchCoreAsync();
+                Status = "Paket nicht angelegt.";
+                return;
+            }
+        }
+        var package = await _client.CreatePackageAsync(new PackageCreateRequest(dialog.PackageTitle, ids, dialog.ChangeNote, dialog.AssignTo, dialog.Comment));
+        await SearchCoreAsync();
+        await ReloadTasksAsync();
+        Status = $"Paket {package.Number} „{package.Title}“ mit {package.Documents.Count} Dokument(en) zur Prüfung gegeben"
+                 + (written > 0 ? $", Index und Felder in {written} Datei(en) geschrieben" : "")
+                 + $" – Prüfaufgabe an {(package.AssignedTo is { } a ? Texts.ShortUser(a) : "alle Prüfer")}.";
+    });
+
+    [RelayCommand]
+    private void ShowPackages()
+    {
+        var window = new PackagesWindow(_client, Me) { Owner = Application.Current.MainWindow };
+        window.Closed += async (_, _) =>
+        {
+            if (!window.Changed) return;
+            await RunAsync("Aktualisiere ...", async () => { await SearchCoreAsync(); await ReloadTasksAsync(); });
+        };
+        window.Show();
+    }
+
     [RelayCommand(CanExecute = nameof(CanReviewAction))]
     private Task RejectAsync() => ChangeStateAsync(LifecycleAction.Reject, "zurückgewiesen");
 
@@ -667,6 +733,54 @@ public sealed partial class MainViewModel : ObservableObject
                    + (outcome.Copies.Count > 25 ? $"\n… und {outcome.Copies.Count - 25} weitere" : "")
                    + (outcome.Notes.Count > 0 ? "\n\nHinweise:\n• " + string.Join("\n• ", outcome.Notes.Distinct().Take(15)) : "");
         MessageBox.Show(text, "PDM W+E – Kopieren", MessageBoxButton.OK, MessageBoxImage.Information);
+    });
+
+    // ------------------------------------------------------------------ Erweiterte Suche, Liste exportieren
+
+    private async Task<IReadOnlyList<FieldDefinitionInfo>> FieldDefinitionsAsync()
+    {
+        if (_fieldDefinitions.Count == 0) _fieldDefinitions = await _client.GetFieldDefinitionsAsync();
+        return _fieldDefinitions;
+    }
+
+    [RelayCommand]
+    private Task AdvancedSearchAsync() => RunAsync("Erweiterte Suche ...", async () =>
+    {
+        var fields = await FieldDefinitionsAsync();
+        var classes = ClassOptions.Select(o => o.Value).OfType<ClassInfo>();
+        var dialog = new SearchDialog(fields, classes, Advanced) { Owner = Application.Current.MainWindow };
+        if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
+        Advanced = dialog.Result;
+        await SearchCoreAsync();
+    });
+
+    [RelayCommand]
+    private Task ClearAdvancedAsync()
+    {
+        Advanced = null;
+        return RunAsync("Suche ...", SearchCoreAsync);
+    }
+
+    /// <summary>Aktuelle Trefferliste mit allen PDM-Feldern als Excel-Datei.</summary>
+    [RelayCommand]
+    private Task ExportListAsync() => RunAsync("Exportiere ...", async () =>
+    {
+        var docs = Documents.Select(d => d.Summary).ToList();
+        if (docs.Count == 0) { Status = "Die Liste ist leer."; return; }
+        var dialog = new SaveFileDialog
+        {
+            Title = "Trefferliste als Excel speichern",
+            Filter = "Excel-Datei|*.xlsx",
+            FileName = $"PDM-Liste_{(SelectedProject?.Project?.Number is { } n ? n + "_" : "")}{DateTime.Now:yyyy-MM-dd}.xlsx",
+        };
+        if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
+        var fields = await FieldDefinitionsAsync();
+        var values = (await _client.GetFieldValuesAsync(docs.Select(d => d.Id))).ToDictionary(v => v.DocumentId, v => v.Values);
+        var title = "PDM W+E – " + (SelectedView?.Value is ViewInfo view ? $"Ansicht „{view.Name}“" : "Dokumente")
+                    + (string.IsNullOrEmpty(AdvancedText) ? "" : " · " + AdvancedText);
+        await Task.Run(() => DocumentListExcel.Write(dialog.FileName, docs, fields, values, title));
+        Status = $"{docs.Count} Dokument(e) exportiert: {dialog.FileName}";
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dialog.FileName) { UseShellExecute = true });
     });
 
     [RelayCommand]
@@ -1213,6 +1327,7 @@ public sealed partial class MainViewModel : ObservableObject
         DeleteCommand.NotifyCanExecuteChanged();
         RenameCommand.NotifyCanExecuteChanged();
         CopyCommand.NotifyCanExecuteChanged();
+        CreatePackageCommand.NotifyCanExecuteChanged();
         DownloadCommand.NotifyCanExecuteChanged();
         DeriveCommand.NotifyCanExecuteChanged();
         TransferFieldsCommand.NotifyCanExecuteChanged();
@@ -1293,6 +1408,7 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task LoadClassesViewsAsync()
     {
         var classes = await _client.GetClassesAsync();
+        _fieldDefinitions = await _client.GetFieldDefinitionsAsync();       // Bezeichnungen fuer die erweiterte Suche
         ClassOptions.Clear(); DocClassOptions.Clear();
         ClassOptions.Add(new FilterOption("Klasse: alle", null));
         DocClassOptions.Add(new FilterOption("(keine Klasse)", null));
@@ -1353,6 +1469,7 @@ public sealed partial class MainViewModel : ObservableObject
         ClassFilter = ClassOptions.FirstOrDefault(o => (o.Value as ClassInfo)?.Id == v?.ClassId) ?? ClassOptions[0];
         LockedOnly = v?.LockedOnly ?? false;
         HiddenColumns = v?.HiddenColumns ?? [];
+        Advanced = v?.Advanced;
         _suppressProjectSearch = true;
         SelectedProject = Projects.FirstOrDefault(p => p.Project?.Id == v?.ProjectId) ?? Projects.FirstOrDefault();
         _suppressProjectSearch = false;
@@ -1366,14 +1483,14 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var existing = SelectedView?.Value as ViewInfo;
         var dialog = new NameDialog("Ansicht speichern",
-            "Speichert Suchtext, Status, Art, Klasse, „nur ausgecheckt“, das gewählte Projekt und die ausgeblendeten Spalten.",
+            "Speichert Suchtext, Status, Art, Klasse, „nur ausgecheckt“, die erweiterte Suche, das gewählte Projekt und die ausgeblendeten Spalten.",
             IsAdmin() ? "für alle sichtbar" : "für alle sichtbar (nur Admin)", existing?.Shared ?? false, IsAdmin(), false, existing?.Name)
             { Owner = Application.Current.MainWindow };
         if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
         var sameName = existing is not null && string.Equals(existing.Name, dialog.NameText, StringComparison.CurrentCultureIgnoreCase);
         var saved = await _client.SaveViewAsync(new ViewSaveRequest(sameName ? existing!.Id : null, dialog.NameText, dialog.Shared,
             string.IsNullOrWhiteSpace(Query) ? null : Query, StateFilter?.Value as LifecycleState?, KindFilter?.Value as DocumentKind?,
-            (ClassFilter?.Value as ClassInfo)?.Id, SelectedProject?.Project?.Id, LockedOnly, HiddenColumns.ToList()));
+            (ClassFilter?.Value as ClassInfo)?.Id, SelectedProject?.Project?.Id, LockedOnly, HiddenColumns.ToList(), Advanced));
         await ReloadViewsAsync(saved.Id);
         Status = $"Ansicht „{saved.Name}“ gespeichert" + (saved.Shared ? " (für alle)." : " (persönlich).");
     });

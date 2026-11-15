@@ -87,18 +87,12 @@ public sealed class PdmClient(HttpClient http)
     }
 
     /// <summary>Suche mit den Filtern einer Ansicht (E11): Status, Art, Klasse, Mappe, nur ausgecheckte.</summary>
-    public Task<IReadOnlyList<DocumentSummary>> SearchAsync(DocumentFilter filter, CancellationToken ct = default)
-    {
-        var url = "api/documents?q=" + Uri.EscapeDataString(filter.Query ?? "")
-                  + (filter.ProjectId is null ? "" : "&projectId=" + filter.ProjectId)
-                  + (filter.State is null ? "" : "&state=" + filter.State)
-                  + (filter.Kind is null ? "" : "&kind=" + filter.Kind)
-                  + (filter.ClassId is null ? "" : "&classId=" + filter.ClassId)
-                  + (filter.CollectionId is null ? "" : "&collectionId=" + filter.CollectionId)
-                  + (filter.LockedOnly ? "&lockedOnly=true" : "")
-                  + "&take=" + filter.Take;
-        return GetAsync<IReadOnlyList<DocumentSummary>>(url, ct);
-    }
+    public Task<IReadOnlyList<DocumentSummary>> SearchAsync(DocumentFilter filter, CancellationToken ct = default) =>
+        PostAsync<IReadOnlyList<DocumentSummary>>("api/documents/search", filter, ct);
+
+    /// <summary>Feldwerte (PDM-Wert, sonst Wert in der Datei) fuer Liste und Export.</summary>
+    public Task<IReadOnlyList<DocumentFieldValues>> GetFieldValuesAsync(IEnumerable<Guid> documentIds, CancellationToken ct = default) =>
+        PostAsync<IReadOnlyList<DocumentFieldValues>>("api/documents/field-values", new FieldValuesRequest(documentIds.ToList()), ct);
 
     // ------------------------------------------------------------------ Arbeitsbereich, Merkliste (E13)
 
@@ -223,6 +217,26 @@ public sealed class PdmClient(HttpClient http)
     /// <summary>Umbenennen/Verschieben im PDM (DryRun: nur pruefen). Die Datei im Arbeitsordner verschiebt <c>DocumentRename</c> im Windows-Client.</summary>
     public Task<RenamePlan> RenameAsync(RenameRequest request, CancellationToken ct = default) =>
         PostAsync<RenamePlan>("api/documents/rename", request, ct);
+
+    // ------------------------------------------------------------------ Freigabepakete
+
+    public Task<PackagePlan> GetPackagePlanAsync(IEnumerable<Guid> documentIds, CancellationToken ct = default) =>
+        PostAsync<PackagePlan>("api/packages/plan", new PackagePlanRequest(documentIds.ToList()), ct);
+
+    public Task<PackageInfo> CreatePackageAsync(PackageCreateRequest request, CancellationToken ct = default) =>
+        PostAsync<PackageInfo>("api/packages", request, ct);
+
+    public Task<IReadOnlyList<PackageInfo>> GetPackagesAsync(bool includeClosed = false, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<PackageInfo>>("api/packages" + (includeClosed ? "?all=true" : ""), ct);
+
+    public Task<PackageInfo> ReleasePackageAsync(Guid id, string? comment = null, CancellationToken ct = default) =>
+        PostAsync<PackageInfo>($"api/packages/{id}/release", new PackageActionRequest(comment), ct);
+
+    public Task<PackageInfo> RejectPackageAsync(Guid id, string? comment = null, CancellationToken ct = default) =>
+        PostAsync<PackageInfo>($"api/packages/{id}/reject", new PackageActionRequest(comment), ct);
+
+    public Task<PackageInfo> WithdrawPackageAsync(Guid id, string? comment = null, CancellationToken ct = default) =>
+        PostAsync<PackageInfo>($"api/packages/{id}/withdraw", new PackageActionRequest(comment), ct);
 
     /// <summary>Kopiersatz zu einem Dokument (referenzierte Dateien rekursiv, auf Wunsch Zeichnungen).</summary>
     public Task<CopyPlan> GetCopyPlanAsync(CopyPlanRequest request, CancellationToken ct = default) =>
