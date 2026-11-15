@@ -357,6 +357,17 @@ public static class PdmApi
 
         api.MapGet("/articles/{id:guid}", (Guid id, ArticleService svc, CancellationToken ct) => svc.DetailAsync(id, ct));
 
+        // ─── Ausgangskorb der ERP-Uebergabe ───────────────────────────────
+        api.MapGet("/erp/outbox", async (bool? includeDone, Pdm.Server.Services.Erp.ErpOutbox outbox, CancellationToken ct) =>
+            await outbox.ListAsync(includeDone ?? false, ct));
+
+        api.MapPost("/erp/outbox/{id:guid}/retry", async (Guid id, Pdm.Server.Services.Erp.ErpOutbox outbox, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer, "ERP-Uebergabe wiederholen", ct);
+            await outbox.RetryAsync(id, ct);
+            return Results.NoContent();
+        });
+
         // Uebergabe eines freigegebenen Artikels an das ERP. Vorerst von Hand
         // angestossen; die automatische Uebergabe bei der Freigabe folgt, sobald
         // die offenen Fragen zur Nummernhoheit geklaert sind.

@@ -89,6 +89,9 @@ builder.Services.AddHttpClient<Pdm.Server.Services.Erp.ErpClient>((sp, http) =>
     http.Timeout = erp.Timeout;
 });
 builder.Services.AddScoped<Pdm.Server.Services.Erp.ErpExportService>();
+builder.Services.AddScoped<Pdm.Server.Services.Erp.ErpOutbox>();
+// Sendet den Ausgangskorb im Hintergrund; beendet sich selbst, wenn die Anbindung aus ist.
+builder.Services.AddHostedService<Pdm.Server.Services.Erp.ErpOutboxSender>();
 builder.Services.Configure<RoleOptions>(config.GetSection("Pdm:Roles"));
 builder.Services.Configure<DerivativeOptions>(config.GetSection("Pdm:Derivatives"));
 builder.Services.Configure<LifecycleOptions>(config.GetSection("Pdm:Lifecycle"));

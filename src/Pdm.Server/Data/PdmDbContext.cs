@@ -30,6 +30,8 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
 
     public DbSet<Job> Jobs => Set<Job>();
 
+    public DbSet<ErpOutboxEntry> ErpOutbox => Set<ErpOutboxEntry>();
+
     public DbSet<Derivative> Derivatives => Set<Derivative>();
 
     public DbSet<FileBlob> FileBlobs => Set<FileBlob>();
@@ -285,6 +287,19 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.Property(x => x.Within).HasMaxLength(32);
             e.HasOne(x => x.ChildDocument).WithMany().HasForeignKey(x => x.ChildDocumentId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.ChildArticle).WithMany().HasForeignKey(x => x.ChildArticleId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<ErpOutboxEntry>(e =>
+        {
+            e.ToTable("erp_outbox");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Trigger).HasMaxLength(16);
+            e.Property(x => x.ArticleNumber).HasMaxLength(64);
+            e.Property(x => x.LastError).HasMaxLength(4000);
+            // Der Hintergrundsender fragt genau danach: offen und faellig.
+            e.HasIndex(x => new { x.Status, x.NextAttemptUtc });
+            e.HasOne(x => x.Article).WithMany().HasForeignKey(x => x.ArticleId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<Job>(e =>

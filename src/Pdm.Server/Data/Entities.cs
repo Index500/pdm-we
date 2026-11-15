@@ -599,3 +599,54 @@ public sealed class AuditEntry
 
     public string? Details { get; set; }
 }
+
+// ------------------------------------------------------------------ ERP-Uebergabe
+
+/// <summary>Stand einer vorgemerkten ERP-Uebergabe.</summary>
+public enum ErpOutboxStatus
+{
+    /// <summary>Wartet auf den naechsten Sendeversuch.</summary>
+    Queued,
+
+    /// <summary>Erfolgreich uebergeben.</summary>
+    Done,
+
+    /// <summary>Nach mehreren Versuchen aufgegeben — braucht einen Blick.</summary>
+    Failed,
+}
+
+/// <summary>
+/// Ausgangskorb fuer die ERP-Uebergabe.
+///
+/// Die Freigabe schreibt hier nur einen Zettel und ist damit fertig. Das
+/// Senden passiert danach im Hintergrund. So scheitert keine Freigabe daran,
+/// dass das ERP gerade nicht erreichbar ist — und ein misslungener Versuch
+/// geht nicht verloren, sondern wird wiederholt.
+/// </summary>
+public sealed class ErpOutboxEntry
+{
+    public Guid Id { get; set; }
+
+    public Guid ArticleId { get; set; }
+
+    public Article? Article { get; set; }
+
+    /// <summary>Artikelnummer zum Zeitpunkt des Vormerkens — fuer Liste und Protokoll.</summary>
+    public string ArticleNumber { get; set; } = "";
+
+    public ErpOutboxStatus Status { get; set; } = ErpOutboxStatus.Queued;
+
+    /// <summary>Was die Uebergabe ausgeloest hat: Release oder Manual.</summary>
+    public string Trigger { get; set; } = "Release";
+
+    public int Attempts { get; set; }
+
+    public DateTime CreatedAtUtc { get; set; }
+
+    /// <summary>Fruehester naechster Versuch. Waechst nach jedem Fehlschlag.</summary>
+    public DateTime NextAttemptUtc { get; set; }
+
+    public DateTime? SentAtUtc { get; set; }
+
+    public string? LastError { get; set; }
+}

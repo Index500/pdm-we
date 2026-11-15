@@ -11,16 +11,35 @@ kommt aus der CAD-Struktur, wird im PDM gepflegt und sauber ans ERP übergeben."
 
 ## Was heute geht
 
-Ein **freigegebener Artikel** lässt sich ans ERP übergeben:
+Die Freigabe eines Artikels merkt ihn im **Ausgangskorb** vor; ein
+Hintergrunddienst schickt ihn ans ERP. Zusätzlich lässt sich ein Artikel von
+Hand übergeben:
 
-```
-POST /api/articles/{id}/erp-export
-```
+| Zweck | Aufruf |
+| --- | --- |
+| Sofort übergeben | `POST /api/articles/{id}/erp-export` |
+| Ausgangskorb ansehen | `GET /api/erp/outbox` (mit `?includeDone=true` auch Erledigtes) |
+| Aufgegebenen Eintrag wiederholen | `POST /api/erp/outbox/{id}/retry` |
 
 Die Übergabe legt den Artikel im ERP an oder aktualisiert ihn, wenn es ihn
 schon gibt. Mehrfaches Aufrufen ändert nichts am Ergebnis.
 
-Automatisch bei der Freigabe passiert das **noch nicht** — siehe „Offen".
+### Warum ein Ausgangskorb
+
+Die Freigabe schreibt nur einen Zettel — in derselben Transaktion wie die
+Freigabe selbst, genau wie bei den Ableitungen. Gesendet wird danach. Damit
+scheitert **keine Freigabe daran, dass das ERP gerade aus ist**, und ein
+misslungener Versuch geht nicht verloren.
+
+Der Sender läuft alle 30 Sekunden. Nach einem Fehlschlag wächst die Wartezeit
+(1, 2, 4, 8 … Minuten, höchstens eine Stunde); nach acht vergeblichen
+Versuchen bleibt der Eintrag als „Failed" liegen und wartet auf einen Blick.
+Ein zweites Freigeben legt keinen zweiten offenen Eintrag an.
+
+Die vorhandene Job-Tabelle war dafür nicht brauchbar: Sie ist fest auf
+Ableitungen zugeschnitten (Dokument, Version, Format) und wird vom
+Worker-Prozess abgeholt, der eine CAD-Installation braucht. Die ERP-Übergabe
+ist nur ein HTTP-Aufruf.
 
 ## Einrichtung
 
@@ -73,6 +92,12 @@ Zwei Entscheidungen stecken darin:
 
 ## Nachweis
 
+`tests/Pdm.Server.Tests/ErpOutboxTests.cs` (7 Tests): Freigabe merkt vor, ohne
+eingeschaltete Anbindung passiert nichts, zweimal freigeben legt nur einen
+offenen Eintrag an, Erfolg schließt ab, ein ausgefallenes ERP verschiebt den
+nächsten Versuch, nach acht Versuchen wird aufgegeben und lässt sich
+wiederholen.
+
 `tests/Pdm.Server.Tests/ErpExportTests.cs` (7 Tests, gestellter HTTP-Handler):
 anlegen, aktualisieren ohne Preis, zweimal übergeben legt nichts doppelt an,
 nicht freigegebene Artikel werden abgewiesen, ohne Einschalten passiert nichts,
@@ -88,11 +113,8 @@ PUT ohne unitPrice    → 200, Preis danach: 42.5   (vorher gesetzt, bleibt erha
 
 ## Offen
 
-- **Automatisch bei der Freigabe.** Dafür braucht es einen Ausgangskorb
-  (Outbox) im PDM: Die Freigabe darf nicht scheitern, nur weil das ERP gerade
-  nicht erreichbar ist. Die vorhandene Job-Tabelle passt nicht, sie ist fest
-  auf Ableitungen zugeschnitten (`DocumentId`, `VersionNumber`,
-  `DerivativeFormat`).
+- **Keine Oberfläche für den Ausgangskorb.** Offene und gescheiterte Einträge
+  gibt es nur über die API; im Explorer sieht man sie noch nicht.
 - **Stücklisten.** `GET /documents/{id}/bom` liefert sie bereits; die
   Gegenstelle im ERP (`/bom`) erwartet Fertigteile als Bezugspunkt. Die
   Zuordnung PDM-Artikel ↔ ERP-Fertigteil ist noch nicht entschieden.

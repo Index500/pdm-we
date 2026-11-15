@@ -36,7 +36,7 @@ public sealed class LifecycleOptions
 /// oder mitfreigegeben werden. Ein Modell nur zusammen mit seinen Zeichnungen (Erweiterung E3).
 /// </summary>
 public sealed class LifecycleService(PdmDbContext db, TimeProvider time, Microsoft.Extensions.Options.IOptions<LifecycleOptions> options,
-    DerivativeService derivatives, ArticleService articles, TaskService tasks)
+    DerivativeService derivatives, ArticleService articles, TaskService tasks, Erp.ErpOutbox erpOutbox)
 {
     private static readonly Dictionary<LifecycleAction, (LifecycleState From, LifecycleState To)> Transitions = new()
     {
@@ -129,6 +129,10 @@ public sealed class LifecycleService(PdmDbContext db, TimeProvider time, Microso
 
         // Automatische Ableitungen (PDF, DWG, STEP, DXF) - in derselben Transaktion: ohne Freigabe kein Auftrag
         if (request.Action == LifecycleAction.Release) await derivatives.EnqueueForReleaseAsync(docs, latest, user, ct);
+
+        // ERP-Uebergabe nur vormerken, nicht senden: Die Freigabe darf nicht
+        // daran scheitern, dass das ERP gerade nicht erreichbar ist.
+        if (request.Action == LifecycleAction.Release) await erpOutbox.EnqueueForReleaseAsync(docs, ct);
 
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
