@@ -140,7 +140,7 @@ internal sealed class PdmSession(UnconstrainedContext context, PdmClient client)
         properties[PdmPropertyNames.SheetMetalCount] = ScenePartReader.CountSheetMetal(scene, PluginLog.Info).ToString();   // E7f: DXF-Abwicklungen
         var sheets = SceneAccess.SheetInfos(scene);
         var builder = new CheckInBuilder(status.WorkspaceRoot)
-            .AddFile(status.Path, CadSystem.HiCad, DocumentKind.Scene, properties, sheets: sheets.Count > 0 ? sheets : null);
+            .AddFile(status.Path, CadSystem.HiCad, DocumentKind.Scene, properties, previewPng: SceneAccess.Preview(), sheets: sheets.Count > 0 ? sheets : null);
         // Teile der Szene als Stueckliste und Artikel (Entscheidung 15)
         var parts = ScenePartReader.Read(scene, PluginLog.Info);
         foreach (var p in parts)

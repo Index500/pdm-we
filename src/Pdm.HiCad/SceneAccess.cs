@@ -186,6 +186,37 @@ internal static class SceneAccess
             ? $"{Math.Round(factor):0}:1"
             : $"1:{Math.Round(1 / factor):0}";
 
+    /// <summary>Kantenlaenge der Vorschau in Pixel (Seitenverhaeltnis bleibt).</summary>
+    public const int PreviewSize = 512;
+
+    /// <summary>
+    /// Vorschau der aktiven Szene fuer das PDM (PNG, weisser Grund): HiCAD-SnapShot der aktuellen Ansicht. Der
+    /// Windows-Vorschau-Handler von HiCAD liefert fuer Szenen ohne eingebettetes Bild ein Werbebild und bleibt deshalb aus
+    /// (ShellPreviewProvider). Null, wenn HiCAD kein Bild liefert - die Vorschau ist optional.
+    /// </summary>
+    public static byte[]? Preview()
+    {
+        try
+        {
+            var snap = new SnapShot
+            {
+                Background = SnapShot.BackgroundOption.UserColor,
+                BackgroundColor = new ISD.CAD.Base.MaterialColor(System.Drawing.Color.White),
+            };
+            using var image = snap.Create(new System.Drawing.Size(PreviewSize, PreviewSize), true);
+            if (image is null) return null;
+            using var ms = new MemoryStream();
+            image.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+            PluginLog.Info($"  Vorschau: {image.Width} x {image.Height} Pixel, {ms.Length / 1024} KB");
+            return ms.ToArray();
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("Vorschau", ex);
+            return null;
+        }
+    }
+
     /// <summary>Blaetter fuer den Check-in (Name, Reihenfolge, Blattattribute).</summary>
     public static List<SheetInfo> SheetInfos(Scene scene) =>
         Sheets(scene).Select(s => new SheetInfo(s.Index, s.Name, Attributes(s.Sheet.AttributeSet, forPdm: true))).ToList();
