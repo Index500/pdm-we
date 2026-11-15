@@ -66,6 +66,17 @@ public sealed class Document
 
     public List<DocumentVersion> Versions { get; set; } = new();
 
+    /// <summary>
+    /// Im Papierkorb seit (null = aktiv). Geloeschte Dokumente blendet ein Abfragefilter ueberall aus; ihr
+    /// <see cref="PathKey"/> wird frei gemacht, damit dieselbe Datei neu eingecheckt werden kann.
+    /// </summary>
+    public DateTime? DeletedAtUtc { get; set; }
+
+    public string? DeletedBy { get; set; }
+
+    /// <summary>PathKey eines Dokuments im Papierkorb (eindeutig, kollidiert nie mit einem echten Pfad).</summary>
+    public static string TrashPathKey(Guid id) => "~PAPIERKORB/" + id.ToString("N").ToUpperInvariant();
+
     public static string MakePathKey(string folderPath, string fileName) =>
         (NormalizeFolder(folderPath) + "/" + fileName.Trim()).ToUpperInvariant();
 
@@ -85,6 +96,14 @@ public sealed class DocumentVersion
     public Document? Document { get; set; }
 
     public int VersionNumber { get; set; }
+
+    /// <summary>
+    /// Ordner und Dateiname, unter denen genau diese Version im Tresor lag (null = vor dem Umbenennen-Feature eingecheckt,
+    /// dann gilt der Name des Dokuments). Damit findet ein alter Stand seine Kinder unter ihrem damaligen Namen.
+    /// </summary>
+    public string? FolderPath { get; set; }
+
+    public string? FileName { get; set; }
 
     /// <summary>SHA-256 des Dateiinhalts (Kleinbuchstaben-Hex) = Schluessel im Dateitresor.</summary>
     public string BlobHash { get; set; } = "";
@@ -320,6 +339,9 @@ public sealed class Article
     public string? ReleasedBy { get; set; }
 
     public DateTime? ReleasedAtUtc { get; set; }
+
+    /// <summary>Mit dem Hauptdokument in den Papierkorb gelegt (null = aktiv).</summary>
+    public DateTime? DeletedAtUtc { get; set; }
 }
 
 /// <summary>Projekt (= Auftrag), z. B. 25031 "Diagonale Abstützung" fuer "Autohaus Günster".</summary>

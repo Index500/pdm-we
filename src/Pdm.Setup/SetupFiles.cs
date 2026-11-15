@@ -275,6 +275,11 @@ public static class UninstallScript
                           $"[IO.File]::WriteAllText({Q(config)}, $c) }}");
             sb.AppendLine($"Remove-Item -LiteralPath {Q(HiCadPlugin.PluginDirectory(hiCad))} -Recurse -Force -ErrorAction SilentlyContinue");
         }
+        if (o.HasExplorer)
+        {
+            // Inventor-Add-in: Manifest entfernen, damit Inventor nicht nach der geloeschten DLL sucht
+            sb.AppendLine($"Remove-Item -LiteralPath {Q(InventorAddin.ManifestPath)} -Force -ErrorAction SilentlyContinue");
+        }
         if (o.HasServer)
         {
             sb.AppendLine($"sc.exe stop {PdmPaths.ServiceName} | Out-Null; Start-Sleep -Seconds 3");

@@ -1,9 +1,10 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Datenvertraege zwischen Server und Clients. netstandard2.0, damit HiCAD (.NET Framework 4.8)
-       und Inventor (.NET 8) dieselben Typen verwenden. -->
+  <!-- Datenvertraege zwischen Server und Clients. netstandard2.0, damit HiCAD (.NET Framework 4.8) dieselben Typen
+       verwendet; net8.0 ohne System.Text.Json-Paket, damit das Inventor-Add-in (Inventor 2025 laedt Add-ins in den
+       gemeinsamen Ladekontext mit dem System.Text.Json der .NET-8-Laufzeit) keine neuere Version verlangt. -->
   <PropertyGroup>
-    <TargetFramework>netstandard2.0</TargetFramework>
+    <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
     <RootNamespace>Pdm.Contracts</RootNamespace>
   </PropertyGroup>
 
@@ -12,6 +13,9 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
     </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
     <PackageReference Include="System.Text.Json" Version="9.0.10" />
   </ItemGroup>
 

@@ -16,6 +16,15 @@ public sealed record InventorFileInfo(
 public sealed record InventorReference(string Path, bool Missing);
 
 /// <summary>
+/// Liest Inventor-Dateien fuer den Check-in: im Explorer ueber Apprentice (<see cref="InventorFileReader"/>), im
+/// Inventor-Add-in direkt aus dem laufenden Inventor (Apprentice darf nicht im Inventor-Prozess laufen).
+/// </summary>
+public interface IInventorFileSource
+{
+    InventorFileInfo Read(string path);
+}
+
+/// <summary>
 /// Position einer Baugruppe je Kind-Datei (E9): Vorkommen (ohne unterdrueckte) und - falls die strukturierte Stueckliste
 /// aktiviert ist - Pos.-Nr., Menge und Gesamtmenge daraus. Occurrences = 0: nur in der Stueckliste (aus Phantom hochgezogen).
 /// </summary>
@@ -27,7 +36,7 @@ public sealed record InventorStructureEntry(string Path, int Occurrences, BomStr
 /// Dokumenttyp, PDM-relevante iProperties (inkl. benutzerdefinierter), direkte Referenzen und bei Zeichnungen die Blaetter.
 /// Rein lesend - es wird nichts gespeichert.
 /// </summary>
-public sealed class InventorFileReader : IDisposable
+public sealed class InventorFileReader : IInventorFileSource, IDisposable
 {
     private static readonly string[] DesignTracking =
         ["Part Number", "Description", "Project", "Designer", "Material", "Stock Number", "Engr Approved By", "Engr Date Approved", "Revision Number"];
@@ -55,6 +64,21 @@ public sealed class InventorFileReader : IDisposable
                                                   ?? throw new InvalidOperationException("Inventor Apprentice ist nicht installiert."))!;
         dynamic doc = _apprentice.Open(path);
         try
+        {
+            return FromDocument(doc, path);
+        }
+        finally
+        {
+            try { doc.Close(); } catch (COMException) { }
+        }
+    }
+
+    /// <summary>
+    /// Liest ein geoeffnetes Dokument (Apprentice oder laufendes Inventor - die Objektmodelle sind hier gleich). Schliesst es
+    /// nicht.
+    /// </summary>
+    public static InventorFileInfo FromDocument(dynamic doc, string path)
+    {
         {
             var kind = (int)doc.DocumentType switch
             {
@@ -116,10 +140,6 @@ public sealed class InventorFileReader : IDisposable
             }
             return new InventorFileInfo(path, kind, props, refs, kind == DocumentKind.Drawing ? ReadSheets(doc) : null,
                 kind == DocumentKind.Assembly ? ReadStructure(doc) : null);
-        }
-        finally
-        {
-            try { doc.Close(); } catch (COMException) { }
         }
     }
 

@@ -7,6 +7,9 @@ namespace Pdm.Client.Windows;
 /// <summary>Ergebnis der Vorbereitung: Builder plus Hinweise fuer den Anwender.</summary>
 public sealed record WorkspaceCheckInPlan(CheckInBuilder Builder, IReadOnlyList<string> Warnings);
 
+/// <summary>Lage einer Datei im PDM (siehe <see cref="WorkspaceCheckIn.Locate"/>).</summary>
+public sealed record WorkspaceLocation(string Root, string FolderPath, string OrderFolder, string FileName);
+
 /// <summary>
 /// Stellt einen Check-in aus ausgewaehlten Dateien im Arbeitsordner zusammen (Uebergangsloesung bis zu den Add-ins):
 /// Inventor-Referenzen werden ueber Apprentice aufgeloest und mit eingecheckt (auch Zeichnung -> Modell),
@@ -33,17 +36,38 @@ public static partial class WorkspaceCheckIn
         return null;
     }
 
-    public static WorkspaceCheckInPlan Prepare(string workspaceRoot, IEnumerable<string> files, IProgress<string>? progress = null)
+    /// <summary>
+    /// Lage einer Datei im PDM: Arbeitsbereich (wie <see cref="FindWorkspaceRoot"/>), Tresorordner ("25007/01_Baugruppe")
+    /// und Auftragsordner ("25007"). null, wenn die Datei in keinem Auftragsordner liegt.
+    /// </summary>
+    public static WorkspaceLocation? Locate(string filePath)
+    {
+        var full = Path.GetFullPath(filePath);
+        if (FindWorkspaceRoot(full) is not { } root) return null;
+        var relative = Path.GetRelativePath(root, Path.GetDirectoryName(full)!).Replace('\\', '/');
+        return new WorkspaceLocation(root, relative, relative.Split('/')[0], Path.GetFileName(full));
+    }
+
+    /// <param name="source">Leser fuer Inventor-Dateien; null = Apprentice (Explorer). Das Add-in gibt das laufende Inventor mit.</param>
+    /// <param name="previews">Vorschaubilder; null = Windows-Shell.</param>
+    public static WorkspaceCheckInPlan Prepare(string workspaceRoot, IEnumerable<string> files, IProgress<string>? progress = null,
+        IInventorFileSource? source = null, IPreviewProvider? previews = null)
+    {
+        using var own = source is null && InventorFileReader.IsAvailable ? new InventorFileReader() : null;
+        return PrepareCore(workspaceRoot, files, progress, source ?? own, previews ?? new ShellPreviewProvider());
+    }
+
+    private static WorkspaceCheckInPlan PrepareCore(string workspaceRoot, IEnumerable<string> files, IProgress<string>? progress,
+        IInventorFileSource? reader, IPreviewProvider previews)
     {
         var root = Path.GetFullPath(workspaceRoot).TrimEnd('\\', '/');
-        var builder = new CheckInBuilder(root) { PreviewProvider = new ShellPreviewProvider() };
+        var builder = new CheckInBuilder(root) { PreviewProvider = previews };
         var warnings = new List<string>();
         var queue = new Queue<string>(files.Select(Path.GetFullPath));
         var references = new List<(string Parent, string Child)>();
         var structures = new List<(string Parent, InventorStructureEntry Entry)>();
         var outside = new List<(string Parent, string Child)>();
         var library = new Dictionary<string, LibraryPart?>(StringComparer.OrdinalIgnoreCase);
-        using var reader = InventorFileReader.IsAvailable ? new InventorFileReader() : null;
         if (reader is null) warnings.Add("Inventor Apprentice nicht gefunden: Referenzen werden nicht erkannt.");
 
         while (queue.Count > 0)
@@ -132,7 +156,7 @@ public static partial class WorkspaceCheckIn
     }
 
     /// <summary>Datei ausserhalb des Arbeitsbereichs als Bibliotheksteil lesen (nur lesen, nie einchecken).</summary>
-    private static LibraryPart? ReadLibraryPart(InventorFileReader? reader, string path)
+    private static LibraryPart? ReadLibraryPart(IInventorFileSource? reader, string path)
     {
         try
         {

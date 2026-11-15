@@ -568,6 +568,114 @@ public sealed partial class MainViewModel : ObservableObject
         Status = $"{result.Count} Dokument(e) {done}" + (action == LifecycleAction.Release ? $" (Index {string.Join(", ", result.Select(r => r.Revision).Distinct())})." : ".");
     });
 
+
+    // ------------------------------------------------------------------ Loeschen (Papierkorb)
+
+    /// <summary>Nur nie Freigegebenes: In Arbeit ohne Index. Der Server prueft zusaetzlich Verwendung und Sperren.</summary>
+    private bool CanDelete() => Can(PdmRole.Designer) && _selection.Count > 0 && _selection.All(d => d.State == LifecycleState.InWork && d.Revision == "-");
+
+    [RelayCommand(CanExecute = nameof(CanDelete))]
+    private Task DeleteAsync() => RunAsync("Lösche ...", async () =>
+    {
+        var docs = _selection.ToList();
+        var answer = MessageBox.Show(
+            $"{docs.Count} Dokument(e) in den Papierkorb legen?\n\n{Describe(docs)}\n\n" +
+            "Die Dateien im Arbeitsordner bleiben unverändert. Über „Papierkorb“ lässt sich das rückgängig machen.",
+            "PDM W+E – Löschen", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+        if (answer != MessageBoxResult.OK) { Status = "Abgebrochen."; return; }
+        var count = await _client.DeleteDocumentsAsync(docs.Select(d => d.Id));
+        await SearchCoreAsync();
+        Status = $"{count} Dokument(e) in den Papierkorb gelegt.";
+    });
+
+    // ------------------------------------------------------------------ Umbenennen / Verschieben
+
+    private bool CanRename() => Can(PdmRole.Designer) && _selection.Count == 1 && _selection[0].State == LifecycleState.InWork && _selection[0].LatestVersion > 0;
+
+    [RelayCommand(CanExecute = nameof(CanRename))]
+    private Task RenameAsync() => RunAsync("Umbenennen ...", async () =>
+    {
+        var doc = _selection[0];
+        var dialog = new RenameDialog(doc.Number, doc.FolderPath, doc.FileName, Documents.Select(d => d.Summary.FolderPath)) { Owner = Application.Current.MainWindow };
+        if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
+
+        var plan = await DocumentRename.PreviewAsync(_client, doc.Id, dialog.FolderPath, dialog.FileName);
+        var text = new System.Text.StringBuilder();
+        text.AppendLine($"{plan.Number}  {plan.OldFolderPath}/{plan.OldFileName}");
+        text.AppendLine($"   →  {plan.FolderPath}/{plan.FileName}");
+        text.AppendLine();
+        if (plan.Parents.Count == 0) text.AppendLine("Keine Baugruppe/Zeichnung verwendet die Datei.");
+        else
+        {
+            text.AppendLine("Referenz wird nachgezogen und neu eingecheckt in:");
+            foreach (var p in plan.Parents) text.AppendLine($"   {p.Number}  {p.FolderPath}/{p.FileName}");
+        }
+        text.AppendLine();
+        text.AppendLine("Die Datei wird im Auftragsordner verschoben. Betroffene Dateien bitte vorher in Inventor schließen.");
+        if (MessageBox.Show(text.ToString(), "PDM W+E – Umbenennen / Verschieben", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+        {
+            Status = "Abgebrochen.";
+            return;
+        }
+
+        var progress = new Progress<string>(m => Status = m);
+        var outcome = await Task.Run(() => DocumentRename.RunAsync(_client, plan, progress: progress));
+        await SearchCoreAsync();
+        var row = Documents.FirstOrDefault(d => d.Id == doc.Id);
+        if (row is not null) Selected = row;
+        Status = $"{plan.Number} heißt jetzt {outcome.Plan.FolderPath}/{outcome.Plan.FileName} (Version {outcome.Plan.NewVersion})"
+                 + (outcome.CheckIn is { } c ? $", {c.NewVersions} Verwender neu eingecheckt." : ".");
+        if (outcome.Notes.Count > 0)
+        {
+            MessageBox.Show(Status + "\n\nHinweise:\n• " + string.Join("\n• ", outcome.Notes.Distinct().Take(15)),
+                "PDM W+E – Umbenennen / Verschieben", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+    });
+
+    // ------------------------------------------------------------------ Kopieren mit neuer Nummer
+
+    private bool CanCopy() => Can(PdmRole.Designer) && _selection.Count == 1 && _selection[0].LatestVersion > 0;
+
+    [RelayCommand(CanExecute = nameof(CanCopy))]
+    private Task CopyAsync() => RunAsync("Stelle den Kopiersatz zusammen ...", async () =>
+    {
+        var doc = _selection[0];
+        var plan = await _client.GetCopyPlanAsync(new CopyPlanRequest(doc.Id));
+        var dialog = new CopyDialog(plan, Projects, SelectedProject?.Project) { Owner = Application.Current.MainWindow };
+        if (dialog.ShowDialog() != true || dialog.OrderFolder is not { } orderFolder) { Status = "Abgebrochen."; return; }
+
+        var progress = new Progress<string>(m => Status = m);
+        var items = dialog.Items;
+        CopyOutcome outcome;
+        try
+        {
+            outcome = await Task.Run(() => DocumentCopy.RunAsync(_client, plan, items, Path.GetDirectoryName(orderFolder)!, progress: progress));
+        }
+        catch (CopyRejectedException ex)
+        {
+            Status = "Nicht kopiert.";
+            MessageBox.Show(ex.Message, "PDM W+E – Kopieren", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        await ReloadProjectsAsync(dialog.Project?.Id);
+        await SearchCoreAsync();
+        var top = outcome.Copies.FirstOrDefault(c => c.Source.IsRoot);
+        var row = top is null ? null : Documents.FirstOrDefault(d => d.Id == top.DocumentId);
+        if (row is not null) Selected = row;
+        Status = $"{outcome.Copies.Count} Datei(en) kopiert" + (top is null ? "." : $", {doc.Number} → {top.Number} {Path.GetFileName(top.Path)}.");
+        var text = Status + "\n\n" + string.Join("\n", outcome.Copies.Take(25).Select(c => $"{c.Source.Number} {c.Source.FileName}  →  {c.Number} {Path.GetFileName(c.Path)}"))
+                   + (outcome.Copies.Count > 25 ? $"\n… und {outcome.Copies.Count - 25} weitere" : "")
+                   + (outcome.Notes.Count > 0 ? "\n\nHinweise:\n• " + string.Join("\n• ", outcome.Notes.Distinct().Take(15)) : "");
+        MessageBox.Show(text, "PDM W+E – Kopieren", MessageBoxButton.OK, MessageBoxImage.Information);
+    });
+
+    [RelayCommand]
+    private void ShowTrash()
+    {
+        var window = new TrashWindow(_client, IsAdmin()) { Owner = Application.Current.MainWindow };
+        window.Closed += async (_, _) => { if (window.Changed) await RunAsync("Aktualisiere ...", SearchCoreAsync); };
+        window.Show();
+    }
     // ------------------------------------------------------------------ PDM-Felder
 
     [RelayCommand]
@@ -1102,6 +1210,9 @@ public sealed partial class MainViewModel : ObservableObject
         ReleaseCommand.NotifyCanExecuteChanged();
         ReviseCommand.NotifyCanExecuteChanged();
         ObsoleteCommand.NotifyCanExecuteChanged();
+        DeleteCommand.NotifyCanExecuteChanged();
+        RenameCommand.NotifyCanExecuteChanged();
+        CopyCommand.NotifyCanExecuteChanged();
         DownloadCommand.NotifyCanExecuteChanged();
         DeriveCommand.NotifyCanExecuteChanged();
         TransferFieldsCommand.NotifyCanExecuteChanged();

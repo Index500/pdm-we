@@ -351,6 +351,39 @@ public static class PdmApi
             return docs.Select(ToSummary).ToList();
         });
 
+        // ---------------------------------------------------------------- Papierkorb
+        api.MapPost("/documents/delete", async (TrashRequest req, TrashService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer, "Löschen", ct);
+            return new { Count = await svc.DeleteAsync(req.DocumentIds, UserName(user), ct) };
+        });
+
+        api.MapGet("/trash", (TrashService svc, CancellationToken ct) => svc.ListAsync(ct));
+
+        api.MapPost("/trash/restore", async (TrashRequest req, TrashService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer, "Wiederherstellen", ct);
+            return new { Count = await svc.RestoreAsync(req.DocumentIds, UserName(user), ct) };
+        });
+
+        api.MapPost("/trash/purge", async (TrashRequest req, TrashService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Admin, "Endgültig löschen", ct);
+            return new { Count = await svc.PurgeAsync(req.DocumentIds, UserName(user), ct) };
+        });
+
+        // ---------------------------------------------------------------- Umbenennen / Verschieben
+        api.MapPost("/documents/rename", async (RenameRequest req, RenameService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer, "Umbenennen", ct);
+            return await svc.RenameAsync(req, UserName(user), ct);
+        });
+
+        // ---------------------------------------------------------------- Kopieren mit neuer Nummer
+        api.MapPost("/documents/copy-plan", (CopyPlanRequest req, CopyService svc, CancellationToken ct) => svc.PlanAsync(req, ct));
+
+        api.MapPost("/documents/paths-exist", (PathsRequest req, CopyService svc, CancellationToken ct) => svc.ExistingAsync(req, ct));
+
         // ---------------------------------------------------------------- Artikel (E8)
         api.MapGet("/articles", (string? q, Guid? projectId, int? take, ArticleService svc, CancellationToken ct) =>
             svc.SearchAsync(q, projectId, take ?? 500, ct));

@@ -6,13 +6,28 @@ namespace Pdm.Client.Windows;
 /// <summary>Eine Datei im Arbeitsordner und die Dateien, die sie (laut PDM) referenziert.</summary>
 public sealed record FixupFile(string Path, IReadOnlyList<string> Children);
 
+/// <summary>Referenzen in einer CAD-Datei auf andere Dateien umbiegen (fuer Tests austauschbar).</summary>
+public interface IReferenceReplacer
+{
+    /// <summary>
+    /// Ersetzt in <paramref name="file"/> jede Referenz auf einen alten Pfad durch den zugehoerigen neuen und speichert
+    /// (einmal fuer alle); liefert die Anzahl ersetzter Referenzen.
+    /// </summary>
+    int Replace(string file, IReadOnlyList<(string Old, string New)> map);
+}
+
+public static class ReferenceReplacerExtensions
+{
+    public static int Replace(this IReferenceReplacer replacer, string file, string oldPath, string newPath) => replacer.Replace(file, [(oldPath, newPath)]);
+}
+
 /// <summary>
 /// Biegt in Arbeitskopien jede Inventor-Referenz auf genau die Datei um, die das PDM fuer diese Version vorsieht
 /// ("wie gespeichert"). Ohne das wuerde Inventor beim Oeffnen die Originale im Auftragsordner finden - die koennen
 /// neuer sein als die freigegebene Version, und die Ableitung zeigte dann einen falschen Stand.
 /// Nur fuer Kopien gedacht: Die Dateien werden gespeichert (Apprentice, ohne Inventor-Lizenz).
 /// </summary>
-public sealed class InventorReferenceFixer : IDisposable
+public sealed class InventorReferenceFixer : IDisposable, IReferenceReplacer
 {
     private readonly StaWorker _sta = new("Pdm.ReferenceFixer");
     private dynamic? _apprentice;
@@ -58,6 +73,63 @@ public sealed class InventorReferenceFixer : IDisposable
         }
         return (IReadOnlyList<string>)notes;
     });
+
+    /// <summary>
+    /// Nach Umbenennen/Verschieben/Kopieren: in einer Baugruppe/Zeichnung Referenzen von alten auf neue Pfade umbiegen und
+    /// speichern. Erkannt wird der alte Pfad genau oder - wenn Inventor ihn anders aufloest - am eindeutigen Dateinamen.
+    /// Die neuen Dateien muessen schon da sein (Inventor prueft beim Ersetzen, dass es dieselbe bzw. eine Kopie der Datei ist).
+    /// </summary>
+    public int Replace(string file, IReadOnlyList<(string Old, string New)> map) => _sta.Invoke(() =>
+    {
+        _apprentice ??= Activator.CreateInstance(Type.GetTypeFromProgID("Inventor.ApprenticeServer")
+                                                  ?? throw new InvalidOperationException("Inventor Apprentice ist nicht installiert."))!;
+        dynamic doc = _apprentice.Open(file);
+        try
+        {
+            dynamic descriptors = doc.File.ReferencedFileDescriptors;
+            var all = new List<(dynamic Fd, string Full, string Name)>();
+            for (var i = 1; i <= (int)descriptors.Count; i++)
+            {
+                dynamic fd = descriptors.Item(i);
+                var current = (string)fd.FullFileName;
+                all.Add((fd, SafeFull(current), System.IO.Path.GetFileName(current)));
+            }
+            var changed = 0;
+            var replaced = 0;
+            foreach (var (oldPath, newPath) in map)
+            {
+                var oldFull = SafeFull(oldPath);
+                var oldName = System.IO.Path.GetFileName(oldPath);
+                var exact = all.Where(a => string.Equals(a.Full, oldFull, StringComparison.OrdinalIgnoreCase)).ToList();
+                var byName = all.Where(a => string.Equals(a.Name, oldName, StringComparison.OrdinalIgnoreCase)).ToList();
+                // gleicher Name in einem anderen Ordner ist eine andere Datei - nur wenn der genaue Pfad nicht vorkommt, zaehlt der eindeutige Name
+                var targets = exact.Count > 0 ? exact : byName.Count == 1 ? byName : [];
+                foreach (var t in targets)
+                {
+                    changed++;
+                    if (string.Equals(t.Full, SafeFull(newPath), StringComparison.OrdinalIgnoreCase)) continue;   // zeigt schon richtig
+                    t.Fd.ReplaceReference(newPath);
+                    replaced++;
+                }
+            }
+            if (replaced > 0)
+            {
+                dynamic save = _apprentice.FileSaveAs;
+                save.AddFileToSave(doc, doc.FullFileName);
+                save.ExecuteSave();
+            }
+            return changed;
+        }
+        finally
+        {
+            try { doc.Close(); } catch (COMException) { }
+        }
+    });
+
+    private static string SafeFull(string path)
+    {
+        try { return System.IO.Path.GetFullPath(path); } catch (Exception) { return path; }
+    }
 
     /// <summary>Gleicher Dateiname; bei mehreren Kandidaten der mit dem laengsten passenden Ordner-Ende.</summary>
     public static string? Match(string referenced, IReadOnlyList<string> candidates)

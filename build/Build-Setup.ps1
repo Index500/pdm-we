@@ -89,6 +89,17 @@ if (Test-Path (Join-Path $hiCadApi 'ISD.Plugin.dll')) {
     Write-Warning "HiCAD-API nicht gefunden ($hiCadApi): Setup ohne HiCAD-Plugin."
 }
 
+Step 'Inventor-Add-in bauen'
+# Nur mit installiertem Inventor 2025 (Autodesk.Inventor.Interop); Inventor bringt die .NET-8-Laufzeit mit.
+$inventorApi = if ($env:PDM_INVENTOR_API) { $env:PDM_INVENTOR_API } else { 'C:\Program Files\Autodesk\Inventor 2025\Bin\Public Assemblies' }
+if (Test-Path (Join-Path $inventorApi 'Autodesk.Inventor.Interop.dll')) {
+    $inventorOut = Join-Path $staging 'payload\inventor'
+    Invoke-Dotnet build (Join-Path $root 'src\Pdm.Inventor\Pdm.Inventor.csproj') -c Release "-p:Version=$Version" "-p:InventorApi=$inventorApi" -o $inventorOut
+    Get-ChildItem -LiteralPath $inventorOut -Filter *.pdb -Recurse | Remove-Item -Force
+} else {
+    Write-Warning "Inventor-API nicht gefunden ($inventorApi): Setup ohne Inventor-Add-in."
+}
+
 Step 'payload.zip'
 $payloadZip = Join-Path $staging 'payload.zip'
 # Eintraege selbst schreiben: ZipFile.CreateFromDirectory unter Windows PowerShell 5.1 benutzt '\' als Trenner

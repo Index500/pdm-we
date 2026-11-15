@@ -239,7 +239,8 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
         var references = new List<WorkReference>();
         var queue = new Queue<Guid>();
         indexOf[root.Id] = 0;
-        files.Add(new WorkFile(0, doc.FolderPath, doc.FileName, root.BlobHash, root.VersionNumber, true));
+        // jede Datei unter dem Namen, den sie in genau dieser Version hatte (nach Umbenennen findet ein alter Stand so seine Kinder)
+        files.Add(new WorkFile(0, root.FolderPath ?? doc.FolderPath, root.FileName ?? doc.FileName, root.BlobHash, root.VersionNumber, true));
         queue.Enqueue(root.Id);
         while (queue.Count > 0)
         {
@@ -249,7 +250,7 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
                     where r.ParentVersionId == parent
                     join cv in db.DocumentVersions on r.ChildVersionId equals cv.Id
                     join cd in db.Documents on cv.DocumentId equals cd.Id
-                    select new { cv.Id, cd.FolderPath, cd.FileName, cv.BlobHash, cv.VersionNumber })
+                    select new { cv.Id, FolderPath = cv.FolderPath ?? cd.FolderPath, FileName = cv.FileName ?? cd.FileName, cv.BlobHash, cv.VersionNumber })
                 .ToListAsync(ct);
             foreach (var c in children)
             {

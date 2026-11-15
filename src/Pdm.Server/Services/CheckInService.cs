@@ -139,6 +139,8 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, Proje
                 Id = Guid.NewGuid(),
                 DocumentId = doc.Id,
                 VersionNumber = doc.LatestVersion + 1,
+                FolderPath = doc.FolderPath,
+                FileName = doc.FileName,
                 BlobHash = file.BlobHash,
                 Size = file.Size,
                 CreatedBy = user,

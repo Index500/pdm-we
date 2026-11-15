@@ -40,6 +40,7 @@ public sealed class Installer(SetupOptions o, ISystemActions sys, Action<string>
             if (o.HasExplorer) log($"Explorer: {payload.Extract("explorer", o.ExplorerProgramDirectory)} Dateien nach {o.ExplorerProgramDirectory}");
             if (o.HasWorker) log($"Worker: {payload.Extract("worker", o.WorkerProgramDirectory)} Dateien nach {o.WorkerProgramDirectory}");
             InstallHiCadPlugin(payload);
+            InstallInventorAddin(payload);
         }
 
         if (o.HasServer) await InstallServerAsync(ct);
@@ -139,6 +140,24 @@ public sealed class Installer(SetupOptions o, ISystemActions sys, Action<string>
         log("HiCAD-Plugin in Plugins.config eingetragen (Sicherung: Plugins.config.vor-pdm-we.bak). Fenster „PDM W+E“ in HiCAD.");
     }
 
+    /// <summary>
+    /// Inventor-Add-in an Arbeitsplaetzen mit Inventor 2025. Laeuft Inventor, ist die DLL geladen - dann nichts anfassen und
+    /// darauf hinweisen, das Setup nach dem Schliessen von Inventor erneut auszufuehren.
+    /// </summary>
+    private void InstallInventorAddin(Payload payload)
+    {
+        if (!o.HasExplorer || o.Sandbox || !payload.Has("inventor")) return;
+        if (InventorAddin.FindInventor() is null) { log("Inventor 2025 nicht gefunden: kein Inventor-Add-in."); return; }
+        if (InventorAddin.InventorRunning())
+        {
+            log("Inventor läuft: Inventor-Add-in nicht installiert. Bitte Inventor schließen und das Setup erneut ausführen.");
+            return;
+        }
+        log($"Inventor-Add-in: {payload.Extract("inventor", o.InventorProgramDirectory, log)} Dateien nach {o.InventorProgramDirectory}");
+        InventorAddin.WriteManifest(o.InventorProgramDirectory);
+        log($"Inventor-Add-in angemeldet ({InventorAddin.ManifestPath}). Registerkarte „PDM W+E“ in Inventor.");
+    }
+
     private void InstallWorker()
     {
         var autostart = o.Sandbox ? Path.Combine(StartMenu, "Autostart", "PDM W+E Worker.lnk") : UninstallScript.WorkerAutostart;
@@ -197,6 +216,7 @@ public sealed class Installer(SetupOptions o, ISystemActions sys, Action<string>
                 log($"Worker: {payload.Extract("worker", o.WorkerProgramDirectory, log)} Dateien {(workerWasInstalled ? "ersetzt" : "neu installiert")}.");
             }
             InstallHiCadPlugin(payload);
+            InstallInventorAddin(payload);
         }
 
         if (o.HasWorker && !string.IsNullOrWhiteSpace(o.OrderFolder)) ConfigFiles.WriteWorkspace(o.ClientConfigFile, o.OrderFolder);

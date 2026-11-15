@@ -662,7 +662,7 @@ public sealed record ServerInfo(string Product, string Version, int ApiLevel, st
 /// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
 public static class PdmApiInfo
 {
-    public const int ApiLevel = 15;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11), 11: Arbeitsbereich, Hinweise (E13), 12: HiCAD-Plugin, Blattfelder (E7), 13: Indextabelle (Aenderungstext je Index), 14: HiCAD-Szenenteile als Artikel, 15: mehrstufige HiCAD-Stueckliste
+    public const int ApiLevel = 18;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11), 11: Arbeitsbereich, Hinweise (E13), 12: HiCAD-Plugin, Blattfelder (E7), 13: Indextabelle (Aenderungstext je Index), 14: HiCAD-Szenenteile als Artikel, 15: mehrstufige HiCAD-Stueckliste, 16: Papierkorb, 17: Umbenennen/Verschieben, 18: Kopieren
 }
 
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>
@@ -683,6 +683,7 @@ public static class PdmProblemCodes
     public const string DrawingsNotReleased = "drawings-not-released";
     public const string NotSupported = "not-supported";
     public const string Forbidden = "forbidden";
+    public const string InUse = "in-use";
 }
 
 // ------------------------------------------------------------------ Klassen, Ansichten, Mappen (Erweiterung E11)
@@ -828,3 +829,79 @@ public sealed record ErpOutboxInfo(
     DateTime NextAttemptUtc,
     DateTime? SentAtUtc,
     string? LastError);
+
+// ------------------------------------------------------------------ Papierkorb (Loeschen nie freigegebener Dokumente)
+
+/// <summary>Dokumente loeschen, wiederherstellen oder endgueltig entfernen.</summary>
+public sealed record TrashRequest(IReadOnlyList<Guid> DocumentIds);
+
+/// <summary>Dokument im Papierkorb.</summary>
+public sealed record TrashEntry(
+    Guid Id,
+    string Number,
+    string FolderPath,
+    string FileName,
+    DocumentKind Kind,
+    string? ProjectNumber,
+    int Versions,
+    DateTime DeletedAtUtc,
+    string DeletedBy);
+
+// ------------------------------------------------------------------ Umbenennen / Verschieben (mit Historie)
+
+/// <summary>
+/// Dokument umbenennen und/oder in einen anderen Ordner desselben Auftrags verschieben. <see cref="DryRun"/> prueft nur
+/// und liefert den Plan (welche Baugruppen/Zeichnungen ihre Referenz nachziehen muessen).
+/// </summary>
+public sealed record RenameRequest(Guid DocumentId, string FolderPath, string FileName, bool DryRun = false);
+
+/// <summary>Baugruppe/Zeichnung, deren neueste Version das Dokument referenziert - sie bekommt die Referenz nachgezogen.</summary>
+public sealed record RenameParent(Guid DocumentId, string Number, string FolderPath, string FileName, CadSystem CadSystem, int Version, string BlobHash);
+
+/// <summary>
+/// Plan bzw. Ergebnis: alter und neuer Pfad, die Version vor dem Umbenennen (<see cref="Version"/>, <see cref="BlobHash"/>
+/// fuer den Abgleich mit der lokalen Datei) und - wenn ausgefuehrt - die neue Version mit dem neuen Namen.
+/// </summary>
+public sealed record RenamePlan(
+    Guid DocumentId,
+    string Number,
+    string OldFolderPath,
+    string OldFileName,
+    string FolderPath,
+    string FileName,
+    CadSystem CadSystem,
+    int Version,
+    string BlobHash,
+    IReadOnlyList<RenameParent> Parents,
+    int? NewVersion);
+
+// ------------------------------------------------------------------ Kopieren mit neuer Nummer
+
+/// <summary>Was zu einem Dokument mitkopiert werden kann: alle referenzierten Dateien (rekursiv) und auf Wunsch die Zeichnungen.</summary>
+public sealed record CopyPlanRequest(Guid DocumentId, bool IncludeDrawings = true);
+
+/// <summary>
+/// Eine Datei des Kopiersatzes (neueste Version). <see cref="Children"/>: Dokumente, die diese Version referenziert.
+/// <see cref="IsDrawing"/>: Zeichnung eines Modells aus dem Satz (nicht selbst referenziert).
+/// </summary>
+public sealed record CopySource(
+    Guid DocumentId,
+    string Number,
+    string FolderPath,
+    string FileName,
+    CadSystem CadSystem,
+    DocumentKind Kind,
+    int Version,
+    string BlobHash,
+    long Size,
+    IReadOnlyList<Guid> Children,
+    bool IsRoot,
+    bool IsDrawing,
+    IReadOnlyDictionary<string, string> Properties);
+
+public sealed record CopyPlan(IReadOnlyList<CopySource> Files);
+
+/// <summary>Welche Pfade ("Ordner/Datei") gibt es im PDM schon (auch im Papierkorb)?</summary>
+public sealed record PathsRequest(IReadOnlyList<string> Paths);
+
+public sealed record PathsResponse(IReadOnlyList<string> Existing);

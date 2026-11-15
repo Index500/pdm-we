@@ -214,6 +214,36 @@ public sealed class PdmClient(HttpClient http)
         CancellationToken ct = default, string? assignTo = null, string? changeNote = null) =>
         PostAsync<IReadOnlyList<DocumentSummary>>("api/documents/lifecycle", new LifecycleRequest(documentIds.ToList(), action, comment, assignTo, changeNote), ct);
 
+    // ------------------------------------------------------------------ Papierkorb
+
+    /// <summary>Nie freigegebene Dokumente in den Papierkorb legen.</summary>
+    public async Task<int> DeleteDocumentsAsync(IEnumerable<Guid> documentIds, CancellationToken ct = default) =>
+        (await PostAsync<TrashCount>("api/documents/delete", new TrashRequest(documentIds.ToList()), ct).ConfigureAwait(false)).Count;
+
+    /// <summary>Umbenennen/Verschieben im PDM (DryRun: nur pruefen). Die Datei im Arbeitsordner verschiebt <c>DocumentRename</c> im Windows-Client.</summary>
+    public Task<RenamePlan> RenameAsync(RenameRequest request, CancellationToken ct = default) =>
+        PostAsync<RenamePlan>("api/documents/rename", request, ct);
+
+    /// <summary>Kopiersatz zu einem Dokument (referenzierte Dateien rekursiv, auf Wunsch Zeichnungen).</summary>
+    public Task<CopyPlan> GetCopyPlanAsync(CopyPlanRequest request, CancellationToken ct = default) =>
+        PostAsync<CopyPlan>("api/documents/copy-plan", request, ct);
+
+    /// <summary>Welche der Pfade ("Ordner/Datei") gibt es im PDM schon?</summary>
+    public async Task<IReadOnlyList<string>> ExistingPathsAsync(IEnumerable<string> paths, CancellationToken ct = default) =>
+        (await PostAsync<PathsResponse>("api/documents/paths-exist", new PathsRequest(paths.ToList()), ct).ConfigureAwait(false)).Existing;
+
+    public Task<IReadOnlyList<TrashEntry>> GetTrashAsync(CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<TrashEntry>>("api/trash", ct);
+
+    public async Task<int> RestoreFromTrashAsync(IEnumerable<Guid> documentIds, CancellationToken ct = default) =>
+        (await PostAsync<TrashCount>("api/trash/restore", new TrashRequest(documentIds.ToList()), ct).ConfigureAwait(false)).Count;
+
+    /// <summary>Endgueltig loeschen (nur Admin).</summary>
+    public async Task<int> PurgeTrashAsync(IEnumerable<Guid> documentIds, CancellationToken ct = default) =>
+        (await PostAsync<TrashCount>("api/trash/purge", new TrashRequest(documentIds.ToList()), ct).ConfigureAwait(false)).Count;
+
+    private sealed record TrashCount(int Count);
+
     // ------------------------------------------------------------------ Benutzer, Rollen, Aufgaben (E12)
 
     /// <summary>Angemeldeter Benutzer mit Rollen (legt ihn bei der ersten Anmeldung an).</summary>

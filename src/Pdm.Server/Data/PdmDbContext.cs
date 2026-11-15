@@ -86,6 +86,8 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.Property(x => x.FileName).HasMaxLength(260).IsRequired();
             e.Property(x => x.PathKey).HasMaxLength(800).IsRequired();
             e.HasIndex(x => x.PathKey).IsUnique();
+            e.Property(x => x.DeletedBy).HasMaxLength(128);
+            e.HasQueryFilter(x => x.DeletedAtUtc == null);
             e.Property(x => x.CadSystem).HasConversion<string>().HasMaxLength(16);
             e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(16);
             e.Property(x => x.State).HasConversion<string>().HasMaxLength(16);
@@ -112,6 +114,8 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.HasIndex(x => new { x.DocumentId, x.VersionNumber }).IsUnique();
             e.HasIndex(x => x.BlobHash);
             e.HasIndex(x => x.CheckInId);
+            e.Property(x => x.FolderPath).HasMaxLength(512);
+            e.Property(x => x.FileName).HasMaxLength(260);
             e.Property(x => x.BlobHash).HasMaxLength(64).IsRequired();
             e.Property(x => x.CreatedBy).HasMaxLength(128);
             e.Property(x => x.Comment).HasMaxLength(2000);
@@ -164,6 +168,7 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.Property(x => x.ScenePosition).HasMaxLength(32);
             e.Property(x => x.Material).HasMaxLength(128);
             e.HasIndex(x => x.LibraryKey).IsUnique();
+            e.HasQueryFilter(x => x.DeletedAtUtc == null);
         });
 
         b.Entity<ItemClass>(e =>

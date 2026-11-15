@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- PDM-Add-in fuer Inventor 2025 (.NET 8): Registerkarte "PDM W+E" und Statusfenster, Einchecken direkt aus Inventor.
+       Inventor laedt es ueber das Manifest "PdmWE.Inventor.addin" in ProgramData\Autodesk\Inventor Addins (vom Setup).
+       Die Inventor-API wird nur referenziert, nicht kopiert. Bauen nur dort, wo Inventor 2025 installiert ist (InventorApi). -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <RootNamespace>Pdm.Inventor</RootNamespace>
+    <AssemblyName>Pdm.Inventor</AssemblyName>
+    <InventorApi Condition="'$(InventorApi)' == ''">C:\Program Files\Autodesk\Inventor 2025\Bin\Public Assemblies</InventorApi>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Pdm.Client.Core\Pdm.Client.Core.csproj" />
+    <ProjectReference Include="..\Pdm.Client.Windows\Pdm.Client.Windows.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Autodesk.Inventor.Interop">
+      <HintPath>$(InventorApi)\Autodesk.Inventor.Interop.dll</HintPath>
+      <Private>false</Private>
+      <EmbedInteropTypes>false</EmbedInteropTypes>
+    </Reference>
+  </ItemGroup>
+
+</Project>

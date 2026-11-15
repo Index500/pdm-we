@@ -68,6 +68,9 @@ public sealed record SetupOptions
 
     public string ExplorerProgramDirectory => Path.Combine(InstallDirectory, "Explorer");
 
+    /// <summary>PDM-Add-in fuer Inventor 2025 (nur an Arbeitsplaetzen mit Inventor).</summary>
+    public string InventorProgramDirectory => Path.Combine(InstallDirectory, "Inventor");
+
     public string ServerExe => Path.Combine(ServerProgramDirectory, "PdmServer.exe");
 
     /// <summary>

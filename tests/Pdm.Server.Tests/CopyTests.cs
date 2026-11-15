@@ -1,0 +1,135 @@
+using Pdm.Client;
+using Pdm.Client.Windows;
+using Pdm.Contracts;
+
+namespace Pdm.Server.Tests;
+
+/// <summary>Kopieren mit neuer Nummer: Kopiersatz vom Server, Kopie auf dem Arbeitsplatz mit umgebogenen Referenzen.</summary>
+public sealed class CopyTests
+{
+    private const string Alice = "WAGNER\\alice";
+
+    /// <summary>25031: Baugruppe mit zwei Blechen und einem Normteil aus der Bibliothek, dazu die Zeichnung der Baugruppe.</summary>
+    private sealed record Set(string Asm, string Part1, string Part2, string Screw, string Drawing, Guid AsmId, Guid Part1Id, Guid Part2Id, Guid ScrewId, Guid DrawingId);
+
+    private static async Task<Set> CheckInAsync(PdmClient client, TestWorkspace ws, TextInventor inventor)
+    {
+        var asm = ws.Write("25031 - Autohaus/01_Baugruppe/25031.iam", "ASM\nPROP:Part Number=25031");
+        var p1 = ws.Write("25031 - Autohaus/02_Bauteile/25031_01.ipt", "P1\nPROP:Part Number=25031_01\nPROP:CAK_INDEX=002");
+        var p2 = ws.Write("25031 - Autohaus/02_Bauteile/Winkel.ipt", "P2\nPROP:Part Number=W-4711");
+        var screw = ws.Write("Bibliothek/ISO 4017 M8x20.ipt", "SCREW");
+        var drw = ws.Write("25031 - Autohaus/06_Zeichnungen/25031.idw", "DRW");
+        TextInventor.SetReferences(asm, p1, p2, screw);
+        TextInventor.SetReferences(drw, asm);
+        var r = (await WorkspaceCheckIn.Prepare(ws.Root, [asm, drw], source: inventor, previews: NoPreviews.Instance).Builder.ExecuteAsync(client)).Result.Files;
+        Guid Id(string path) => r.Single(f => string.Equals(Path.GetFullPath(f.ClientId), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)).DocumentId;
+        return new Set(asm, p1, p2, screw, drw, Id(asm), Id(p1), Id(p2), Id(screw), Id(drw));
+    }
+
+    [Fact]
+    public async Task Kopiersatz_enthaelt_alle_Referenzen_und_die_Zeichnung()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var s = await CheckInAsync(client, ws, new TextInventor());
+
+        var plan = await client.GetCopyPlanAsync(new CopyPlanRequest(s.AsmId));
+
+        Assert.Equal(5, plan.Files.Count);
+        var root = plan.Files[0];
+        Assert.True(root.IsRoot);
+        Assert.Equal(s.AsmId, root.DocumentId);
+        Assert.Equal(new[] { s.Part1Id, s.Part2Id, s.ScrewId }.Order(), root.Children.Order());
+        Assert.Equal("25031", root.Properties["Part Number"]);
+        var drawing = plan.Files[^1];
+        Assert.True(drawing.IsDrawing);
+        Assert.Equal(s.DrawingId, drawing.DocumentId);
+        Assert.Equal([s.AsmId], drawing.Children);
+
+        var without = await client.GetCopyPlanAsync(new CopyPlanRequest(s.AsmId, IncludeDrawings: false));
+        Assert.Equal(4, without.Files.Count);
+        Assert.DoesNotContain(without.Files, f => f.IsDrawing);
+    }
+
+    [Fact]
+    public async Task Kopie_fuer_neuen_Auftrag_bekommt_neue_Nummern_und_verwendet_nicht_kopierte_Originale()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var inventor = new TextInventor();
+        var s = await CheckInAsync(client, ws, inventor);
+        Directory.CreateDirectory(Path.Combine(ws.Root, "26012 - Neubau"));
+        var plan = await client.GetCopyPlanAsync(new CopyPlanRequest(s.AsmId));
+
+        // wie der Dialog vorschlaegt: alles aus dem Auftragsordner, nicht die Bibliothek; Winkel bleibt bewusst das Original
+        var items = plan.Files.Where(f => f.FolderPath.StartsWith("25031") && f.DocumentId != s.Part2Id)
+            .Select(f => new CopyItem(f, DocumentCopy.SuggestFolder(f.FolderPath, "26012 - Neubau"), DocumentCopy.SuggestName(f.FileName, "25031", "26012")))
+            .ToList();
+        var outcome = await DocumentCopy.RunAsync(client, plan, items, ws.Root, roots: [ws.Root], replacer: inventor, properties: inventor, source: inventor, previews: NoPreviews.Instance);
+
+        var asm2 = Path.Combine(ws.Root, "26012 - Neubau", "01_Baugruppe", "26012.iam");
+        var p12 = Path.Combine(ws.Root, "26012 - Neubau", "02_Bauteile", "26012_01.ipt");
+        var drw2 = Path.Combine(ws.Root, "26012 - Neubau", "06_Zeichnungen", "26012.idw");
+        Assert.Equal(3, outcome.Copies.Count);
+        Assert.All(outcome.Copies, c => Assert.NotEqual(c.Source.Number, c.Number));
+        Assert.Equal([p12, s.Part2, s.Screw], TextInventor.References(asm2));        // Kopie + Originale
+        Assert.Equal([asm2], TextInventor.References(drw2));
+        Assert.Equal([s.Asm], TextInventor.References(s.Drawing));                  // Original unberuehrt
+        Assert.Equal("26012", TextInventor.Properties(asm2)["Part Number"]);
+        Assert.Equal("26012_01", TextInventor.Properties(p12)["Part Number"]);
+        Assert.Equal("", TextInventor.Properties(p12)["CAK_INDEX"]);
+        Assert.Equal("W-4711", TextInventor.Properties(s.Part2)["Part Number"]);
+        Assert.Empty(outcome.Notes);
+
+        var asmCopy = outcome.Copies.Single(c => c.Source.IsRoot);
+        Assert.Equal(3, outcome.CheckIn.Result.Files.Count(f => f.Created));
+        Assert.Equal(1, (await client.GetDocumentAsync(s.AsmId)).Summary.LatestVersion);   // Original keine neue Version
+        Assert.Contains(await client.GetWhereUsedAsync(s.Part2Id), w => w.DocumentId == asmCopy.DocumentId);
+        var detail = await client.GetDocumentAsync(asmCopy.DocumentId);
+        Assert.Equal("26012 - Neubau/01_Baugruppe", detail.Summary.FolderPath);
+        Assert.Contains($"Kopie von {(await client.GetDocumentAsync(s.AsmId)).Summary.Number}", detail.Versions[0].Comment);
+        var relations = await client.GetRelationsAsync(asmCopy.DocumentId);
+        Assert.Contains(relations.Targets, r => r.Type == RelationType.Other && r.Document?.Id == s.AsmId && r.Note!.StartsWith("Kopie von"));
+    }
+
+    [Fact]
+    public async Task Kopie_wird_abgelehnt_wenn_ein_Ziel_schon_existiert_und_hinterlaesst_nichts()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var inventor = new TextInventor();
+        var s = await CheckInAsync(client, ws, inventor);
+        var plan = await client.GetCopyPlanAsync(new CopyPlanRequest(s.AsmId, IncludeDrawings: false));
+
+        // gleicher Auftrag: "_Kopie"; das Teil soll aber genau wie ein vorhandenes heissen
+        var items = plan.Files.Where(f => f.FolderPath.StartsWith("25031"))
+            .Select(f => new CopyItem(f, f.FolderPath, f.DocumentId == s.Part1Id ? "Winkel.ipt" : DocumentCopy.SuggestName(f.FileName, "25031", "25031")))
+            .ToList();
+        var ex = await Assert.ThrowsAsync<CopyRejectedException>(() =>
+            DocumentCopy.RunAsync(client, plan, items, ws.Root, roots: [ws.Root], replacer: inventor, properties: inventor, source: inventor, previews: NoPreviews.Instance));
+
+        Assert.Contains(ex.Details, d => d.Contains("Winkel.ipt") && d.Contains("im PDM"));
+        Assert.False(File.Exists(Path.Combine(ws.Root, "25031 - Autohaus", "01_Baugruppe", "25031_Kopie.iam")));
+    }
+
+    [Theory]
+    [InlineData("25031_03.ipt", "25031", "26012", "26012_03.ipt")]
+    [InlineData("25031.iam", "25031", "26012", "26012.iam")]
+    [InlineData("250311.ipt", "25031", "26012", "250311_Kopie.ipt")]        // andere Nummer, nur gleicher Anfang
+    [InlineData("Winkel.ipt", "25031", "26012", "Winkel_Kopie.ipt")]
+    [InlineData("25031_03.ipt", "25031", "25031", "25031_03_Kopie.ipt")]    // gleicher Auftrag
+    public void Namensvorschlag(string name, string from, string to, string expected) =>
+        Assert.Equal(expected, DocumentCopy.SuggestName(name, from, to));
+
+    [Fact]
+    public void Ordnervorschlag_und_Projektnummer()
+    {
+        Assert.Equal("26012 - Neubau/02_Bauteile", DocumentCopy.SuggestFolder("25031 - Autohaus/02_Bauteile", "26012 - Neubau"));
+        Assert.Equal("26012 - Neubau", DocumentCopy.SuggestFolder("25031 - Autohaus", "26012 - Neubau"));
+        Assert.Equal("25031", DocumentCopy.ProjectNumberOf("25031 - Autohaus"));
+        Assert.Null(DocumentCopy.ProjectNumberOf("Bibliothek"));
+    }
+}
