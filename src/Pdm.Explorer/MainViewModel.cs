@@ -193,7 +193,129 @@ public sealed partial class MainViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowImagePreview))]
     private bool _pdfTabSelected;
 
-    public bool ShowImagePreview => !PdfTabSelected;
+    public bool ShowImagePreview => !PdfTabSelected && !ModelTabSelected;
+
+    // ------------------------------------------------------------------ 3D-Ansicht (STEP)
+
+    /// <summary>Gewaehltes 3D-Modell (null = keins); geladen wird erst, wenn der Reiter „3D“ offen ist.</summary>
+    private ModelChoice? _model;
+    private long _latestSize;
+    /// <summary>Grosses Modell, das der Benutzer ausdruecklich laden lassen hat.</summary>
+    private string? _modelConfirmedKey;
+
+    [ObservableProperty] private string? _modelPath;
+    [ObservableProperty] private bool _modelZUp;
+    [ObservableProperty] private string _modelHint = "";
+    [ObservableProperty] private string? _modelBanner;
+    [ObservableProperty] private string _modelInfo = "";
+    [ObservableProperty] private bool _canRequestModel;
+    [ObservableProperty] private bool _modelNeedsConfirm;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowImagePreview))]
+    private bool _modelTabSelected;
+
+    partial void OnModelTabSelectedChanged(bool value)
+    {
+        if (value) _ = LoadModelAsync();
+    }
+
+    /// <summary>Wie <see cref="PickPdf"/>: Modell neu waehlen, Ansicht nur bei anderem Modell neu laden.</summary>
+    private void PickModel(DocumentSummary doc, IReadOnlyList<DerivativeInfo> derivatives, IReadOnlyList<JobInfo> jobs)
+    {
+        var choice = ModelChoice.Pick(doc, derivatives, _latestBlobHash, _latestSize);
+        var jobOpen = jobs.Any(j => j.Format == DerivativeFormat.Step && j.Status is JobStatus.Queued or JobStatus.Running);
+        var canHave = ModelChoice.CanHaveModel(doc);
+        CanRequestModel = canHave && !jobOpen && (choice is null || choice.Banner?.StartsWith("Veraltet") == true);
+        ModelBanner = choice?.Banner;
+        ModelInfo = choice?.Info ?? "";
+        ModelZUp = choice?.ZUp ?? false;
+        var needsConfirm = choice is { IsLarge: true } && _modelConfirmedKey != choice.Key;
+        ModelNeedsConfirm = needsConfirm;
+        ModelHint = needsConfirm ? $"Das Modell ist {choice!.Size / 1024 / 1024} MB groß. Die Ansicht braucht dafür viel Speicher und kann eine Weile rechnen."
+            : choice is not null ? ""
+            : jobOpen ? "Das STEP wird gerade erzeugt …"
+            : canHave ? "Zu diesem Modell gibt es noch kein STEP. „STEP erzeugen“ legt einen Auftrag an, danach erscheint es hier."
+            : doc.Kind == DocumentKind.Drawing ? "Zeichnungen haben keine 3D-Ansicht. Das Modell der Zeichnung steht unter „Referenzen“."
+            : "Zu diesem Dokument gibt es keine 3D-Ansicht.";
+        if (choice?.Key == _model?.Key) return;
+        _model = choice;
+        OpenModelWindowCommand.NotifyCanExecuteChanged();
+        ModelPath = null;
+        if (ModelTabSelected) _ = LoadModelAsync();
+    }
+
+    private void ClearModel()
+    {
+        _model = null;
+        _latestSize = 0;
+        ModelPath = null;
+        ModelBanner = null;
+        ModelInfo = "";
+        ModelHint = "";
+        CanRequestModel = false;
+        ModelNeedsConfirm = false;
+        OpenModelWindowCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>STEP ins Temp-Verzeichnis holen (einmal je Ableitung bzw. Dateistand) und anzeigen. Grosse Modelle erst auf Knopfdruck.</summary>
+    private async Task<string?> LoadModelAsync(bool confirmed = false)
+    {
+        if (_model is not { } m) return null;
+        if (m.IsLarge && !confirmed && _modelConfirmedKey != m.Key) return null;
+        var path = Path.Combine(ModelView.FileRoot, m.Key, m.FileName);
+        try
+        {
+            if (!File.Exists(path))
+            {
+                ModelHint = "STEP wird geladen …";
+                await _client.DownloadBlobAsync(m.BlobHash, path);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (_model?.Key == m.Key) ModelHint = "STEP konnte nicht geladen werden: " + ex.Message;
+            return null;
+        }
+        if (_model?.Key != m.Key) return null;    // inzwischen anderes Dokument
+        ModelHint = "";
+        if (ModelTabSelected) ModelPath = path;
+        return path;
+    }
+
+    [RelayCommand]
+    private async Task LoadLargeModelAsync()
+    {
+        if (_model is not { } m) return;
+        _modelConfirmedKey = m.Key;
+        ModelNeedsConfirm = false;
+        await LoadModelAsync(confirmed: true);
+    }
+
+    [RelayCommand(CanExecute = nameof(HasModel))]
+    private Task OpenModelWindowAsync() => RunAsync("Öffne 3D-Ansicht ...", async () =>
+    {
+        var title = $"{CurrentDoc?.Number}  {CurrentDoc?.FileName} – 3D ({_model?.FileName})";
+        var banner = ModelBanner;
+        var zUp = ModelZUp;
+        if (_model is { } m) _modelConfirmedKey = m.Key;   // eigenes Fenster = ausdruecklich gewollt
+        ModelNeedsConfirm = false;
+        if (await LoadModelAsync(confirmed: true) is not { } path) return;
+        new ModelWindow(path, zUp, title, banner) { Owner = Application.Current.MainWindow }.Show();
+        Status = "3D-Ansicht im eigenen Fenster geöffnet.";
+    });
+
+    private bool HasModel() => _model is not null;
+
+    [RelayCommand]
+    private Task RequestStepAsync() => RunAsync("Fordere STEP an ...", async () =>
+    {
+        if (CurrentDoc is not { } doc) return;
+        await _client.RequestDerivativesAsync([doc.Id], [DerivativeFormat.Step]);
+        CanRequestModel = false;
+        Status = $"STEP für {doc.FileName} angefordert. Die 3D-Ansicht aktualisiert sich, sobald es fertig ist.";
+        await LoadDerivativesAsync(doc);
+    });
 
     partial void OnPdfTabSelectedChanged(bool value)
     {
@@ -206,7 +328,7 @@ public sealed partial class MainViewModel : ObservableObject
         var choice = PdfChoice.Pick(doc, derivatives, _latestBlobHash);
         var pdfJobOpen = jobs.Any(j => j.Format == DerivativeFormat.Pdf && j.Status is JobStatus.Queued or JobStatus.Running);
         var drawing = doc.Kind is DocumentKind.Drawing or DocumentKind.Scene;
-        CanRequestPdf = drawing && !pdfJobOpen && choice?.Banner?.StartsWith("Veraltet") != false;
+        CanRequestPdf = drawing && !pdfJobOpen && (choice is null || choice.Banner?.StartsWith("Veraltet") == true);
         PdfBanner = choice?.Banner;
         PdfInfo = choice?.Info ?? "";
         PdfHint = choice is not null ? ""
@@ -1288,6 +1410,7 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var d in derivatives) Derivatives.Add(new DerivativeRow(d));
         foreach (var j in jobs) DocumentJobs.Add(new JobRow(j));
         PickPdf(doc, derivatives, jobs);
+        PickModel(doc, derivatives, jobs);
         var open = jobs.Count(j => j.Status is JobStatus.Queued or JobStatus.Running);
         DerivativesHeader = $"Ableitungen & Umlauf ({derivatives.Count(d => d.Current)})" + (open > 0 ? $" · {open} offen" : "");
         if (open > 0) _jobPoll.Start(); else _jobPoll.Stop();
@@ -1359,6 +1482,7 @@ public sealed partial class MainViewModel : ObservableObject
             foreach (var v in detail.Versions) Versions.Add(v);
             var latest = detail.Versions.FirstOrDefault();
             _latestBlobHash = latest?.BlobHash;
+            _latestSize = latest?.Size ?? 0;
             if (latest is not null)
             {
                 foreach (var p in latest.Properties.OrderBy(p => p.Key)) Properties.Add(new PropertyRow(p.Key, p.Value));
@@ -1389,6 +1513,7 @@ public sealed partial class MainViewModel : ObservableObject
         ArticleDocuments.Clear(); ArticleDrawings.Clear(); ArticleUsage.Clear(); CurrentArticle = null; ArticleHint = "";
         Structure.Clear(); BomRows.Clear(); Bom = null; BomHint = ""; StructureHeader = "Struktur";
         ClearPdf();
+        ClearModel();
         _jobPoll.Stop();
     }
 

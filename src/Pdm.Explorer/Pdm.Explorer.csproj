@@ -15,6 +15,11 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
   </ItemGroup>
 
+  <!-- 3D-Ansicht (Seite, three.js, occt-import-js): liegt im Programmordner und wird per WebView2 geladen -->
+  <ItemGroup>
+    <Content Include="Viewer3D\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Pdm.Client.Core\Pdm.Client.Core.csproj" />
     <ProjectReference Include="..\Pdm.Client.Windows\Pdm.Client.Windows.csproj" />

@@ -523,6 +523,42 @@
                             </Border>
                         </DockPanel>
                     </TabItem>
+                    <TabItem Header="3D" IsSelected="{Binding ModelTabSelected}">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                <Button DockPanel.Dock="Right" Command="{Binding OpenModelWindowCommand}" Margin="8,0,0,0"
+                                        ToolTip="3D-Ansicht in einem eigenen Fenster, z. B. groß auf dem zweiten Bildschirm">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE8A7;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                        <TextBlock Text="In eigenem Fenster" />
+                                    </StackPanel>
+                                </Button>
+                                <Button DockPanel.Dock="Right" Content="STEP erzeugen" Command="{Binding RequestStepCommand}" Margin="8,0,0,0"
+                                        Visibility="{Binding CanRequestModel, Converter={StaticResource BoolToVisibility}}"
+                                        ToolTip="Auftrag für ein STEP des aktuellen Stands an den Worker; daraus entsteht die 3D-Ansicht" />
+                                <TextBlock Text="{Binding ModelInfo}" Style="{StaticResource Hint}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                            <Border DockPanel.Dock="Top" CornerRadius="5" Padding="9,5" Margin="0,0,0,8" Background="{StaticResource AccentSoft}"
+                                    Visibility="{Binding ModelBanner, Converter={StaticResource NullToVisibility}}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE7BA;" Style="{StaticResource Icon}" FontSize="12" Foreground="{StaticResource Accent}" Margin="0,0,7,0" VerticalAlignment="Top" />
+                                    <TextBlock Text="{Binding ModelBanner}" FontSize="12" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                            <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Text="Linke Maustaste drehen, rechte verschieben, Rad zoomen. Klick auf ein Teil zeigt seinen Namen, Doppelklick ins Leere passt ein." />
+                            <Border BorderBrush="{StaticResource Border}" BorderThickness="1" CornerRadius="6" Background="{StaticResource Bg}">
+                                <Grid>
+                                    <local:ModelView ZUp="{Binding ModelZUp}" FilePath="{Binding ModelPath}" />
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
+                                        <TextBlock Text="{Binding ModelHint}" Foreground="{StaticResource SubtleFg}" TextWrapping="Wrap" TextAlignment="Center" />
+                                        <Button Content="Trotzdem laden" Command="{Binding LoadLargeModelCommand}" HorizontalAlignment="Center" Margin="0,10,0,0"
+                                                Visibility="{Binding ModelNeedsConfirm, Converter={StaticResource BoolToVisibility}}" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DockPanel>
+                    </TabItem>
                     <TabItem Header="Artikel">
                         <DockPanel Margin="4">
                             <TextBlock DockPanel.Dock="Top" Text="{Binding ArticleHint}" Style="{StaticResource Hint}" Margin="0,0,0,8" />

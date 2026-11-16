@@ -5,3 +5,6 @@
 *.json text eol=crlf
 *.dll  binary
 *.exe  binary
+*.wasm binary
+# Fremdbibliotheken der 3D-Ansicht unveraendert lassen (keine Zeilenende-Umwandlung)
+src/Pdm.Explorer/Viewer3D/lib/** -text

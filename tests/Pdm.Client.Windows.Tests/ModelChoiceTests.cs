@@ -1,0 +1,50 @@
+using Pdm.Client.Windows;
+using Pdm.Contracts;
+
+namespace Pdm.Client.Windows.Tests;
+
+/// <summary>3D-Ansicht im Explorer: welches STEP gezeigt wird.</summary>
+public sealed class ModelChoiceTests
+{
+    private static DocumentSummary Doc(string file, DocumentKind kind = DocumentKind.Assembly, CadSystem cad = CadSystem.Inventor, int version = 3, string revision = "002") =>
+        new(Guid.NewGuid(), "D000010", "25031 - Werkstatt/01_Baugruppe", file, cad, kind, LifecycleState.Released, revision, version, null);
+
+    private static DerivativeInfo Step(int version, bool current, string revision = "002", DerivativeFormat format = DerivativeFormat.Step,
+        string? file = null, long size = 2_000_000) =>
+        new(Guid.NewGuid(), Guid.NewGuid(), version, revision, true, format, file ?? $"25031_v{version}.stp", "hash" + version, size,
+            new DateTime(2026, 11, version, 8, 0, 0, DateTimeKind.Utc), "alice", "Test", current);
+
+    [Fact]
+    public void Aktuelles_STEP_vor_veraltetem()
+    {
+        var current = Step(3, true);
+        var choice = ModelChoice.Pick(Doc("25031.iam"), [Step(2, false, "001"), current, Step(3, true, format: DerivativeFormat.Dxf, file: "x.dxf")], null)!;
+        Assert.Equal(current.BlobHash, choice.BlobHash);
+        Assert.Null(choice.Banner);
+        Assert.False(choice.ZUp);
+        Assert.Contains("aus Version 3, Index 002", choice.Info);
+        Assert.Contains("1,9 MB", choice.Info.Replace('.', ','));
+        Assert.False(choice.IsLarge);
+    }
+
+    [Fact]
+    public void Veraltet_HiCAD_mit_Z_oben_und_gross()
+    {
+        var choice = ModelChoice.Pick(Doc("Halle.SZA", DocumentKind.Scene, CadSystem.HiCad, version: 4, revision: "003"),
+            [Step(3, false, size: 200_000_000)], null)!;
+        Assert.StartsWith("Veraltet: Das Modell zeigt Version 3, Index 002, aktuell ist Version 4, Index 003.", choice.Banner);
+        Assert.True(choice.ZUp);
+        Assert.True(choice.IsLarge);
+    }
+
+    [Fact]
+    public void STEP_Dokument_zeigt_sich_selbst_und_ohne_STEP_nichts()
+    {
+        var own = ModelChoice.Pick(Doc("Lieferant.step", DocumentKind.Other, CadSystem.None), [], "abc", 1234)!;
+        Assert.Equal("v-abc", own.Key);
+        Assert.Equal(1234, own.Size);
+        Assert.Null(ModelChoice.Pick(Doc("25031.iam"), [Step(3, true, format: DerivativeFormat.Pdf, file: "x.pdf")], null));
+        Assert.True(ModelChoice.CanHaveModel(Doc("Halle.SZA", DocumentKind.Scene, CadSystem.HiCad)));
+        Assert.False(ModelChoice.CanHaveModel(Doc("25031.idw", DocumentKind.Drawing)));
+    }
+}

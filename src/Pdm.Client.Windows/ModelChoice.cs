@@ -1,0 +1,46 @@
+using Pdm.Contracts;
+
+namespace Pdm.Client.Windows;
+
+/// <summary>
+/// Welches 3D-Modell (STEP) die 3D-Ansicht im Explorer zeigt. <see cref="Key"/> bestimmt den Ablageordner im
+/// Temp-Verzeichnis und ob die Ansicht neu laden muss. <see cref="Banner"/>: Hinweis "veraltet", sonst null.
+/// <see cref="ZUp"/>: HiCAD-Modelle stehen mit Z nach oben, Inventor-Modelle mit Y.
+/// </summary>
+public sealed record ModelChoice(string Key, string BlobHash, string FileName, long Size, string Info, string? Banner, bool ZUp)
+{
+    /// <summary>Ab dieser Groesse erst auf Knopfdruck laden (der Browser braucht dafuer viel Speicher und Zeit).</summary>
+    public const long LargeFile = 80L * 1024 * 1024;
+
+    public bool IsLarge => Size > LargeFile;
+
+    /// <summary>Dokumentarten, aus denen ein STEP entstehen kann (Teil, Baugruppe, HiCAD-Szene).</summary>
+    public static bool CanHaveModel(DocumentSummary doc) =>
+        doc.Kind is DocumentKind.Part or DocumentKind.Assembly || doc.Kind == DocumentKind.Scene && doc.CadSystem == CadSystem.HiCad;
+
+    public static bool IsStepFile(string fileName) =>
+        fileName.EndsWith(".stp", StringComparison.OrdinalIgnoreCase) || fileName.EndsWith(".step", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Eine STEP-Datei als Dokument zeigt sich selbst (neueste Version). Sonst die beste STEP-Ableitung:
+    /// aktuelle vor veralteten, dann die neueste Version. Ohne STEP: null.
+    /// </summary>
+    public static ModelChoice? Pick(DocumentSummary doc, IEnumerable<DerivativeInfo> derivatives, string? latestBlobHash, long latestSize = 0)
+    {
+        var zUp = doc.CadSystem == CadSystem.HiCad;
+        if (IsStepFile(doc.FileName) && latestBlobHash is not null)
+            return new ModelChoice("v-" + latestBlobHash, latestBlobHash, doc.FileName, latestSize, $"STEP-Dokument · Version {doc.LatestVersion}", null, zUp);
+
+        var best = derivatives.Where(d => d.Format == DerivativeFormat.Step && IsStepFile(d.FileName))
+            .OrderByDescending(d => d.Current).ThenByDescending(d => d.Version).ThenByDescending(d => d.CreatedAtUtc)
+            .FirstOrDefault();
+        if (best is null) return null;
+
+        var source = $"Version {best.Version}" + (best.Released ? $", Index {best.Revision}" : "");
+        var info = $"{best.FileName} · aus {source} · erzeugt {best.CreatedAtUtc.ToLocalTime():dd.MM.yyyy HH:mm} · {best.Size / 1024.0 / 1024.0:0.0} MB";
+        var banner = best.Current ? null
+            : $"Veraltet: Das Modell zeigt {source}, aktuell ist Version {doc.LatestVersion}" +
+              (doc.Revision is { Length: > 0 } r && r != best.Revision ? $", Index {r}" : "") + ". Ein neues erzeugt „STEP erzeugen“.";
+        return new ModelChoice("d-" + best.Id.ToString("N"), best.BlobHash, best.FileName, best.Size, info, banner, zUp);
+    }
+}

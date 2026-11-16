@@ -18,6 +18,10 @@ public sealed class PdfView : ContentControl
 
     private static Task<CoreWebView2Environment>? _environment;
 
+    /// <summary>Gemeinsame Browser-Umgebung fuer PDF- und 3D-Ansicht (Daten unter %LOCALAPPDATA%\PdmWE\WebView2).</summary>
+    internal static Task<CoreWebView2Environment> Environment() => _environment ??= CoreWebView2Environment.CreateAsync(null,
+        Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "PdmWE", "WebView2"));
+
     private readonly WebView2 _web = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock _error = new()
     {
@@ -82,9 +86,7 @@ public sealed class PdfView : ContentControl
 
     private async Task InitAsync()
     {
-        _environment ??= CoreWebView2Environment.CreateAsync(null,
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PdmWE", "WebView2"));
-        await _web.EnsureCoreWebView2Async(await _environment);
+        await _web.EnsureCoreWebView2Async(await Environment());
         var core = _web.CoreWebView2;
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
