@@ -122,13 +122,27 @@ public static partial class DocumentCopy
             // kopierte Kinder -> Kopie; nicht kopierte -> Original im Arbeitsbereich (in der Datei steht der Pfad vom letzten
             // Speichern, der muss nicht der heutige sein - sonst zeigte die Kopie auf eine Datei ausserhalb des Auftrags)
             var all = plan.Files.ToDictionary(f => f.DocumentId);
+            var order = plan.Files.Select((f, i) => (f.DocumentId, i)).ToDictionary(x => x.DocumentId, x => x.i);
             var refWork = inventor
                 .Select(i => (Item: i, Map: i.Source.Children.Where(all.ContainsKey)
                     .Select(c => (Old: OriginalPath(root, roots, all[c]),
                                   New: target.TryGetValue(c, out var copy) ? copy : LocalWorkspace.FindFile(all[c].FolderPath, all[c].FileName, roots)?.Path))
                     .Where(m => m.New is not null).Select(m => (m.Old, New: m.New!)).ToList()))
-                .Where(x => x.Map.Count > 0).ToList();
+                .Where(x => x.Map.Count > 0)
+                .OrderBy(x => x.Item.Source.IsDrawing ? 1 : 0).ThenByDescending(x => order[x.Item.Source.DocumentId]).ToList();
             var propWork = inventor.Select(i => (Item: i, Values: PropertyChanges(i, index))).Where(x => x.Values.Count > 0).ToList();
+            // erst die iProperties, dann die Referenzen - und Kinder vor Eltern, Zeichnungen zuletzt: Was referenziert, wird nach dem
+            // Referenzierten gespeichert, sonst fragt Inventor beim Oeffnen „Baugruppe aktualisieren?“ (Probelauf 16.11.2026)
+            if (propWork.Count > 0)
+            {
+                using var own = properties is null ? new InventorPropertyWriter() : null;
+                var w = properties ?? own!;
+                foreach (var (item, values) in propWork)
+                {
+                    progress?.Report($"Passe die iProperties von {item.FileName} an ...");
+                    w.Write(target[item.Source.DocumentId], values);
+                }
+            }
             if (refWork.Count > 0)
             {
                 using var own = replacer is null ? new InventorReferenceFixer() : null;
@@ -138,16 +152,6 @@ public static partial class DocumentCopy
                     progress?.Report($"Biege die Referenzen in {item.FileName} auf die Kopien um ...");
                     var n = r.Replace(target[item.Source.DocumentId], map);
                     if (n < map.Count) notes.Add($"{item.FileName}: {n} von {map.Count} Referenzen umgebogen – bitte in Inventor prüfen");
-                }
-            }
-            if (propWork.Count > 0)
-            {
-                using var own = properties is null ? new InventorPropertyWriter() : null;
-                var w = properties ?? own!;
-                foreach (var (item, values) in propWork)
-                {
-                    progress?.Report($"Passe die iProperties von {item.FileName} an ...");
-                    w.Write(target[item.Source.DocumentId], values);
                 }
             }
 

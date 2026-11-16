@@ -21,11 +21,16 @@ internal sealed class StatusPanel : UserControl
     private readonly Label _state = new() { AutoSize = true, Font = new Font("Segoe UI", 9.5f) };
     private readonly Label _project = new() { AutoSize = true, Font = new Font("Segoe UI", 9f), ForeColor = Muted };
     private readonly Label _hint = new() { AutoSize = true, Font = new Font("Segoe UI", 9.5f), Margin = new Padding(0, 6, 0, 8) };
-    private readonly Button _checkIn = new() { Text = "Speichern und einchecken", AutoSize = true, Padding = new Padding(6, 2, 6, 2) };
-    private readonly Button _lock = new() { Text = "Auschecken", AutoSize = true, Padding = new Padding(6, 2, 6, 2), Enabled = false };
-    private readonly Button _fields = new() { Text = "Felder übernehmen", AutoSize = true, Padding = new Padding(6, 2, 6, 2), Enabled = false };
-    private readonly Button _submit = new() { Text = "Zur Prüfung …", AutoSize = true, Padding = new Padding(6, 2, 6, 2), Enabled = false };
-    private readonly Button _refresh = new() { Text = "Aktualisieren", AutoSize = true, Padding = new Padding(6, 2, 6, 2) };
+    private readonly Button _checkIn = new PanelButton() { Text = "Speichern und einchecken", AutoSize = true, Padding = new Padding(6, 2, 6, 2) };
+    private readonly Button _lock = new PanelButton() { Text = "Auschecken", AutoSize = true, Padding = new Padding(6, 2, 6, 2), Enabled = false };
+    private readonly Button _fields = new PanelButton() { Text = "Felder übernehmen", AutoSize = true, Padding = new Padding(6, 2, 6, 2), Enabled = false };
+    private readonly Button _submit = new PanelButton() { Text = "Zur Prüfung …", AutoSize = true, Padding = new Padding(6, 2, 6, 2), Enabled = false };
+    private readonly Button _refresh = new PanelButton() { Text = "Aktualisieren", AutoSize = true, Padding = new Padding(6, 2, 6, 2) };
+    private readonly Button _rename = new PanelButton() { Text = "Umbenennen …", AutoSize = true, Padding = new Padding(6, 2, 6, 2), Enabled = false };
+    private readonly Button _copy = new PanelButton() { Text = "Kopieren …", AutoSize = true, Padding = new Padding(6, 2, 6, 2), Enabled = false };
+    private readonly Button _derive = new PanelButton() { Text = "Ableitungen anfordern", AutoSize = true, Padding = new Padding(6, 2, 6, 2), Enabled = false };
+    private readonly Label _derivTitle = new() { AutoSize = true, Font = new Font("Segoe UI", 9f, FontStyle.Bold), Margin = new Padding(0, 10, 0, 2), Text = "" };
+    private readonly FlowLayoutPanel _derivs = new() { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0) };
     private readonly Label _fieldsHint = new() { AutoSize = true, Font = new Font("Segoe UI", 9f), ForeColor = Warn, Margin = new Padding(0, 0, 0, 6) };
     private bool _lockedByMe;
     private readonly Label _server = new() { AutoSize = true, Font = new Font("Segoe UI", 8f), ForeColor = Muted, Margin = new Padding(0, 10, 0, 0) };
@@ -44,8 +49,8 @@ internal sealed class StatusPanel : UserControl
             AutoScroll = true,
         };
         var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0) };
-        buttons.Controls.AddRange([_checkIn, _lock, _fields, _submit, _refresh]);
-        flow.Controls.AddRange([_file, _state, _project, _hint, _fieldsHint, buttons, _server]);
+        buttons.Controls.AddRange([_checkIn, _lock, _fields, _submit, _rename, _copy, _derive, _refresh]);
+        flow.Controls.AddRange([_file, _state, _project, _hint, _fieldsHint, buttons, _derivTitle, _derivs, _server]);
         Controls.Add(flow);
         flow.SizeChanged += (_, _) =>
         {
@@ -57,6 +62,9 @@ internal sealed class StatusPanel : UserControl
         _fields.Click += (_, _) => _addin.ApplyFieldsActive();
         _submit.Click += (_, _) => _addin.SubmitActive();
         _refresh.Click += (_, _) => RequestRefresh();
+        _rename.Click += (_, _) => _addin.RenameActive();
+        _copy.Click += (_, _) => _addin.CopyActive();
+        _derive.Click += (_, _) => _addin.DeriveActive();
         _server.Text = "Server " + AddinSettings.ServerUri();
     }
 
@@ -79,7 +87,9 @@ internal sealed class StatusPanel : UserControl
         _hint.Text = "";
         _fieldsHint.Text = "";
         _checkIn.Enabled = active.Path is { Length: > 0 };
-        _lock.Enabled = _fields.Enabled = _submit.Enabled = false;
+        _lock.Enabled = _fields.Enabled = _submit.Enabled = _rename.Enabled = _copy.Enabled = _derive.Enabled = false;
+        _derivTitle.Text = "";
+        _derivs.Controls.Clear();
 
         _ = Task.Run(async () =>
         {
@@ -141,6 +151,10 @@ internal sealed class StatusPanel : UserControl
         _lock.Enabled = status.LockedByMe || (inWork && e.LockedBy is null);
         _fields.Enabled = inWork && !lockedByOther;
         _submit.Enabled = inWork && !lockedByOther;
+        _rename.Enabled = inWork && !lockedByOther;
+        _copy.Enabled = true;
+        _derive.Enabled = e.State != Pdm.Contracts.LifecycleState.Obsolete;
+        ShowDerivatives(status);
         if (status.FieldsToTransfer > 0 && inWork)
         {
             _fieldsHint.Text = $"{status.FieldsToTransfer} PDM-Feld(er) fehlen im eingecheckten Stand – „Felder übernehmen“, dann einchecken.";
@@ -173,5 +187,99 @@ internal sealed class StatusPanel : UserControl
             _hint.Text = "Datei entspricht der neuesten Version im PDM.";
             _hint.ForeColor = Ok;
         }
+    }
+
+    /// <summary>Ableitungen der neuesten Version (aktuell zuerst) als Links zum Oeffnen, dazu laufende Auftraege.</summary>
+    private void ShowDerivatives(DocumentStatus status)
+    {
+        _derivs.Controls.Clear();
+        // je Format die aktuelle, sonst die neueste (dann als veraltet markiert)
+        var shown = (status.Derivatives ?? []).GroupBy(d => d.Format).OrderBy(g => g.Key)
+            .Select(g => g.FirstOrDefault(x => x.Current) ?? g.OrderByDescending(x => x.Version).First()).ToList();
+        _derivTitle.Text = shown.Count == 0 && status.OpenJobs == 0 ? "" : "Ableitungen";
+        foreach (var d in shown)
+        {
+            var text = $"{d.Format.ToString().ToUpperInvariant()} · {(d.Released ? "Index " + d.Revision : "Version " + d.Version)} · {(d.Current ? "aktuell" : "veraltet")}";
+            var link = new PanelLink { AutoSize = true, Text = text, Margin = new Padding(0, 1, 0, 1) };
+            if (!d.Current) link.ForeColor = Warn;
+            var target = d;
+            link.Pressed += (_, _) => _addin.OpenDerivative(target);
+            _derivs.Controls.Add(link);
+        }
+        if (status.OpenJobs > 0)
+        {
+            _derivs.Controls.Add(new Label { AutoSize = true, ForeColor = Muted, Font = new Font("Segoe UI", 9f), Text = $"{status.OpenJobs} Auftrag/Aufträge beim Worker in Arbeit …" });
+        }
+    }
+}
+
+/// <summary>
+/// Knopf im andockbaren Inventor-Fenster. Inventors Rahmen beantwortet WM_MOUSEACTIVATE mit „aktivieren und Klick verwerfen“ -
+/// der Klick kam nie an, nur der Fokus sprang (Probelauf 16.11.2026). Hier wird nur aktiviert, der Klick bleibt.
+/// </summary>
+internal sealed class PanelButton : Button
+{
+    private DateTime _pressed;
+
+    protected override void WndProc(ref Message m)
+    {
+        if (MouseActivate.Handle(ref m)) return;
+        base.WndProc(ref m);
+    }
+
+    /// <summary>
+    /// Inventor faengt das Loslassen der Maustaste im andockbaren Fenster ab, WinForms loest „Click“ aber erst dort aus
+    /// (Probelauf 16.11.2026). Deshalb schon beim Druecken ausloesen; ein spaeter doch ankommendes Click wird ignoriert.
+    /// </summary>
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left || !Enabled) return;
+        _pressed = DateTime.UtcNow;
+        BeginInvoke(() => base.OnClick(EventArgs.Empty));
+    }
+
+    protected override void OnClick(EventArgs e)
+    {
+        if (DateTime.UtcNow - _pressed < TimeSpan.FromSeconds(2)) return;
+        base.OnClick(e);
+    }
+}
+
+/// <summary>Link im Statusfenster (siehe <see cref="PanelButton"/>): loest beim Druecken aus.</summary>
+internal sealed class PanelLink : Label
+{
+    public event EventHandler? Pressed;
+
+    public PanelLink()
+    {
+        ForeColor = Color.FromArgb(0x1A, 0x5F, 0xB4);
+        Cursor = Cursors.Hand;
+        Font = new Font("Segoe UI", 9f, FontStyle.Underline);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (MouseActivate.Handle(ref m)) return;
+        base.WndProc(ref m);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button == MouseButtons.Left) BeginInvoke(() => Pressed?.Invoke(this, EventArgs.Empty));
+    }
+}
+
+internal static class MouseActivate
+{
+    private const int WM_MOUSEACTIVATE = 0x0021;
+    private const int MA_ACTIVATE = 1;
+
+    public static bool Handle(ref Message m)
+    {
+        if (m.Msg != WM_MOUSEACTIVATE) return false;
+        m.Result = new IntPtr(MA_ACTIVATE);
+        return true;
     }
 }

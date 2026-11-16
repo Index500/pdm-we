@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Pdm.Client;
+using Pdm.Client.Windows;
 using Pdm.Contracts;
 using Inv = Inventor;
 
@@ -30,6 +31,10 @@ public sealed class PdmInventorAddin : Inv.ApplicationAddInServer
     private Inv.ButtonDefinition? _unlockButton;
     private Inv.ButtonDefinition? _fieldsButton;
     private Inv.ButtonDefinition? _submitButton;
+    private Inv.ButtonDefinition? _renameButton;
+    private Inv.ButtonDefinition? _copyButton;
+    private Inv.ButtonDefinition? _deriveButton;
+    private InventorThread? _thread;
 
     /// <summary>Pfade, deren Speichern der Anwender trotz Warnung gerade bestaetigt hat (eine Rueckfrage je Speichervorgang).</summary>
     private readonly Dictionary<string, DateTime> _saveConfirmed = new(StringComparer.OrdinalIgnoreCase);
@@ -38,6 +43,8 @@ public sealed class PdmInventorAddin : Inv.ApplicationAddInServer
     private StatusPanel? _panel;
 
     internal AddinSession? Session { get; private set; }
+
+    internal InventorThread? Thread => _thread;
 
     /// <summary>Fuer Skripte und Probelaeufe: ApplicationAddIns.ItemById(...).Automation.CheckIn() ohne Meldungsfenster.</summary>
     public object? Automation => _automation ??= new AddinAutomation(this);
@@ -52,6 +59,7 @@ public sealed class PdmInventorAddin : Inv.ApplicationAddInServer
             AddinLog.Info("==== PDM-Add-in " + typeof(PdmInventorAddin).Assembly.GetName().Version + " geladen aus " + Path.GetDirectoryName(typeof(PdmInventorAddin).Assembly.Location) + ", Inventor " + _app.SoftwareVersion.DisplayVersion);
             var server = AddinSettings.ServerUri();
             Session = new AddinSession(_app, PdmClient.CreateWithWindowsLogin(server));
+            _thread = new InventorThread(_app);
 
             var defs = _app.CommandManager.ControlDefinitions;
             _checkInButton = Button(defs, "Speichern und\neinchecken", "PdmWE.CheckIn", "",
@@ -64,6 +72,15 @@ public sealed class PdmInventorAddin : Inv.ApplicationAddInServer
                 "PDM-Felder (Projekt, Kunde, Benennung, Index …) in die iProperties des aktiven Dokuments schreiben.");
             _submitButton = Button(defs, "Zur Prüfung …", "PdmWE.Submit", "",
                 "Kommenden Index und PDM-Felder in die iProperties, speichern, einchecken und zur Prüfung geben.");
+            _renameButton = Button(defs, "Umbenennen …", "PdmWE.Rename", "",
+                "Aktives Dokument umbenennen oder in einen anderen Ordner des Auftrags verschieben – mit Historie; Baugruppen und Zeichnungen ziehen die Referenz nach.");
+            _copyButton = Button(defs, "Kopieren …", "PdmWE.Copy", "",
+                "Aktives Dokument mit Teilen und Zeichnungen unter neuen Namen kopieren (z. B. als Vorlage für einen neuen Auftrag) – die Kopien bekommen eigene Nummern.");
+            _deriveButton = Button(defs, "Ableitungen", "PdmWE.Derive", "",
+                "PDF, DWG, STEP bzw. DXF der neuesten eingecheckten Version anfordern. Der Worker erzeugt sie, das Statusfenster zeigt sie.");
+            _renameButton.OnExecute += _ => RenameActive();
+            _copyButton.OnExecute += _ => CopyActive();
+            _deriveButton.OnExecute += _ => DeriveActive();
             _checkInButton.OnExecute += _ => CheckInActive();
             _lockButton.OnExecute += _ => LockActive();
             _unlockButton.OnExecute += _ => UnlockActive();
@@ -140,6 +157,89 @@ public sealed class PdmInventorAddin : Inv.ApplicationAddInServer
         var note = SubmitDialog.Ask(Owner());
         if (note is null) return;
         Run("Zur Prüfung", progress => Session.Submit(note.Length == 0 ? null : note, progress));
+    }
+
+    // ------------------------------------------------------------------ Stufe 3: Ableitungen, Umbenennen, Kopieren
+
+    internal void DeriveActive() => Run("Ableitungen", _ => Session!.RequestDerivatives());
+
+    internal void OpenDerivative(DerivativeInfo derivative) => Run("Ableitung öffnen", _ =>
+    {
+        Session!.OpenDerivative(derivative);
+        return derivative.FileName + " geöffnet.";
+    }, quietSuccess: true);
+
+    internal void RenameActive()
+    {
+        if (Session is null || _thread is null) return;
+        RenamePlan plan;
+        try
+        {
+            var (path, _) = Session.ReadActive();
+            if (string.IsNullOrEmpty(path) || WorkspaceCheckIn.Locate(path) is not { } location)
+            {
+                throw new InvalidOperationException(string.IsNullOrEmpty(path) ? "Kein gespeichertes Dokument aktiv." : AddinSession.NotInOrderFolder);
+            }
+            var folders = Session.KnownFolders();
+            var number = Status()?.Entry?.Number ?? "";
+            if (RenameForm.Ask(Owner(), number, location.FolderPath, location.FileName, folders) is not { } target) return;
+            (_, plan) = Session.RenamePreview(target.Folder, target.FileName);
+            var text = $"{plan.Number}  {plan.OldFolderPath}/{plan.OldFileName}\n   →  {plan.FolderPath}/{plan.FileName}\n\n"
+                       + (plan.Parents.Count == 0
+                           ? "Keine Baugruppe/Zeichnung verwendet die Datei."
+                           : "Referenz wird nachgezogen und neu eingecheckt in:\n" + string.Join("\n", plan.Parents.Select(p => $"   {p.Number}  {p.FolderPath}/{p.FileName}")))
+                       + "\n\nInventor schließt dafür alle Dokumente und öffnet sie danach wieder.";
+            if (MessageBox.Show(Owner(), text, "PDM W+E – Umbenennen / Verschieben", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+        }
+        catch (Exception ex)
+        {
+            Fail("Umbenennen", ex);
+            return;
+        }
+        Run("Umbenennen", _ => Session.Rename(plan, _thread, _thread.Progress(Bar)));
+    }
+
+    internal void CopyActive()
+    {
+        if (Session is null || _thread is null) return;
+        CopyPlan plan;
+        (IReadOnlyList<CopyItem> Items, string OrderFolder, bool Open)? choice;
+        try
+        {
+            plan = Session.CopyPlan();
+            var projects = Session.Projects();
+            var root = plan.Files.First(f => f.IsRoot);
+            var current = projects.FirstOrDefault(p => root.FolderPath.StartsWith(p.Number, StringComparison.OrdinalIgnoreCase));
+            choice = CopyForm.Ask(Owner(), plan, projects, current);
+        }
+        catch (Exception ex)
+        {
+            Fail("Kopieren", ex);
+            return;
+        }
+        if (choice is not { } c) return;
+        Run("Kopieren", _ => Session.Copy(plan, c.Items, Path.GetDirectoryName(c.OrderFolder)!, _thread, _thread.Progress(Bar), c.Open));
+    }
+
+    private DocumentStatus? Status()
+    {
+        if (Session is null) return null;
+        var (path, dirty) = Session.ReadActive();
+        try { return Task.Run(() => Session.StatusAsync(path, dirty)).GetAwaiter().GetResult(); }
+        catch (Exception) { return null; }
+    }
+
+    private void Bar(string text)
+    {
+        try { _app!.StatusBarText = "PDM W+E: " + text; } catch (Exception) { }
+    }
+
+    private void Fail(string title, Exception ex)
+    {
+        var message = ErrorText(ex, title);
+        if (ex is not (PdmClientException or InvalidOperationException)) AddinLog.Error(title, ex);
+        else AddinLog.Info(title + " abgelehnt: " + message.Replace('\n', ' '));
+        MessageBox.Show(Owner(), message, "PDM W+E – " + title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     /// <summary>
@@ -242,7 +342,7 @@ public sealed class PdmInventorAddin : Inv.ApplicationAddInServer
             }
             Inv.ButtonDefinition[] buttons = ribbonName == "ZeroDoc"
                 ? [_statusButton!, _explorerButton!]
-                : [_checkInButton!, _lockButton!, _unlockButton!, _fieldsButton!, _submitButton!, _statusButton!, _explorerButton!];
+                : [_checkInButton!, _lockButton!, _unlockButton!, _fieldsButton!, _submitButton!, _renameButton!, _copyButton!, _deriveButton!, _statusButton!, _explorerButton!];
             foreach (var b in buttons.Where(b => !present.Contains(b.InternalName)))
             {
                 var large = b == _checkInButton || b == _submitButton;

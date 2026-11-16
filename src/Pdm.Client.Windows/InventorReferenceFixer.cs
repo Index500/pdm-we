@@ -86,32 +86,7 @@ public sealed class InventorReferenceFixer : IDisposable, IReferenceReplacer
         dynamic doc = _apprentice.Open(file);
         try
         {
-            dynamic descriptors = doc.File.ReferencedFileDescriptors;
-            var all = new List<(dynamic Fd, string Full, string Name)>();
-            for (var i = 1; i <= (int)descriptors.Count; i++)
-            {
-                dynamic fd = descriptors.Item(i);
-                var current = (string)fd.FullFileName;
-                all.Add((fd, SafeFull(current), System.IO.Path.GetFileName(current)));
-            }
-            var changed = 0;
-            var replaced = 0;
-            foreach (var (oldPath, newPath) in map)
-            {
-                var oldFull = SafeFull(oldPath);
-                var oldName = System.IO.Path.GetFileName(oldPath);
-                var exact = all.Where(a => string.Equals(a.Full, oldFull, StringComparison.OrdinalIgnoreCase)).ToList();
-                var byName = all.Where(a => string.Equals(a.Name, oldName, StringComparison.OrdinalIgnoreCase)).ToList();
-                // gleicher Name in einem anderen Ordner ist eine andere Datei - nur wenn der genaue Pfad nicht vorkommt, zaehlt der eindeutige Name
-                var targets = exact.Count > 0 ? exact : byName.Count == 1 ? byName : [];
-                foreach (var t in targets)
-                {
-                    changed++;
-                    if (string.Equals(t.Full, SafeFull(newPath), StringComparison.OrdinalIgnoreCase)) continue;   // zeigt schon richtig
-                    t.Fd.ReplaceReference(newPath);
-                    replaced++;
-                }
-            }
+            (int changed, int replaced) = ReplaceIn((object)doc, map);
             if (replaced > 0)
             {
                 dynamic save = _apprentice.FileSaveAs;
@@ -125,6 +100,42 @@ public sealed class InventorReferenceFixer : IDisposable, IReferenceReplacer
             try { doc.Close(); } catch (COMException) { }
         }
     });
+
+    /// <summary>
+    /// Kern fuer Apprentice und laufendes Inventor: in einem geoeffneten Dokument (<c>doc.File.ReferencedFileDescriptors</c>)
+    /// die Referenzen umbiegen. Liefert die gefundenen und die tatsaechlich ersetzten Referenzen; gespeichert wird nicht.
+    /// </summary>
+    public static (int Matched, int Replaced) ReplaceIn(object document, IReadOnlyList<(string Old, string New)> map)
+    {
+        dynamic doc = document;
+        dynamic descriptors = doc.File.ReferencedFileDescriptors;
+        var all = new List<(dynamic Fd, string Full, string Name)>();
+        for (var i = 1; i <= (int)descriptors.Count; i++)
+        {
+            dynamic fd = descriptors.Item(i);
+            var current = (string)fd.FullFileName;
+            all.Add((fd, SafeFull(current), System.IO.Path.GetFileName(current)));
+        }
+        var changed = 0;
+        var replaced = 0;
+        foreach (var (oldPath, newPath) in map)
+        {
+            var oldFull = SafeFull(oldPath);
+            var oldName = System.IO.Path.GetFileName(oldPath);
+            var exact = all.Where(a => string.Equals(a.Full, oldFull, StringComparison.OrdinalIgnoreCase)).ToList();
+            var byName = all.Where(a => string.Equals(a.Name, oldName, StringComparison.OrdinalIgnoreCase)).ToList();
+            // gleicher Name in einem anderen Ordner ist eine andere Datei - nur wenn der genaue Pfad nicht vorkommt, zaehlt der eindeutige Name
+            var targets = exact.Count > 0 ? exact : byName.Count == 1 ? byName : [];
+            foreach (var t in targets)
+            {
+                changed++;
+                if (string.Equals(t.Full, SafeFull(newPath), StringComparison.OrdinalIgnoreCase)) continue;   // zeigt schon richtig
+                t.Fd.ReplaceReference(newPath);
+                replaced++;
+            }
+        }
+        return (changed, replaced);
+    }
 
     private static string SafeFull(string path)
     {

@@ -36,6 +36,18 @@ public interface IAddinAutomation
 
     [DispId(8)]
     string SaveWarning();
+
+    [DispId(9)]
+    string RenameTo(string folderPath, string fileName);
+
+    [DispId(10)]
+    string CopyTo(string projectNumber, string skipFileNames);
+
+    [DispId(11)]
+    string Derive();
+
+    [DispId(12)]
+    string Derivatives();
 }
 
 /// <summary>Siehe <see cref="IAddinAutomation"/>.</summary>
@@ -85,6 +97,35 @@ public sealed class AddinAutomation : IAddinAutomation
     {
         var doc = _addin.ActiveDocument ?? throw new InvalidOperationException("Kein Dokument geöffnet.");
         return string.Join(" | ", s.SaveWarnings(AddinSession.SavedWith(doc)));
+    }, refresh: false);
+
+    public string RenameTo(string folderPath, string fileName) => Do(s =>
+    {
+        var (_, plan) = s.RenamePreview(folderPath, fileName);
+        return s.Rename(plan, _addin.Thread!, new Progress<string>(_ => { })).Replace('\n', ' ');
+    });
+
+    /// <summary>Kopie mit den Vorschlaegen des Dialogs (alles aus dem Auftragsordner, ausser den mit ";" genannten Dateinamen).</summary>
+    public string CopyTo(string projectNumber, string skipFileNames) => Do(s =>
+    {
+        var plan = s.CopyPlan();
+        var order = Pdm.Client.Windows.LocalWorkspace.FindOrderFolder(projectNumber) ?? throw new InvalidOperationException("Auftragsordner " + projectNumber + " fehlt.");
+        var skip = (skipFileNames ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var root = plan.Files.First(f => f.IsRoot);
+        var sourceOrder = root.FolderPath.Split('/', 2)[0];
+        var items = plan.Files.Where(f => f.IsRoot || (f.FolderPath.StartsWith(sourceOrder, StringComparison.OrdinalIgnoreCase) && !skip.Contains(f.FileName)))
+            .Select(f => new Pdm.Client.Windows.CopyItem(f, Pdm.Client.Windows.DocumentCopy.SuggestFolder(f.FolderPath, System.IO.Path.GetFileName(order)),
+                Pdm.Client.Windows.DocumentCopy.SuggestName(f.FileName, Pdm.Client.Windows.DocumentCopy.ProjectNumberOf(sourceOrder), projectNumber))).ToList();
+        return s.Copy(plan, items, System.IO.Path.GetDirectoryName(order)!, _addin.Thread!, new Progress<string>(_ => { }), open: true).Replace('\n', ' ');
+    });
+
+    public string Derive() => Do(s => s.RequestDerivatives());
+
+    public string Derivatives() => Do(s =>
+    {
+        var (path, dirty) = s.ReadActive();
+        var st = Task.Run(() => s.StatusAsync(path, dirty)).GetAwaiter().GetResult();
+        return string.Join(" | ", (st.Derivatives ?? []).Select(d => $"{d.Format} V{d.Version} {(d.Current ? "aktuell" : "veraltet")} {d.FileName}")) + $" | offen: {st.OpenJobs}";
     }, refresh: false);
 
     private string Do(Func<AddinSession, string> work, bool refresh = true)

@@ -16,7 +16,9 @@ internal sealed record DocumentStatus(
     bool Dirty,
     string? Problem,
     string? CurrentUser = null,
-    int FieldsToTransfer = 0)
+    int FieldsToTransfer = 0,
+    IReadOnlyList<DerivativeInfo>? Derivatives = null,
+    int OpenJobs = 0)
 {
     /// <summary>Vom angemeldeten Benutzer ausgecheckt.</summary>
     public bool LockedByMe => Entry?.LockedBy is { } by && string.Equals(by, CurrentUser, StringComparison.OrdinalIgnoreCase);
@@ -84,7 +86,18 @@ internal sealed class AddinSession(Inv.Application app, PdmClient client)
                 fields = plan is { Allowed: true } ? plan.Values.Count : 0;
             }
         }
-        return new DocumentStatus(path, location, entry, latest, dirty, null, me, fields);
+        IReadOnlyList<DerivativeInfo>? derivatives = null;
+        var openJobs = 0;
+        if (entry is not null)
+        {
+            try
+            {
+                derivatives = await Client.GetDerivativesAsync(entry.DocumentId).ConfigureAwait(false);
+                openJobs = (await Client.GetJobsAsync(entry.DocumentId, openOnly: true).ConfigureAwait(false)).Count;
+            }
+            catch (PdmClientException ex) { AddinLog.Info("Ableitungen nicht gelesen: " + ex.Problem.Message); }
+        }
+        return new DocumentStatus(path, location, entry, latest, dirty, null, me, fields, derivatives, openJobs);
     }
 
     // ------------------------------------------------------------------ Einchecken
@@ -177,6 +190,150 @@ internal sealed class AddinSession(Inv.Application app, PdmClient client)
         Forget(entry);
         AddinLog.Info($"Zur Prüfung: {result.Number}, kommender Index {index}");
         return $"{result.Number} ist zur Prüfung gegeben (kommender Index {index}). {changed} Feld(er) übernommen. {checkIn.Text}";
+    }
+
+    // ------------------------------------------------------------------ Ableitungen (Stufe 3)
+
+    /// <summary>Ableitungen fuer die neueste Version anfordern (PDF, DWG, STEP, DXF je nach Art); erzeugt werden sie vom Worker.</summary>
+    public string RequestDerivatives()
+    {
+        var entry = RequireEntry();
+        var jobs = Wait(() => Client.RequestDerivativesAsync([entry.DocumentId]));
+        AddinLog.Info($"Ableitungen angefordert: {entry.Number} {string.Join(", ", jobs.Select(j => j.Format))}");
+        return jobs.Count == 0
+            ? $"{entry.Number}: keine neuen Aufträge – die Ableitungen sind schon da oder in Arbeit."
+            : $"{entry.Number}: {jobs.Count} Ableitung(en) angefordert ({string.Join(", ", jobs.Select(j => j.Format.ToString().ToUpperInvariant()))}). " +
+              "Der Worker erzeugt sie; das Statusfenster zeigt sie, sobald sie fertig sind.";
+    }
+
+    /// <summary>Ableitung aus dem Tresor holen (temporaerer Ordner) und mit dem Standardprogramm oeffnen.</summary>
+    public string OpenDerivative(DerivativeInfo derivative)
+    {
+        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "PdmWE", "Ableitungen");
+        Directory.CreateDirectory(dir);
+        var file = System.IO.Path.Combine(dir, derivative.FileName);
+        Wait(async () => { await Client.DownloadBlobAsync(derivative.BlobHash, file).ConfigureAwait(false); return 0; });
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file) { UseShellExecute = true });
+        return file;
+    }
+
+    // ------------------------------------------------------------------ Umbenennen / Verschieben (Stufe 3)
+
+    /// <summary>Ordner, die es im Auftragsordner des aktiven Dokuments im PDM schon gibt (Vorschlag im Dialog).</summary>
+    public IReadOnlyList<string> KnownFolders()
+    {
+        var (_, _, location) = Active();
+        return Wait(() => EntriesAsync(location.OrderFolder, refresh: false)).Select(e => e.FolderPath)
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    public (WorkspaceEntry Entry, RenamePlan Plan) RenamePreview(string folderPath, string fileName)
+    {
+        var entry = RequireEntry();
+        return (entry, Wait(() => DocumentRename.PreviewAsync(Client, entry.DocumentId, folderPath, fileName)));
+    }
+
+    /// <summary>
+    /// Umbenennen aus Inventor: Alle geoeffneten Dokumente muessen gespeichert sein - sie werden geschlossen (die Datei muss frei
+    /// sein, Verwender bekommen die Referenz nachgezogen), danach wieder geoeffnet, das umbenannte Dokument unter neuem Namen.
+    /// </summary>
+    public string Rename(RenamePlan plan, InventorThread thread, IProgress<string> progress)
+    {
+        var (_, path, location) = Active();
+        var dirty = OpenDocuments().Where(d => d.Dirty).Select(d => System.IO.Path.GetFileName(d.FullFileName)).ToList();
+        if (dirty.Count > 0)
+        {
+            throw new InvalidOperationException("Bitte zuerst speichern und einchecken – ungespeichert sind: " + string.Join(", ", dirty.Take(10)));
+        }
+        var visible = VisiblePaths(path);
+        app.Documents.CloseAll(false);
+        RenameOutcome? outcome = null;
+        try
+        {
+            var editing = thread.Editing(new RunningInventorEditing(app));
+            var source = thread.Source(new RunningInventorSource(app));
+            outcome = thread.Run(() => DocumentRename.RunAsync(Client, plan, null, editing, source, null, progress));
+        }
+        finally
+        {
+            Reopen(visible, path, outcome?.NewPath);
+            _entries.TryRemove(location.OrderFolder, out _);
+        }
+        AddinLog.Info($"Umbenannt: {plan.Number} {plan.OldFolderPath}/{plan.OldFileName} -> {plan.FolderPath}/{plan.FileName} (V{outcome.Plan.NewVersion})");
+        return $"{plan.Number} heißt jetzt {plan.FolderPath}/{plan.FileName} (Version {outcome.Plan.NewVersion})."
+               + (outcome.CheckIn is { } c ? $" {c.NewVersions} Baugruppe(n)/Zeichnung(en) mit nachgezogener Referenz eingecheckt." : "")
+               + (outcome.Notes.Count > 0 ? "\n\nHinweise:\n• " + string.Join("\n• ", outcome.Notes.Distinct().Take(10)) : "");
+    }
+
+    // ------------------------------------------------------------------ Kopieren (Stufe 3)
+
+    public CopyPlan CopyPlan(bool includeDrawings = true)
+    {
+        var entry = RequireEntry();
+        return Wait(() => Client.GetCopyPlanAsync(new CopyPlanRequest(entry.DocumentId, includeDrawings)));
+    }
+
+    public IReadOnlyList<ProjectInfo> Projects() => Wait(() => Client.GetProjectsAsync());
+
+    /// <summary>Kopie anlegen (Inhalte aus dem Tresor, Referenzen und iProperties im laufenden Inventor) und die Wurzel oeffnen.</summary>
+    public string Copy(CopyPlan plan, IReadOnlyList<CopyItem> items, string workspaceRoot, InventorThread thread, IProgress<string> progress, bool open)
+    {
+        var editing = thread.Editing(new RunningInventorEditing(app));
+        var source = thread.Source(new RunningInventorSource(app));
+        var outcome = thread.Run(() => DocumentCopy.RunAsync(Client, plan, items, workspaceRoot, null, editing, editing, source, null, progress));
+        var top = outcome.Copies.FirstOrDefault(c => c.Source.IsRoot);
+        var resaved = "";
+        if (open && top is not null)
+        {
+            try
+            {
+                var doc = RunningInventorEditing.Silent(app, () => app.Documents.Open(top.Path, true));
+                // Inventor aktualisiert beim ersten sichtbaren Oeffnen die Pfade zu Originalen in anderen Ordnern (Probelauf 16.11.2026):
+                // gleich speichern und einchecken, damit die Kopie nicht mit „ungespeichert“ startet
+                if (NeedsSave(doc))
+                {
+                    var checkIn = CheckIn(progress, "Kopie in Inventor geöffnet und gespeichert");
+                    resaved = $"\nDie Kopie wurde in Inventor geöffnet, gespeichert und eingecheckt ({checkIn.Summary.NewVersions} neue Version).";
+                }
+            }
+            catch (Exception ex) { AddinLog.Error("Kopie öffnen", ex); }
+        }
+        AddinLog.Info($"Kopiert: {string.Join(", ", outcome.Copies.Select(c => $"{c.Source.Number}->{c.Number}"))}");
+        return $"{outcome.Copies.Count} Datei(en) kopiert" + (top is null ? "." : $", {top.Source.Number} → {top.Number} {System.IO.Path.GetFileName(top.Path)}.") + resaved
+               + "\n\n" + string.Join("\n", outcome.Copies.Take(20).Select(c => $"{c.Source.Number} {c.Source.FileName}  →  {c.Number} {System.IO.Path.GetFileName(c.Path)}"))
+               + (outcome.Notes.Count > 0 ? "\n\nHinweise:\n• " + string.Join("\n• ", outcome.Notes.Distinct().Take(10)) : "");
+    }
+
+    private List<Inv.Document> OpenDocuments()
+    {
+        var list = new List<Inv.Document>();
+        foreach (Inv.Document d in app.Documents) list.Add(d);
+        return list;
+    }
+
+    /// <summary>Sichtbare Dokumente, das aktive zuletzt (es soll nach dem Wiederoeffnen wieder vorn sein).</summary>
+    private List<string> VisiblePaths(string active)
+    {
+        var list = new List<string>();
+        foreach (Inv.Document d in app.Documents.VisibleDocuments)
+        {
+            if (!string.IsNullOrWhiteSpace(d.FullFileName) && !string.Equals(d.FullFileName, active, StringComparison.OrdinalIgnoreCase)) list.Add(d.FullFileName);
+        }
+        list.Add(active);
+        return list;
+    }
+
+    private void Reopen(IEnumerable<string> paths, string renamedFrom, string? renamedTo)
+    {
+        foreach (var p in paths)
+        {
+            var target = renamedTo is not null && string.Equals(System.IO.Path.GetFullPath(p), System.IO.Path.GetFullPath(renamedFrom), StringComparison.OrdinalIgnoreCase)
+                ? renamedTo
+                : p;
+            if (!File.Exists(target)) continue;
+            try { RunningInventorEditing.Silent(app, () => app.Documents.Open(target, true)); }
+            catch (Exception ex) { AddinLog.Error("Wieder öffnen " + target, ex); }
+        }
     }
 
     // ------------------------------------------------------------------ Warnung beim Speichern

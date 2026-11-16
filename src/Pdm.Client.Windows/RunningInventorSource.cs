@@ -16,7 +16,7 @@ public sealed class RunningInventorSource(object inventorApplication) : IInvento
     {
         path = Path.GetFullPath(path);
         if (FindOpen(path) is { } open) return InventorFileReader.FromDocument(open, path);
-        dynamic doc = _app.Documents.Open(path, false);
+        dynamic doc = RunningInventorEditing.Silent<object>((object)_app, () => (object)_app.Documents.Open(path, false));
         try
         {
             return InventorFileReader.FromDocument(doc, path);

@@ -35,7 +35,7 @@ internal static class SubmitDialog
         var hint = new Label { AutoSize = true, MaximumSize = new Size(440, 0), ForeColor = Color.DimGray, Text = "Leer lassen beim ersten Index – dann steht „Erstausgabe“ in der Tabelle." };
         var ok = new Button { Text = "Zur Prüfung", DialogResult = DialogResult.OK, AutoSize = true };
         var cancel = new Button { Text = "Abbrechen", DialogResult = DialogResult.Cancel, AutoSize = true };
-        var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Width = 440, Margin = new Padding(0, 14, 0, 0) };
+        var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = false, Width = 440, Height = 36, Margin = new Padding(0, 14, 0, 0) };
         buttons.Controls.AddRange([cancel, ok]);
         layout.Controls.AddRange([question, label, box, hint, buttons]);
         form.Controls.Add(layout);
