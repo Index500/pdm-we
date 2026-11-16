@@ -439,7 +439,8 @@
                                Visibility="{Binding CurrentDoc, Converter={StaticResource NullToVisibility}, ConverterParameter=invert}" />
                 </Grid>
                 <Border DockPanel.Dock="Top" Background="{StaticResource Bg}" BorderBrush="{StaticResource Border}" BorderThickness="1"
-                        CornerRadius="6" Height="210" Margin="0,0,0,10">
+                        CornerRadius="6" Height="210" Margin="0,0,0,10"
+                        Visibility="{Binding ShowImagePreview, Converter={StaticResource BoolToVisibility}}">
                     <Grid>
                         <Image Source="{Binding Preview}" Stretch="Uniform" Margin="10" RenderOptions.BitmapScalingMode="HighQuality" />
                         <TextBlock Text="{Binding PreviewHint}" Foreground="{StaticResource SubtleFg}" HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -489,6 +490,37 @@
                                     <DataGridTextColumn Header="Ziel" Binding="{Binding Targets}" IsReadOnly="True" Width="1.4*" />
                                 </DataGrid.Columns>
                             </DataGrid>
+                        </DockPanel>
+                    </TabItem>
+                    <TabItem Header="PDF" IsSelected="{Binding PdfTabSelected}">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                <Button DockPanel.Dock="Right" Command="{Binding OpenPdfWindowCommand}" Margin="8,0,0,0"
+                                        ToolTip="PDF in einem eigenen Fenster zeigen, z. B. groß auf dem zweiten Bildschirm">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE8A7;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                        <TextBlock Text="In eigenem Fenster" />
+                                    </StackPanel>
+                                </Button>
+                                <Button DockPanel.Dock="Right" Content="PDF erzeugen" Command="{Binding RequestPdfCommand}" Margin="8,0,0,0"
+                                        Visibility="{Binding CanRequestPdf, Converter={StaticResource BoolToVisibility}}"
+                                        ToolTip="Auftrag für ein PDF des aktuellen Stands an den Worker" />
+                                <TextBlock Text="{Binding PdfInfo}" Style="{StaticResource Hint}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                            <Border DockPanel.Dock="Top" CornerRadius="5" Padding="9,5" Margin="0,0,0,8" Background="{StaticResource AccentSoft}"
+                                    Visibility="{Binding PdfBanner, Converter={StaticResource NullToVisibility}}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE7BA;" Style="{StaticResource Icon}" FontSize="12" Foreground="{StaticResource Accent}" Margin="0,0,7,0" VerticalAlignment="Top" />
+                                    <TextBlock Text="{Binding PdfBanner}" FontSize="12" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                            <Border BorderBrush="{StaticResource Border}" BorderThickness="1" CornerRadius="6" Background="{StaticResource Bg}">
+                                <Grid>
+                                    <local:PdfView FilePath="{Binding PdfPath}" />
+                                    <TextBlock Text="{Binding PdfHint}" Foreground="{StaticResource SubtleFg}" TextWrapping="Wrap" MaxWidth="420" TextAlignment="Center"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
                         </DockPanel>
                     </TabItem>
                     <TabItem Header="Artikel">

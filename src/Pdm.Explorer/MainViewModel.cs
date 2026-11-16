@@ -176,6 +176,108 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private ImageSource? _preview;
     [ObservableProperty] private string _previewHint = "";
 
+    // ------------------------------------------------------------------ PDF-Ansicht
+
+    /// <summary>Gewaehltes PDF des Dokuments (null = keins); geladen wird erst, wenn der Reiter „PDF“ offen ist.</summary>
+    private PdfChoice? _pdf;
+    private string? _latestBlobHash;
+
+    [ObservableProperty] private string? _pdfPath;
+    [ObservableProperty] private string _pdfHint = "";
+    [ObservableProperty] private string? _pdfBanner;
+    [ObservableProperty] private string _pdfInfo = "";
+    [ObservableProperty] private bool _canRequestPdf;
+
+    /// <summary>Reiter „PDF“ offen: Das Vorschaubild weicht, damit das PDF den Platz bekommt.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowImagePreview))]
+    private bool _pdfTabSelected;
+
+    public bool ShowImagePreview => !PdfTabSelected;
+
+    partial void OnPdfTabSelectedChanged(bool value)
+    {
+        if (value) _ = LoadPdfAsync();
+    }
+
+    /// <summary>Nach dem Laden der Ableitungen (auch beim Nachsehen alle 5 s): PDF neu waehlen, Ansicht nur bei anderem PDF neu laden.</summary>
+    private void PickPdf(DocumentSummary doc, IReadOnlyList<DerivativeInfo> derivatives, IReadOnlyList<JobInfo> jobs)
+    {
+        var choice = PdfChoice.Pick(doc, derivatives, _latestBlobHash);
+        var pdfJobOpen = jobs.Any(j => j.Format == DerivativeFormat.Pdf && j.Status is JobStatus.Queued or JobStatus.Running);
+        var drawing = doc.Kind is DocumentKind.Drawing or DocumentKind.Scene;
+        CanRequestPdf = drawing && !pdfJobOpen && choice?.Banner?.StartsWith("Veraltet") != false;
+        PdfBanner = choice?.Banner;
+        PdfInfo = choice?.Info ?? "";
+        PdfHint = choice is not null ? ""
+            : pdfJobOpen ? "Das PDF wird gerade erzeugt …"
+            : drawing ? "Zu dieser Zeichnung gibt es noch kein PDF. „PDF erzeugen“ legt einen Auftrag an."
+            : "Zu diesem Dokument gibt es kein PDF.";
+        if (choice?.Key == _pdf?.Key) return;
+        _pdf = choice;
+        OpenPdfWindowCommand.NotifyCanExecuteChanged();
+        PdfPath = null;
+        if (PdfTabSelected) _ = LoadPdfAsync();
+    }
+
+    private void ClearPdf()
+    {
+        _pdf = null;
+        _latestBlobHash = null;
+        PdfPath = null;
+        PdfBanner = null;
+        PdfInfo = "";
+        PdfHint = "";
+        CanRequestPdf = false;
+        OpenPdfWindowCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>PDF ins Temp-Verzeichnis holen (einmal je Ableitung bzw. Dateistand) und anzeigen.</summary>
+    private async Task<string?> LoadPdfAsync()
+    {
+        if (_pdf is not { } p) return null;
+        var path = Path.Combine(Path.GetTempPath(), "PDM W+E", "Ansicht", p.Key, p.FileName);
+        try
+        {
+            if (!File.Exists(path))
+            {
+                PdfHint = "PDF wird geladen …";
+                await _client.DownloadBlobAsync(p.BlobHash, path);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (_pdf?.Key == p.Key) PdfHint = "PDF konnte nicht geladen werden: " + ex.Message;
+            return null;
+        }
+        if (_pdf?.Key != p.Key) return null;    // inzwischen anderes Dokument
+        PdfHint = "";
+        if (PdfTabSelected) PdfPath = path;
+        return path;
+    }
+
+    [RelayCommand(CanExecute = nameof(HasPdf))]
+    private Task OpenPdfWindowAsync() => RunAsync("Öffne PDF ...", async () =>
+    {
+        var title = $"{CurrentDoc?.Number}  {CurrentDoc?.FileName} – {_pdf?.FileName}";
+        var banner = PdfBanner;
+        if (await LoadPdfAsync() is not { } path) return;
+        new PdfWindow(path, title, banner) { Owner = Application.Current.MainWindow }.Show();
+        Status = "PDF im eigenen Fenster geöffnet.";
+    });
+
+    private bool HasPdf() => _pdf is not null;
+
+    [RelayCommand]
+    private Task RequestPdfAsync() => RunAsync("Fordere PDF an ...", async () =>
+    {
+        if (CurrentDoc is not { } doc) return;
+        await _client.RequestDerivativesAsync([doc.Id], [DerivativeFormat.Pdf]);
+        CanRequestPdf = false;
+        Status = $"PDF für {doc.FileName} angefordert. Die Ansicht aktualisiert sich, sobald es fertig ist.";
+        await LoadDerivativesAsync(doc);
+    });
+
     /// <summary>Mehrfachauswahl aus der Tabelle (z. B. Baugruppe mit Teilen freigeben).</summary>
     public void SetSelection(IReadOnlyList<DocumentRow> selection)
     {
@@ -1185,6 +1287,7 @@ public sealed partial class MainViewModel : ObservableObject
         HasOutstanding = circulation.Issues.Any(i => i.Outstanding);
         foreach (var d in derivatives) Derivatives.Add(new DerivativeRow(d));
         foreach (var j in jobs) DocumentJobs.Add(new JobRow(j));
+        PickPdf(doc, derivatives, jobs);
         var open = jobs.Count(j => j.Status is JobStatus.Queued or JobStatus.Running);
         DerivativesHeader = $"Ableitungen & Umlauf ({derivatives.Count(d => d.Current)})" + (open > 0 ? $" · {open} offen" : "");
         if (open > 0) _jobPoll.Start(); else _jobPoll.Stop();
@@ -1255,6 +1358,7 @@ public sealed partial class MainViewModel : ObservableObject
             PreviewHint = preview is null ? "Keine Vorschau vorhanden" : "";
             foreach (var v in detail.Versions) Versions.Add(v);
             var latest = detail.Versions.FirstOrDefault();
+            _latestBlobHash = latest?.BlobHash;
             if (latest is not null)
             {
                 foreach (var p in latest.Properties.OrderBy(p => p.Key)) Properties.Add(new PropertyRow(p.Key, p.Value));
@@ -1284,6 +1388,7 @@ public sealed partial class MainViewModel : ObservableObject
         Issues.Clear(); CirculationSummary = null; HasOutstanding = false;
         ArticleDocuments.Clear(); ArticleDrawings.Clear(); ArticleUsage.Clear(); CurrentArticle = null; ArticleHint = "";
         Structure.Clear(); BomRows.Clear(); Bom = null; BomHint = ""; StructureHeader = "Struktur";
+        ClearPdf();
         _jobPoll.Stop();
     }
 
