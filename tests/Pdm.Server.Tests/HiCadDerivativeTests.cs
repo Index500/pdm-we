@@ -122,4 +122,45 @@ public sealed class HiCadDerivativeTests
         Assert.Equal(DerivativeFormat.Preview, (await client.RequestDerivativesAsync([scene], [DerivativeFormat.Preview])).Single().Format);
         Assert.DoesNotContain(await client.RequestDerivativesAsync([scene]), j => j.Format == DerivativeFormat.Preview);   // nie im Standard
     }
+
+    [Fact]
+    public async Task Szene_mit_mehreren_Blaettern_bekommt_ein_Bild_je_Blatt()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        SheetInfo[] two = [new(1, "Ansichten"), new(2, "Grundriss")];
+        var halle = ws.Write("26099 - Test/06_Zeichnungen/Halle.SZA", "SZA Halle");
+        var einBlatt = ws.Write("26099 - Test/06_Zeichnungen/Detail.SZA", "SZA Detail");
+        var idw = ws.Write("26099 - Test/06_Zeichnungen/Rahmen.idw", "IDW");
+        var files = (await new CheckInBuilder(ws.Root)
+            .AddFile(halle, CadSystem.HiCad, DocumentKind.Scene, previewPng: [1, 2, 3], sheets: two)
+            .AddFile(einBlatt, CadSystem.HiCad, DocumentKind.Scene, previewPng: [4, 5, 6], sheets: [new(1, "Detail")])
+            .AddFile(idw, CadSystem.Inventor, DocumentKind.Drawing, sheets: two)
+            .ExecuteAsync(client)).Result.Files;
+        var scene = files.Single(f => f.ClientId.EndsWith("Halle.SZA")).DocumentId;
+
+        // Einchecken legt den Vorschau-Auftrag nur fuer die HiCAD-Szene mit mehreren Blaettern an
+        var job = Assert.Single(await client.GetJobsAsync());
+        Assert.Equal((scene, DerivativeFormat.Preview), (job.DocumentId, job.Format));
+        Assert.Single(await client.RequestMissingPreviewsAsync());                                // gleicher offener Auftrag
+
+        var work = await client.ClaimJobAsync("HiCAD-CAD-PC", [DerivativeFormat.Preview], cadSystems: [CadSystem.HiCad]);
+        async Task<string> Upload(byte[] png) { var h = FileHash.Sha256(png); await client.UploadBlobAsync(h, png); return h; }
+        var main = await Upload([0x89, 1]);
+        var s1 = await Upload([0x89, 2]);
+        var missing = FileHash.Sha256(new byte[] { 0x89, 9 });
+        var ex = await Assert.ThrowsAsync<PdmClientException>(() => client.CompleteJobAsync(work!.JobId,
+            new JobResult(main, 2, work.TargetFileName, Sheets: [new SheetPreview(1, s1), new SheetPreview(2, missing)])));
+        Assert.Contains(missing, ex.Problem.Details!);                                             // nicht hochgeladen: abgelehnt
+
+        var s2 = await Upload([0x89, 3]);
+        await client.CompleteJobAsync(work!.JobId, new JobResult(main, 2, work.TargetFileName,
+            Sheets: [new SheetPreview(1, s1), new SheetPreview(2, s2), new SheetPreview(7, s2)]));  // Blatt 7 gibt es nicht: ignoriert
+
+        var sheets = await client.GetSheetsAsync(scene);
+        Assert.Equal([s1, s2], sheets.Select(s => s.PreviewHash));
+        Assert.Single((await client.GetDocumentAsync(scene)).Versions);
+        Assert.Empty(await client.RequestMissingPreviewsAsync());                                 // alles da
+    }
 }

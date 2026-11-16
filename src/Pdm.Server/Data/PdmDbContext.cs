@@ -138,6 +138,7 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.HasIndex(x => new { x.DocumentVersionId, x.SheetIndex }).IsUnique();
             e.Property(x => x.Name).HasMaxLength(256).IsRequired();
             e.Property(x => x.Attributes).HasConversion(props, propsComparer);
+            e.Property(x => x.PreviewHash).HasMaxLength(64);
         });
 
         b.Entity<VersionReference>(e =>

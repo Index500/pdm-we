@@ -108,6 +108,40 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _targetsHeader = "Ziele";
     [ObservableProperty] private string _sourcesHeader = "Quellen";
     public ObservableCollection<SheetRow> Sheets { get; } = new();
+
+    // ---- Bild je Blatt (0.50.0): im Reiter „Blätter“ das Bild des gewaehlten Blatts
+    [ObservableProperty] private SheetRow? _selectedSheet;
+    [ObservableProperty] private ImageSource? _sheetPreview;
+    [ObservableProperty] private string _sheetPreviewHint = "";
+
+    partial void OnSelectedSheetChanged(SheetRow? value) => _ = LoadSheetPreviewAsync(value);
+
+    private async Task LoadSheetPreviewAsync(SheetRow? row)
+    {
+        SheetPreview = null;
+        if (row is null) { SheetPreviewHint = ""; return; }
+        if (row.Sheet.PreviewHash is not { } hash)
+        {
+            SheetPreviewHint = CurrentDoc?.CadSystem == CadSystem.HiCad
+                ? "Für dieses Blatt gibt es noch kein Bild. Es entsteht im HiCAD-Plugin („Vorschau nachholen …“ oder automatisch nach dem Einchecken)."
+                : "Blattbilder gibt es für HiCAD-Szenen mit mehreren Blättern.";
+            return;
+        }
+        try
+        {
+            SheetPreviewHint = "Bild wird geladen …";
+            var path = Path.Combine(ModelView.FileRoot, "blatt", hash + ".png");
+            if (!File.Exists(path)) await _client.DownloadBlobAsync(hash, path);
+            if (SelectedSheet != row) return;
+            SheetPreview = Images.FromPng(await File.ReadAllBytesAsync(path));
+            SheetPreviewHint = "";
+        }
+        catch (Exception ex)
+        {
+            if (SelectedSheet == row) SheetPreviewHint = "Bild nicht ladbar: " + ex.Message;
+        }
+    }
+
     public ObservableCollection<DerivativeRow> Derivatives { get; } = new();
 
     // ---- Artikel (E8)
@@ -1535,6 +1569,7 @@ public sealed partial class MainViewModel : ObservableObject
             ShowFields(fields);
             ShowRelations(relations);
             foreach (var s in sheets) Sheets.Add(new SheetRow(s));
+            SelectedSheet = Sheets.FirstOrDefault();
             foreach (var a in audit) Audit.Add(a);
             foreach (var n in structure) Structure.Add(new StructureRow(n));
             StructureHeader = hasStructure ? $"Struktur ({structure.Count})" : "Struktur";
@@ -1553,7 +1588,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         Versions.Clear(); Properties.Clear(); Fields.Clear(); Audit.Clear();
         Targets.Clear(); Sources.Clear(); ArticleLinks.Clear(); TargetsHeader = "Ziele"; SourcesHeader = "Quellen";
-        Sheets.Clear(); Derivatives.Clear(); DocumentJobs.Clear();
+        Sheets.Clear(); SelectedSheet = null; Derivatives.Clear(); DocumentJobs.Clear();
         Issues.Clear(); CirculationSummary = null; HasOutstanding = false;
         ArticleDocuments.Clear(); ArticleDrawings.Clear(); ArticleUsage.Clear(); CurrentArticle = null; ArticleHint = "";
         Structure.Clear(); BomRows.Clear(); Bom = null; BomHint = ""; StructureHeader = "Struktur";

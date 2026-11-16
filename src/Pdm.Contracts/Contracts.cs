@@ -143,7 +143,8 @@ public sealed record ScenePosition(string Position, bool Standard, ArticleKind K
 /// Blatt einer Zeichnung (Inventor-Blatt bzw. HiCAD-Blatt). <see cref="Index"/> ist die Reihenfolge ab 1,
 /// <see cref="Name"/> der Name im CAD ("Blatt:1"), <see cref="Attributes"/> blattspezifische Werte (Format, Massstab ...).
 /// </summary>
-public sealed record SheetInfo(int Index, string Name, IReadOnlyDictionary<string, string>? Attributes = null);
+/// <param name="PreviewHash">Vorschaubild dieses Blatts (Version 0.50.0, HiCAD-Szenen mit mehreren Blaettern); null = keins.</param>
+public sealed record SheetInfo(int Index, string Name, IReadOnlyDictionary<string, string>? Attributes = null, string? PreviewHash = null);
 
 /// <summary>Ein Check-in: alle Dateien werden in EINER Transaktion uebernommen - alles oder nichts.</summary>
 public sealed record CheckInRequest(IReadOnlyList<CheckInFile> Files, string? Comment = null, bool KeepLocked = false);
@@ -655,7 +656,12 @@ public sealed record JobWork(
     string? OrderSubfolder = null,
     bool PdfFooter = true);
 
-public sealed record JobResult(string BlobHash, long Size, string FileName, string? Generator = null, string? Message = null);
+/// <param name="Sheets">Nur bei Vorschau-Auftraegen: ein Bild je Blatt (Version 0.50.0).</param>
+public sealed record JobResult(string BlobHash, long Size, string FileName, string? Generator = null, string? Message = null,
+    IReadOnlyList<SheetPreview>? Sheets = null);
+
+/// <summary>Vorschaubild eines Zeichnungsblatts (Blattnummer ab 1, wie <see cref="SheetInfo.Index"/>).</summary>
+public sealed record SheetPreview(int Index, string BlobHash);
 
 public sealed record JobFailure(string Message, bool Retry = false);
 

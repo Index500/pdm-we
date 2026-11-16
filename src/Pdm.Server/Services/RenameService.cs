@@ -112,7 +112,7 @@ public sealed class RenameService(PdmDbContext db, TimeProvider time)
         }
         foreach (var s in await db.DocumentSheets.AsNoTracking().Where(s => s.DocumentVersionId == latest.Id).ToListAsync(ct))
         {
-            db.DocumentSheets.Add(new DocumentSheet { Id = Guid.NewGuid(), DocumentVersionId = version.Id, SheetIndex = s.SheetIndex, Name = s.Name, Attributes = new(s.Attributes) });
+            db.DocumentSheets.Add(new DocumentSheet { Id = Guid.NewGuid(), DocumentVersionId = version.Id, SheetIndex = s.SheetIndex, Name = s.Name, Attributes = new(s.Attributes), PreviewHash = s.PreviewHash });
         }
         foreach (var s in await db.StructureItems.AsNoTracking().Where(s => s.ParentVersionId == latest.Id).ToListAsync(ct))
         {

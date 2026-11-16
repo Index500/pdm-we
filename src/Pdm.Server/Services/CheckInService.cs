@@ -12,7 +12,7 @@ namespace Pdm.Server.Services;
 /// </summary>
 public sealed class CheckInService(PdmDbContext db, NumberService numbers, ProjectService projects, ArticleService articles,
     StructureService structure, ClassService classes, ProjectAccess access, TimeProvider time,
-    ILogger<CheckInService> log)
+    ILogger<CheckInService> log, DerivativeService derivatives)
 {
     public const int MaxFilesPerCheckIn = 5000;
     private const int MaxAttempts = 5;
@@ -81,6 +81,7 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, Proje
             .ToDictionaryAsync(v => v.DocumentId, ct);
 
         // ---- 3. Dokumente und Versionen anlegen
+        var sheetPreviews = new List<(Document Doc, DocumentVersion Version, int SheetCount)>();   // 0.50.0: Bild je Blatt
         var resolved = new Dictionary<string, (Document Doc, DocumentVersion Version, bool Created, bool NewVersion)>(StringComparer.Ordinal);
         var notEditable = new List<string>();
         var projectCache = new Dictionary<string, Project?>(StringComparer.Ordinal);
@@ -158,6 +159,7 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, Proje
             doc.Kind = file.Kind;
             db.DocumentVersions.Add(version);
             if (file.Sheets is { Count: > 0 }) AddSheets(version.Id, file.Sheets);
+            sheetPreviews.Add((doc, version, file.Sheets?.Count ?? 0));
             resolved[file.ClientId] = (doc, version, created, true);
         }
 
@@ -227,10 +229,11 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, Proje
             }
         }
 
+        await derivatives.EnqueueSheetPreviewsAsync(sheetPreviews, user, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
-        var newCount = resolved.Values.Count(r => r.NewVersion);
+        var newCount =resolved.Values.Count(r => r.NewVersion);
         log.LogInformation("Check-in {CheckInId} von {User}: {Files} Dateien, {New} neue Versionen", checkInId, user, request.Files.Count, newCount);
 
         return new CheckInResult(checkInId, request.Files

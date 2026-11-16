@@ -99,7 +99,7 @@ public static class PdmApi
             var number = version ?? doc.LatestVersion;
             var sheets = await db.DocumentVersions.Where(v => v.DocumentId == id && v.VersionNumber == number)
                 .SelectMany(v => v.Sheets).OrderBy(s => s.SheetIndex).ToListAsync(ct);
-            return sheets.Select(s => new SheetInfo(s.SheetIndex, s.Name, s.Attributes)).ToList();
+            return sheets.Select(s => new SheetInfo(s.SheetIndex, s.Name, s.Attributes, s.PreviewHash)).ToList();
         });
 
         // Zeichnungen eines Modells bzw. Modelle einer Zeichnung

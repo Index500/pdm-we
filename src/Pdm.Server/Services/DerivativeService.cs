@@ -145,16 +145,35 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
     /// </summary>
     public async Task<IReadOnlyList<Job>> RequestMissingPreviewsAsync(Guid? projectId, string user, CancellationToken ct)
     {
-        var query = db.Documents.Where(d => d.CadSystem == CadSystem.HiCad && d.Kind == DocumentKind.Scene && d.LatestPreviewHash == null && d.LatestVersion > 0);
+        var query = db.Documents.Where(d => d.CadSystem == CadSystem.HiCad && d.Kind == DocumentKind.Scene && d.LatestVersion > 0);
         if (projectId is not null) query = query.Where(d => d.ProjectId == projectId);
         var docs = await query.ToListAsync(ct);
         if (docs.Count == 0) return [];
         var latest = await LatestVersionsAsync(docs, ct);
-        var wanted = docs.Where(d => latest.ContainsKey(d.Id) && latest[d.Id].PreviewHash is null)
+        // auch Szenen mit mehreren Blaettern, denen ein Blattbild fehlt (0.50.0)
+        var versionIds = latest.Values.Select(v => v.Id).ToList();
+        var sheetsWithoutImage = (await db.DocumentSheets.Where(s => versionIds.Contains(s.DocumentVersionId))
+                .GroupBy(s => s.DocumentVersionId)
+                .Select(g => new { g.Key, Count = g.Count(), Missing = g.Count(s => s.PreviewHash == null) })
+                .ToListAsync(ct))
+            .Where(x => x.Count > 1 && x.Missing > 0).Select(x => x.Key).ToHashSet();
+        var wanted = docs.Where(d => latest.TryGetValue(d.Id, out var v) && (v.PreviewHash is null || sheetsWithoutImage.Contains(v.Id)))
             .Select(d => (d, latest[d.Id], DerivativeFormat.Preview)).ToList();
         var jobs = await AddJobsAsync(wanted, JobTrigger.Manual, user, ct);
         await db.SaveChangesAsync(ct);
         return jobs;
+    }
+
+    /// <summary>
+    /// Beim Einchecken (0.50.0): neue Versionen von HiCAD-Szenen mit mehreren Blaettern bekommen einen Vorschau-Auftrag,
+    /// damit das Plugin ein Bild je Blatt erzeugt (im eigenen Slot, die Szene des Anwenders bleibt unberuehrt).
+    /// Ohne Speichern - Teil der Check-in-Transaktion.
+    /// </summary>
+    public async Task EnqueueSheetPreviewsAsync(IEnumerable<(Document Doc, DocumentVersion Version, int SheetCount)> checkedIn, string user, CancellationToken ct)
+    {
+        var wanted = checkedIn.Where(x => x.Doc.CadSystem == CadSystem.HiCad && x.Doc.Kind == DocumentKind.Scene && x.SheetCount > 1)
+            .Select(x => (x.Doc, x.Version, DerivativeFormat.Preview)).ToList();
+        if (wanted.Count > 0) await AddJobsAsync(wanted, JobTrigger.Manual, user, ct);
     }
 
     /// <summary>Projektattribute je Projekt-Id der Dokumente (fuer die Konvertierungsoptionen).</summary>
@@ -407,6 +426,22 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
             // Zusatzinformation zur Version wie beim Einchecken - kein neuer Stand, keine Ableitung
             version.PreviewHash = result.BlobHash;
             if (doc.LatestVersion == job.VersionNumber) doc.LatestPreviewHash = result.BlobHash;
+            // Bilder je Blatt (0.50.0): nur Blaetter, die es in dieser Version gibt, und nur Bilder, die im Tresor liegen
+            if (result.Sheets is { Count: > 0 } sheetPreviews)
+            {
+                var hashes = sheetPreviews.Select(s => s.BlobHash).Distinct().ToList();
+                var stored = await db.FileBlobs.Where(b => hashes.Contains(b.Hash)).Select(b => b.Hash).ToListAsync(ct);
+                var missing = hashes.Except(stored).ToList();
+                if (missing.Count > 0)
+                {
+                    throw new PdmException(StatusCodes.Status409Conflict, PdmProblemCodes.MissingBlobs, "Blattbilder fehlen im Tresor. Bitte zuerst hochladen.", missing);
+                }
+                var sheets = await db.DocumentSheets.Where(s => s.DocumentVersionId == version.Id).ToListAsync(ct);
+                foreach (var p in sheetPreviews)
+                {
+                    if (sheets.FirstOrDefault(s => s.SheetIndex == p.Index) is { } sheet) sheet.PreviewHash = p.BlobHash;
+                }
+            }
             job.Status = JobStatus.Done;
             job.FinishedAtUtc = now;
             job.Message = result.Message;

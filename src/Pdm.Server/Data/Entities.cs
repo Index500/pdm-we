@@ -192,6 +192,9 @@ public sealed class DocumentSheet
     public string Name { get; set; } = "";
 
     public Dictionary<string, string> Attributes { get; set; } = new();
+
+    /// <summary>Vorschaubild des Blatts (SHA-256 im Tresor), Version 0.50.0.</summary>
+    public string? PreviewHash { get; set; }
 }
 
 /// <summary>

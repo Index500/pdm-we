@@ -39,6 +39,12 @@ internal static class SceneAccess
         try { return ctx.ActiveScene; } catch (Exception) { return null; }
     }
 
+    /// <summary>Aktives Zeichnungsblatt oder null.</summary>
+    public static DrawingSheet? ActiveSheet(Scene scene)
+    {
+        try { return scene.ActiveDrawingSheet; } catch (Exception) { return null; }
+    }
+
     /// <summary>Pfad der Szene in der Schreibweise des Dateisystems (HiCAD liefert GROSSBUCHSTABEN).</summary>
     public static string? FilePath(Scene scene)
     {

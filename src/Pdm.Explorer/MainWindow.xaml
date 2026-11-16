@@ -868,7 +868,19 @@
                     </TabItem>
                     <TabItem Header="Blätter">
                         <Grid>
-                            <DataGrid ItemsSource="{Binding Sheets}">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" MinHeight="90" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <!-- Bild des gewaehlten Blatts (0.50.0) -->
+                            <Border Grid.Row="1" Margin="0,8,0,0" BorderBrush="{StaticResource Border}" BorderThickness="1" CornerRadius="6" Background="White">
+                                <Grid>
+                                    <Image Source="{Binding SheetPreview}" Stretch="Uniform" Margin="6" RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <TextBlock Text="{Binding SheetPreviewHint}" Foreground="{StaticResource SubtleFg}" TextWrapping="Wrap" MaxWidth="420"
+                                               TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+                            <DataGrid ItemsSource="{Binding Sheets}" SelectedItem="{Binding SelectedSheet}" MaxHeight="220">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Nr." Binding="{Binding Sheet.Index}" Width="35" />
                                     <DataGridTextColumn Header="Blatt" Binding="{Binding Sheet.Name}" Width="1.5*" />

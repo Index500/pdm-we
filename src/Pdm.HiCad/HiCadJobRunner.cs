@@ -69,6 +69,7 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
                 files = new List<string> { await PlotPdfAsync(files, output, work, notes, progress) };
             }
             if (work.Format == DerivativeFormat.Dwg) files = await AddLogoToDwgsAsync(files, notes, progress);
+            if (work.Format == DerivativeFormat.Preview) return await CompletePreviewAsync(work, files, notes);
             var result = files.Count > 1 ? DerivativeFiles.Zip(files, output, work.Format) : files[0];
             if (files.Count > 1)
                 notes.Insert(0, work.Format == DerivativeFormat.Dxf
@@ -114,6 +115,30 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
         }
     }
 
+    /// <summary>
+    /// Vorschau-Auftrag abschliessen: erstes Bild = Szene (wie beim Einchecken), weitere = je Blatt ("_Blatt3.png" -> Blatt 3).
+    /// Kein Auftragsordner, keine Ableitung - der Server haengt die Bilder an Version und Blaetter.
+    /// </summary>
+    private async Task<string> CompletePreviewAsync(JobWork work, List<string> files, List<string> notes)
+    {
+        var sheets = new List<SheetPreview>();
+        foreach (var file in files)
+        {
+            var hash = FileHash.Sha256(file);
+            if ((await client.GetMissingBlobsAsync(new[] { hash })).Count > 0) await client.UploadBlobAsync(hash, file);
+            var name = Path.GetFileNameWithoutExtension(file);
+            var at = name.LastIndexOf("_Blatt", StringComparison.Ordinal);
+            if (file != files[0] && at >= 0 && int.TryParse(name.Substring(at + 6), out var index)) sheets.Add(new SheetPreview(index, hash));
+        }
+        var main = files[0];
+        await client.CompleteJobAsync(work.JobId, new JobResult(FileHash.Sha256(main), new FileInfo(main).Length, Path.GetFileName(main),
+            "HiCAD " + HiCadVersion(), notes.Count == 0 ? null : string.Join(Environment.NewLine, notes), sheets.Count == 0 ? null : sheets));
+        foreach (var n in notes) PluginLog.Info("  " + n);
+        PluginLog.Info($"  fertig: Vorschau{(sheets.Count > 0 ? $" und {sheets.Count} Blattbilder" : "")}");
+        DerivativeFiles.TryDelete(Path.Combine(WorkRoot, work.JobId.ToString("N")));
+        return $"✓ {work.DocumentNumber} Vorschau" + (sheets.Count > 0 ? $" ({sheets.Count} Blätter)" : "");
+    }
+
     /// <summary>Dateien in den Arbeitsordner laden (gleiche Ordnerstruktur wie im Tresor); liefert die Szene.</summary>
     private async Task<string> DownloadAsync(JobWork work, string folder)
     {
@@ -153,7 +178,32 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
                 // dasselbe Bild wie beim Einchecken: SnapShot der Ansicht, mit der die Szene gespeichert wurde
                 var png = SceneAccess.Preview() ?? throw new InvalidOperationException("HiCAD hat kein Vorschaubild geliefert.");
                 File.WriteAllBytes(output, png);
-                return Exists(new List<string> { output });
+                var images = new List<string> { output };
+                // 0.50.0: bei mehreren Blaettern ein Bild je Blatt (nur hier im eigenen Slot - die Szene des Anwenders bleibt unberuehrt)
+                var sceneSheets = SceneAccess.Sheets(scene);
+                if (sceneSheets.Count > 1)
+                {
+                    var active = SceneAccess.ActiveSheet(scene);
+                    foreach (var sheet in sceneSheets)
+                    {
+                        try
+                        {
+                            sheet.Sheet.Activate();
+                            if (SceneAccess.Preview() is not { } sheetPng) { notes.Add($"Blatt {sheet.Name}: kein Bild."); continue; }
+                            var file = Path.Combine(Path.GetDirectoryName(output)!, $"{Path.GetFileNameWithoutExtension(output)}_Blatt{sheet.Index}.png");
+                            File.WriteAllBytes(file, sheetPng);
+                            images.Add(file);
+                        }
+                        catch (Exception ex)
+                        {
+                            PluginLog.Error("Blattbild " + sheet.Name, ex);
+                            notes.Add($"Blatt {sheet.Name}: {ex.Message}");
+                        }
+                    }
+                    try { active?.Activate(); } catch (Exception) { /* Slot wird ohnehin geschlossen */ }
+                    notes.Insert(0, $"{images.Count - 1} Blattbilder");
+                }
+                return images;
             }
             if (format == DerivativeFormat.Step)
             {
