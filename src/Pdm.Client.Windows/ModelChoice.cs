@@ -18,6 +18,17 @@ public sealed record ModelChoice(string Key, string BlobHash, string FileName, l
     public static bool CanHaveModel(DocumentSummary doc) =>
         doc.Kind is DocumentKind.Part or DocumentKind.Assembly || doc.Kind == DocumentKind.Scene && doc.CadSystem == CadSystem.HiCad;
 
+    /// <summary>
+    /// Modell, das eine Zeichnung darstellt (Version 0.49.0): aus ihren Zielen vom Typ "Zeichnung zu Modell" die erste
+    /// Baugruppe, sonst das erste Teil. Null, wenn keins bekannt ist.
+    /// </summary>
+    public static DocumentSummary? MainModel(IEnumerable<RelationInfo> targets)
+    {
+        var models = targets.Where(t => t.Type == RelationType.Drawing && t.Document is { Kind: DocumentKind.Part or DocumentKind.Assembly })
+            .Select(t => t.Document!).ToList();
+        return models.FirstOrDefault(m => m.Kind == DocumentKind.Assembly) ?? models.FirstOrDefault();
+    }
+
     public static bool IsStepFile(string fileName) =>
         fileName.EndsWith(".stp", StringComparison.OrdinalIgnoreCase) || fileName.EndsWith(".step", StringComparison.OrdinalIgnoreCase);
 

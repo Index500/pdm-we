@@ -38,6 +38,20 @@ public sealed class ModelChoiceTests
     }
 
     [Fact]
+    public void Zeichnung_zeigt_ihre_Baugruppe_vor_einem_Teil()
+    {
+        static RelationInfo Rel(RelationType type, DocumentSummary doc) => new(type, doc, null, null);
+        var part = Doc("Blech_1000.ipt", DocumentKind.Part);
+        var asm = Doc("25031.iam");
+        var pdf = Doc("Datenblatt.pdf", DocumentKind.Other, CadSystem.None);
+
+        Assert.Equal(asm, ModelChoice.MainModel([Rel(RelationType.Drawing, part), Rel(RelationType.Drawing, asm), Rel(RelationType.Datasheet, pdf)]));
+        Assert.Equal(part, ModelChoice.MainModel([Rel(RelationType.Drawing, part)]));
+        Assert.Null(ModelChoice.MainModel([Rel(RelationType.Reference, asm), Rel(RelationType.Datasheet, pdf)]));   // nur Zeichnung-zu-Modell zaehlt
+        Assert.Null(ModelChoice.MainModel([new RelationInfo(RelationType.Drawing, null, null, null)]));
+    }
+
+    [Fact]
     public void STEP_Dokument_zeigt_sich_selbst_und_ohne_STEP_nichts()
     {
         var own = ModelChoice.Pick(Doc("Lieferant.step", DocumentKind.Other, CadSystem.None), [], "abc", 1234)!;

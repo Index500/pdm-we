@@ -215,29 +215,71 @@ public sealed partial class MainViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowImagePreview))]
     private bool _modelTabSelected;
 
+    /// <summary>Bei einer Zeichnung: das Modell, das sie darstellt (aus den Zielen); dessen STEP zeigt der Reiter „3D“.</summary>
+    private DocumentSummary? _drawingModel;
+
     partial void OnModelTabSelectedChanged(bool value)
     {
-        if (value) _ = LoadModelAsync();
+        if (!value) return;
+        // Zeichnung: Stand des Modells erst jetzt holen (beim Nachsehen alle 5 s nur, solange der Reiter offen ist)
+        if (CurrentDoc is { Kind: DocumentKind.Drawing } doc && _drawingModel is { } model) _ = PickDrawingModelAsync(doc, model);
+        _ = LoadModelAsync();
     }
 
     /// <summary>Wie <see cref="PickPdf"/>: Modell neu waehlen, Ansicht nur bei anderem Modell neu laden.</summary>
     private void PickModel(DocumentSummary doc, IReadOnlyList<DerivativeInfo> derivatives, IReadOnlyList<JobInfo> jobs)
     {
+        if (doc.Kind == DocumentKind.Drawing)
+        {
+            if (_drawingModel is { } model)
+            {
+                // Hinweis sofort, die Abfrage des Modells nur bei offenem Reiter (oder noch ohne Auswahl)
+                if (ModelTabSelected || _model is null) _ = PickDrawingModelAsync(doc, model);
+                return;
+            }
+            ApplyModel(null, false, false, "Zu dieser Zeichnung ist kein Modell bekannt. Die Verweise stehen im Reiter „Ziele“.");
+            return;
+        }
         var choice = ModelChoice.Pick(doc, derivatives, _latestBlobHash, _latestSize);
         var jobOpen = jobs.Any(j => j.Format == DerivativeFormat.Step && j.Status is JobStatus.Queued or JobStatus.Running);
-        var canHave = ModelChoice.CanHaveModel(doc);
+        ApplyModel(choice, jobOpen, ModelChoice.CanHaveModel(doc), "Zu diesem Dokument gibt es keine 3D-Ansicht.");
+    }
+
+    /// <summary>Zeichnung: STEP des dargestellten Modells (Version 0.49.0), mit dessen Auftraegen.</summary>
+    private async Task PickDrawingModelAsync(DocumentSummary drawing, DocumentSummary model)
+    {
+        try
+        {
+            var derivatives = await _client.GetDerivativesAsync(model.Id);
+            var jobs = await _client.GetJobsAsync(model.Id, openOnly: true, take: 20);
+            if (_detailDocId != drawing.Id || _drawingModel?.Id != model.Id) return;
+            var jobOpen = jobs.Any(j => j.Format == DerivativeFormat.Step);
+            var choice = ModelChoice.Pick(model, derivatives, null);
+            if (choice is not null) choice = choice with { Info = $"Modell der Zeichnung: {model.Number} {model.FileName} · {choice.Info}" };
+            ApplyModel(choice, jobOpen, ModelChoice.CanHaveModel(model), "", model);
+            if (jobOpen) _jobPoll.Start();   // die Zeichnung selbst hat keinen offenen Auftrag; so erscheint das STEP von selbst
+        }
+        catch (Exception ex)
+        {
+            if (_detailDocId == drawing.Id) ModelHint = "Modell der Zeichnung nicht ladbar: " + ex.Message;
+        }
+    }
+
+    private void ApplyModel(ModelChoice? choice, bool jobOpen, bool canHave, string noModelHint, DocumentSummary? drawingModel = null)
+    {
         CanRequestModel = canHave && !jobOpen && (choice is null || choice.Banner?.StartsWith("Veraltet") == true);
         ModelBanner = choice?.Banner;
-        ModelInfo = choice?.Info ?? "";
+        ModelInfo = choice?.Info ?? (drawingModel is null ? "" : $"Modell der Zeichnung: {drawingModel.Number} {drawingModel.FileName}");
         ModelZUp = choice?.ZUp ?? false;
         var needsConfirm = choice is { IsLarge: true } && _modelConfirmedKey != choice.Key;
         ModelNeedsConfirm = needsConfirm;
         ModelHint = needsConfirm ? $"Das Modell ist {choice!.Size / 1024 / 1024} MB groß. Die Ansicht braucht dafür viel Speicher und kann eine Weile rechnen."
             : choice is not null ? ""
             : jobOpen ? "Das STEP wird gerade erzeugt …"
-            : canHave ? "Zu diesem Modell gibt es noch kein STEP. „STEP erzeugen“ legt einen Auftrag an, danach erscheint es hier."
-            : doc.Kind == DocumentKind.Drawing ? "Zeichnungen haben keine 3D-Ansicht. Das Modell der Zeichnung steht unter „Referenzen“."
-            : "Zu diesem Dokument gibt es keine 3D-Ansicht.";
+            : canHave ? (drawingModel is null
+                ? "Zu diesem Modell gibt es noch kein STEP. „STEP erzeugen“ legt einen Auftrag an, danach erscheint es hier."
+                : $"Zum Modell {drawingModel.FileName} gibt es noch kein STEP. „STEP erzeugen“ legt einen Auftrag an, danach erscheint es hier.")
+            : noModelHint;
         if (choice?.Key == _model?.Key) return;
         _model = choice;
         OpenModelWindowCommand.NotifyCanExecuteChanged();
@@ -248,6 +290,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void ClearModel()
     {
         _model = null;
+        _drawingModel = null;
         _latestSize = 0;
         ModelPath = null;
         ModelBanner = null;
@@ -311,9 +354,10 @@ public sealed partial class MainViewModel : ObservableObject
     private Task RequestStepAsync() => RunAsync("Fordere STEP an ...", async () =>
     {
         if (CurrentDoc is not { } doc) return;
-        await _client.RequestDerivativesAsync([doc.Id], [DerivativeFormat.Step]);
+        var target = doc.Kind == DocumentKind.Drawing && _drawingModel is { } m ? m : doc;   // Zeichnung: STEP des Modells
+        await _client.RequestDerivativesAsync([target.Id], [DerivativeFormat.Step]);
         CanRequestModel = false;
-        Status = $"STEP für {doc.FileName} angefordert. Die 3D-Ansicht aktualisiert sich, sobald es fertig ist.";
+        Status = $"STEP für {target.FileName} angefordert. Die 3D-Ansicht aktualisiert sich, sobald es fertig ist.";
         await LoadDerivativesAsync(doc);
     });
 
@@ -1140,6 +1184,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void ShowRelations(RelationsInfo relations)
     {
         Targets.Clear(); Sources.Clear();
+        _drawingModel = CurrentDoc?.Kind == DocumentKind.Drawing ? ModelChoice.MainModel(relations.Targets) : null;
         foreach (var r in relations.Targets) Targets.Add(new RelationRow(r));
         foreach (var r in relations.Sources) Sources.Add(new RelationRow(r));
         TargetsHeader = $"Ziele ({relations.Targets.Count})";
