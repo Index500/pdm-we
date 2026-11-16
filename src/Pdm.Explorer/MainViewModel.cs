@@ -198,6 +198,7 @@ public sealed partial class MainViewModel : ObservableObject
         ShowWorkspaceCommand.NotifyCanExecuteChanged();
         NewFromTemplateCommand.NotifyCanExecuteChanged();
         ExportDrawingListCommand.NotifyCanExecuteChanged();
+        ExportProjectCommand.NotifyCanExecuteChanged();
         if (!_suppressProjectSearch && value is not null) SearchCommand.Execute(null);
     }
 
@@ -362,6 +363,53 @@ public sealed partial class MainViewModel : ObservableObject
         Status = $"Ausgabe an {issue.Recipient} nachgetragen ({(issue.Released ? "Index " + issue.Revision : "Entwurf")}).";
         await LoadDerivativesAsync(doc);
         await RefreshOutstandingAsync();
+    });
+
+    /// <summary>
+    /// Vollstaendiger Export des gewaehlten Projekts (Archiv, Kunde): Plan vom Server (Staende, Ableitungen, Hinweise), Rueckfrage
+    /// mit Zusammenfassung, dann Ordner bzw. ZIP mit CAD, Ableitungen, Stuecklisten, Zeichnungsliste und Inhalt.xlsx.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(HasProject))]
+    private Task ExportProjectAsync() => RunAsync("Export ...", async () =>
+    {
+        var project = SelectedProject!.Project!;
+        var dialog = new ExportDialog(project, null) { Owner = Application.Current.MainWindow };
+        if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
+        Status = "Stelle den Export zusammen ...";
+        var plan = await _client.GetExportPlanAsync(new ExportPlanRequest(project.Id, dialog.Scope, dialog.IncludeObsolete));
+        var options = dialog.Options;
+        var derivatives = plan.Files.Sum(f => f.Derivatives.Count);
+        var text = $"{plan.Files.Count} Dokument(e){(options.Cad ? "" : " (ohne CAD-Dateien)")}, {(options.Derivatives ? derivatives : 0)} Ableitung(en), "
+                   + $"{(options.Boms ? plan.Files.Count(f => f.IsTop) : 0)} Stückliste(n)"
+                   + $"\nZiel: {Path.Combine(dialog.Target, ProjectExport.FolderName(plan, DateTime.Now))}{(options.Zip ? ".zip" : "")}"
+                   + (plan.Notes.Count == 0 ? "" : "\n\nHinweise (stehen auch in Inhalt.xlsx):\n• " + string.Join("\n• ", plan.Notes.Take(12)) + (plan.Notes.Count > 12 ? $"\n… und {plan.Notes.Count - 12} weitere" : ""));
+        if (plan.Files.Count == 0)
+        {
+            MessageBox.Show(text + "\n\nNichts zu exportieren.", "PDM W+E – Projekt exportieren", MessageBoxButton.OK, MessageBoxImage.Information);
+            Status = "Nichts zu exportieren.";
+            return;
+        }
+        if (MessageBox.Show(text + "\n\nExportieren?", "PDM W+E – Projekt exportieren", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+        {
+            Status = "Abgebrochen.";
+            return;
+        }
+
+        Func<string, Task>? drawingList = null;
+        if (dialog.DrawingList)
+        {
+            drawingList = async root =>
+            {
+                var list = await _client.GetDrawingListAsync(project.Id);
+                if (list.Rows.Count == 0) return;
+                var template = DrawingListExcel.FindTemplate(DrawingListExcel.FindOrderFolder(project.Number));
+                DrawingListExcel.Write(list, template, Path.Combine(root, "Zeichnungsliste.xlsx"));
+            };
+        }
+        var progress = new Progress<string>(m => Status = m);
+        var result = await Task.Run(() => ProjectExport.RunAsync(_client, plan, dialog.Target, options, progress, drawingList));
+        Status = $"Export fertig: {result.Files} Datei(en) in {result.Path}";
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", options.Zip ? $"/select,\"{result.Path}\"" : $"\"{result.Path}\"") { UseShellExecute = true });
     });
 
     /// <summary>Zeichnungsliste des gewaehlten Projekts in eure Excel-Vorlage schreiben (neue Datei, Vorlage bleibt unveraendert).</summary>

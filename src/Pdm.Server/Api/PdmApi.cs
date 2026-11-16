@@ -382,6 +382,9 @@ public static class PdmApi
 
         api.MapPost("/documents/paths-exist", (PathsRequest req, CopyService svc, CancellationToken ct) => svc.ExistingAsync(req, ct));
 
+        // ---------------------------------------------------------------- Vollstaendiger Export
+        api.MapPost("/projects/export-plan", (ExportPlanRequest req, ExportService svc, CancellationToken ct) => svc.PlanAsync(req, ct));
+
         // ---------------------------------------------------------------- Freigabepakete
         api.MapPost("/packages/plan", (PackagePlanRequest req, PackageService svc, CancellationToken ct) => svc.PlanAsync(req, ct));
 

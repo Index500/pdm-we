@@ -165,6 +165,8 @@
                 <TabItem Header="Projekte">
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="8,0,2,6">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xEDE1;" Command="{Binding ExportProjectCommand}"
+                                ToolTip="Projekt vollständig exportieren: freigegebene Stände mit Ableitungen, Stücklisten, Zeichnungsliste und Inhaltsliste – als Ordner oder ZIP" />
                         <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE9F9;" Command="{Binding ExportDrawingListCommand}"
                                 ToolTip="Zeichnungsliste des Projekts als Excel (aus eurer Vorlage)" />
                         <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE70F;" Command="{Binding EditProjectCommand}" ToolTip="Projekt bearbeiten" />

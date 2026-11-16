@@ -664,7 +664,7 @@ public sealed record ServerInfo(string Product, string Version, int ApiLevel, st
 /// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
 public static class PdmApiInfo
 {
-    public const int ApiLevel = 21;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11), 11: Arbeitsbereich, Hinweise (E13), 12: HiCAD-Plugin, Blattfelder (E7), 13: Indextabelle (Aenderungstext je Index), 14: HiCAD-Szenenteile als Artikel, 15: mehrstufige HiCAD-Stueckliste, 16: Papierkorb, 17: Umbenennen/Verschieben, 18: Kopieren, 19: erweiterte Suche, 20: Freigabepakete, 21: Projektteams, 19: erweiterte Suche
+    public const int ApiLevel = 22;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11), 11: Arbeitsbereich, Hinweise (E13), 12: HiCAD-Plugin, Blattfelder (E7), 13: Indextabelle (Aenderungstext je Index), 14: HiCAD-Szenenteile als Artikel, 15: mehrstufige HiCAD-Stueckliste, 16: Papierkorb, 17: Umbenennen/Verschieben, 18: Kopieren, 19: erweiterte Suche, 20: Freigabepakete, 21: Projektteams, 22: Export, 19: erweiterte Suche
 }
 
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>
@@ -975,3 +975,31 @@ public sealed record PackageInfo(
     DateTime? ClosedAtUtc,
     string? Comment,
     IReadOnlyList<DocumentSummary> Documents);
+
+// ------------------------------------------------------------------ Vollstaendiger Export eines Projekts
+
+/// <summary>Welcher Stand: je Dokument der zuletzt freigegebene (Archiv, Kunde) oder der neueste (Arbeitsstand).</summary>
+public enum ExportScope { Released, Latest }
+
+public sealed record ExportPlanRequest(Guid ProjectId, ExportScope Scope = ExportScope.Released, bool IncludeObsolete = false);
+
+/// <summary>
+/// Eine Datei des Exports: Dokument, exportierte Version (mit Ordner und Namen dieser Version), Freigabe und die Ableitungen
+/// genau dieser Version. <see cref="IsTop"/>: Baugruppe/Szene, die keine andere exportierte Datei verwendet (bekommt eine Stueckliste).
+/// </summary>
+public sealed record ExportFile(
+    DocumentSummary Document,
+    int Version,
+    string FolderPath,
+    string FileName,
+    string BlobHash,
+    long Size,
+    string? Revision,
+    DateTime? ReleasedAtUtc,
+    string? ReleasedBy,
+    DateTime CheckedInAtUtc,
+    IReadOnlyList<DerivativeInfo> Derivatives,
+    bool IsTop);
+
+/// <summary>Export-Satz; <see cref="Notes"/>: nicht exportierte Dokumente und Staende, die nicht zusammenpassen.</summary>
+public sealed record ExportPlan(ProjectInfo Project, ExportScope Scope, IReadOnlyList<ExportFile> Files, IReadOnlyList<string> Notes);

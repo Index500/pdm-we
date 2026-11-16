@@ -218,6 +218,10 @@ public sealed class PdmClient(HttpClient http)
     public Task<RenamePlan> RenameAsync(RenameRequest request, CancellationToken ct = default) =>
         PostAsync<RenamePlan>("api/documents/rename", request, ct);
 
+    /// <summary>Export-Satz eines Projekts (freigegebene oder neueste Staende mit Ableitungen und Hinweisen).</summary>
+    public Task<ExportPlan> GetExportPlanAsync(ExportPlanRequest request, CancellationToken ct = default) =>
+        PostAsync<ExportPlan>("api/projects/export-plan", request, ct);
+
     // ------------------------------------------------------------------ Freigabepakete
 
     public Task<PackagePlan> GetPackagePlanAsync(IEnumerable<Guid> documentIds, CancellationToken ct = default) =>
