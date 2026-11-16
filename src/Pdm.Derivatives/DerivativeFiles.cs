@@ -23,6 +23,38 @@ public static class DerivativeFiles
         return result;
     }
 
+    /// <summary>
+    /// PDF je Blatt (0.51.0): die fertige (gestempelte) PDF in einseitige Dateien "Name_Blatt1.pdf" ... neben ihr zerlegen.
+    /// Ein Blatt ist bei HiCAD und Inventor genau eine Seite. Bei nur einer Seite: leere Liste (keine Einzel-PDFs).
+    /// </summary>
+    public static List<string> SplitPdf(string pdf)
+    {
+        var result = new List<string>();
+        using var source = PdfReader.Open(pdf, PdfDocumentOpenMode.Import);
+        if (source.PageCount < 2) return result;
+        var dir = Path.GetDirectoryName(pdf)!;
+        var name = Path.GetFileNameWithoutExtension(pdf);
+        for (var i = 0; i < source.PageCount; i++)
+        {
+            using var single = new PdfDocument();
+            single.AddPage(source.Pages[i]);
+            var target = Path.Combine(dir, $"{name}_Blatt{i + 1}.pdf");
+            single.Save(target);
+            result.Add(target);
+        }
+        return result;
+    }
+
+    /// <summary>Einzel-PDFs als ZIP fuers PDM ("Name_Blaetter.zip" neben der Gesamt-PDF).</summary>
+    public static string ZipSheets(string pdf, IReadOnlyList<string> sheets)
+    {
+        var result = Path.Combine(Path.GetDirectoryName(pdf)!, Path.GetFileNameWithoutExtension(pdf) + "_Blaetter.zip");
+        if (File.Exists(result)) File.Delete(result);
+        using var zip = ZipFile.Open(result, ZipArchiveMode.Create);
+        foreach (var f in sheets) zip.CreateEntryFromFile(f, Path.GetFileName(f));
+        return result;
+    }
+
     /// <summary>PDFs (je Blatt) in dieser Reihenfolge zu einer Datei; liefert die Seitenzahl.</summary>
     public static int MergePdfs(IReadOnlyList<string> inputs, string output)
     {

@@ -13,7 +13,12 @@ public static class JobOverview
 
     /// <summary>Aktiv: hat sich eben gemeldet oder arbeitet an einem Auftrag (waehrenddessen fragt er nicht ab).</summary>
     /// <summary>Kurzname eines Formats: PDF, DWG, STEP, DXF, Vorschau.</summary>
-    public static string Name(DerivativeFormat f) => f == DerivativeFormat.Preview ? "Vorschau" : f.ToString().ToUpperInvariant();
+    public static string Name(DerivativeFormat f) => f switch
+    {
+        DerivativeFormat.Preview => "Vorschau",
+        DerivativeFormat.PdfSheets => "PDF je Blatt",
+        _ => f.ToString().ToUpperInvariant(),
+    };
 
     public static bool IsActive(WorkerInfo w, DateTime nowUtc) => w.CurrentJob is not null || nowUtc - w.LastSeenUtc <= ActiveWindow;
 

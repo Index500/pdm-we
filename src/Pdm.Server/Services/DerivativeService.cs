@@ -51,6 +51,7 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
     /// <summary>Grund, warum ein Format fuer dieses Dokument nicht geht (null = geht).</summary>
     public static string? NotApplicable(Document doc, DocumentVersion v, DerivativeFormat format)
     {
+        if (format == DerivativeFormat.PdfSheets) return $"{doc.FileName}: „PDF je Blatt“ entsteht zusammen mit der PDF (bei mehreren Blättern).";
         if (format == DerivativeFormat.Preview)
         {
             // Inventor-Dateien tragen ihr Vorschaubild selbst (Windows-Vorschau beim Einchecken)
@@ -471,6 +472,24 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
             JobId = job.Id,
         };
         db.Derivatives.Add(derivative);
+        // 0.51.0: weitere Ableitungen aus demselben Auftrag ("PDF je Blatt" neben der Gesamt-PDF)
+        foreach (var extra in result.Extras ?? [])
+        {
+            if (!(job.Format == DerivativeFormat.Pdf && extra.Format == DerivativeFormat.PdfSheets))
+            {
+                throw PdmException.BadRequest($"{extra.Format} kann nicht zusammen mit {job.Format} abgegeben werden.");
+            }
+            if (!await db.FileBlobs.AnyAsync(b => b.Hash == extra.BlobHash, ct))
+            {
+                throw new PdmException(StatusCodes.Status409Conflict, PdmProblemCodes.MissingBlobs, "Ergebnis fehlt im Tresor. Bitte zuerst hochladen.", [extra.BlobHash]);
+            }
+            db.Derivatives.Add(new Derivative
+            {
+                Id = Guid.NewGuid(), DocumentId = job.DocumentId, VersionNumber = job.VersionNumber, Revision = derivative.Revision,
+                Released = derivative.Released, Format = extra.Format, FileName = Path.GetFileName(extra.FileName), BlobHash = extra.BlobHash,
+                Size = extra.Size, CreatedAtUtc = now, CreatedBy = job.CreatedBy, Generator = result.Generator, JobId = job.Id,
+            });
+        }
         job.Status = JobStatus.Done;
         job.FinishedAtUtc = now;
         job.DerivativeId = derivative.Id;

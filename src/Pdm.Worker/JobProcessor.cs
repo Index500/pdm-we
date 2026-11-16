@@ -91,10 +91,24 @@ public sealed class JobProcessor(PdmClient client, WorkerSettings settings, Inve
             {
                 await client.UploadBlobAsync(hash, result, ct).ConfigureAwait(false);
             }
+            // 0.51.0: bei mehreren Blaettern zusaetzlich je Blatt eine PDF (im PDM als ZIP, im Auftragsordner einzeln)
+            var extras = new List<JobExtra>();
+            if (work.Format == DerivativeFormat.Pdf && DerivativeFiles.SplitPdf(output) is { Count: > 0 } sheetPdfs)
+            {
+                var zip = DerivativeFiles.ZipSheets(output, sheetPdfs);
+                var zipHash = FileHash.Sha256(zip);
+                if ((await client.GetMissingBlobsAsync([zipHash], ct).ConfigureAwait(false)).Count > 0)
+                {
+                    await client.UploadBlobAsync(zipHash, zip, ct).ConfigureAwait(false);
+                }
+                extras.Add(new JobExtra(DerivativeFormat.PdfSheets, zipHash, new FileInfo(zip).Length, Path.GetFileName(zip)));
+                files.AddRange(sheetPdfs);
+                notes.Add($"PDF je Blatt: {sheetPdfs.Count} Dateien");
+            }
             var copy = work.Released && settings.CopyToOrderFolder && work.CopyToOrderFolder;   // Arbeitsplatz und Projekt muessen beide wollen
             if (copy) notes.Add(DerivativeFiles.OrderFolderNote(work, settings.Workspaces));
             await client.CompleteJobAsync(work.JobId, new JobResult(hash, size, Path.GetFileName(result), inventor.Version,
-                notes.Count == 0 ? null : string.Join(Environment.NewLine, notes)), ct).ConfigureAwait(false);
+                notes.Count == 0 ? null : string.Join(Environment.NewLine, notes), Extras: extras.Count == 0 ? null : extras), ct).ConfigureAwait(false);
             log($"  fertig: {Path.GetFileName(result)} ({size / 1024.0:0} KB)");
             // erst nach dem Abschluss in den Auftragsordner (ein gescheiterter Abschluss hinterlaesst dort nichts);
             // ein Fehler hier meldet den fertigen Auftrag nicht nachtraeglich als gescheitert

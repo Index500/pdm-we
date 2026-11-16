@@ -1,4 +1,5 @@
 using Pdm.Client;
+using Pdm.Client.Windows;
 using Pdm.Contracts;
 
 namespace Pdm.Server.Tests;
@@ -209,6 +210,42 @@ public sealed class DerivativeTests
         Assert.False(work!.CopyToOrderFolder);
         Assert.Equal("08_Fertigung/DWG", work.OrderSubfolder);
         Assert.False(work.PdfFooter);
+    }
+
+    [Fact]
+    public async Task PDF_je_Blatt_entsteht_mit_der_PDF()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var (drawing, _, _) = await CheckInAsync(client, Set(ws));
+
+        var ex = await Assert.ThrowsAsync<PdmClientException>(() => client.RequestDerivativesAsync([drawing], [DerivativeFormat.PdfSheets]));
+        Assert.Contains(ex.Problem.Details!, d => d.Contains("zusammen mit der PDF"));
+
+        await client.RequestDerivativesAsync([drawing], [DerivativeFormat.Pdf, DerivativeFormat.Dwg]);
+        async Task<(string Hash, long Size)> Up(string content) { var b = System.Text.Encoding.UTF8.GetBytes(content); var h = FileHash.Sha256(b); await client.UploadBlobAsync(h, b); return (h, b.Length); }
+
+        // PdfSheets nur zusammen mit einer PDF, nicht mit DWG
+        var dwg = await client.ClaimJobAsync("CAD-PC", [DerivativeFormat.Dwg]);
+        var d = await Up("DWG");
+        var zipForDwg = await Up("ZIP falsch");
+        await Assert.ThrowsAsync<PdmClientException>(() => client.CompleteJobAsync(dwg!.JobId, new JobResult(d.Hash, d.Size, dwg.TargetFileName,
+            Extras: [new JobExtra(DerivativeFormat.PdfSheets, zipForDwg.Hash, zipForDwg.Size, "x.zip")])));
+
+        var pdfWork = await client.ClaimJobAsync("CAD-PC", [DerivativeFormat.Pdf]);
+        var pdf = await Up("PDF 2 Seiten");
+        var zip = await Up("ZIP 2 PDFs");
+        await client.CompleteJobAsync(pdfWork!.JobId, new JobResult(pdf.Hash, pdf.Size, pdfWork.TargetFileName, "Inventor Test",
+            Extras: [new JobExtra(DerivativeFormat.PdfSheets, zip.Hash, zip.Size, "25031_v1_ENTWURF_Blaetter.zip")]));
+
+        var derivatives = await client.GetDerivativesAsync(drawing);
+        var combined = derivatives.Single(x => x.Format == DerivativeFormat.Pdf);
+        var sheets = derivatives.Single(x => x.Format == DerivativeFormat.PdfSheets);
+        Assert.True(combined.Current);
+        Assert.True(sheets.Current);
+        Assert.Equal(("25031_v1_ENTWURF_Blaetter.zip", zip.Hash, 1), (sheets.FileName, sheets.BlobHash, sheets.Version));
+        Assert.Equal(pdf.Hash, PdfChoice.Pick((await client.GetDocumentAsync(drawing)).Summary, derivatives, null)!.BlobHash);   // Ansicht zeigt die Gesamt-PDF
     }
 
     [Fact]

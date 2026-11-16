@@ -143,18 +143,18 @@ internal sealed class PdmPanel : UserControl
         var jobs = _plugin.Jobs ?? throw new InvalidOperationException("Keine Verbindung zum PDM.");
         var client = _plugin.Client ?? throw new InvalidOperationException("Keine Verbindung zum PDM.");
         var answer = MessageBox.Show(
-            "Für alle HiCAD-Szenen im PDM, die noch kein Vorschaubild haben, wird jetzt eines erzeugt.\n\n" +
-            "HiCAD lädt dazu jede Szene kurz aus dem PDM in einen eigenen Bereich, macht ein Bild der gespeicherten Ansicht und schließt sie wieder. " +
+            "Für alle HiCAD-Szenen im PDM, denen ein Vorschaubild fehlt (bei mehreren Blättern auch ein Bild je Blatt), werden die Bilder jetzt erzeugt.\n\n" +
+            "HiCAD lädt dazu jede Szene kurz aus dem PDM in einen eigenen Bereich, macht ein Bild der gespeicherten Ansicht und jedes Blatts und schließt sie wieder. " +
             "Ihre offenen Szenen und die Dateien im Auftragsordner bleiben unverändert, es entsteht keine neue Version.\n\nJetzt starten?",
             "Vorschau nachholen", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (answer != MessageBoxResult.Yes) { _status.Text = "Abgebrochen."; return; }
         var requested = await client.RequestMissingPreviewsAsync();
         if (requested.Count == 0)
         {
-            _status.Text = "Alle HiCAD-Szenen haben schon ein Vorschaubild.";
+            _status.Text = "Alle HiCAD-Szenen haben schon ihre Vorschau- und Blattbilder.";
             return;
         }
-        _status.Text = $"{requested.Count} Vorschaubild(er) angefordert, erzeuge ...";
+        _status.Text = requested.Count == 1 ? "Bilder für 1 Szene angefordert, erzeuge ..." : $"Bilder für {requested.Count} Szenen angefordert, erzeuge ...";
         await DeriveAsync();
     }
 

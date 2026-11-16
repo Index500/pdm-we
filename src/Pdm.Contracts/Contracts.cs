@@ -576,8 +576,9 @@ public sealed record ArticleSaveRequest(string Name, ArticleKind Kind, string? S
 
 // ------------------------------------------------------------------ Ableitungen und Auftraege (Erweiterung E4)
 
-/// <summary>Ausgabeformate. Dxf = Blech-Abwicklung. Preview = Vorschaubild (PNG) einer HiCAD-Szene nachholen (Version 0.48.0): kein Ableitungsdokument, das Bild haengt danach an der Version.</summary>
-public enum DerivativeFormat { Pdf, Dwg, Step, Dxf, Preview }
+/// <summary>Ausgabeformate. Dxf = Blech-Abwicklung. Preview = Vorschaubild (PNG) einer HiCAD-Szene nachholen (Version 0.48.0): kein Ableitungsdokument, das Bild haengt danach an der Version.
+/// PdfSheets (Version 0.51.0) = PDF je Blatt als ZIP; entsteht zusammen mit der PDF einer Zeichnung mit mehreren Blaettern, wird nie einzeln beauftragt.</summary>
+public enum DerivativeFormat { Pdf, Dwg, Step, Dxf, Preview, PdfSheets }
 
 public enum JobStatus { Queued, Running, Done, Failed, Canceled }
 
@@ -658,7 +659,11 @@ public sealed record JobWork(
 
 /// <param name="Sheets">Nur bei Vorschau-Auftraegen: ein Bild je Blatt (Version 0.50.0).</param>
 public sealed record JobResult(string BlobHash, long Size, string FileName, string? Generator = null, string? Message = null,
-    IReadOnlyList<SheetPreview>? Sheets = null);
+    IReadOnlyList<SheetPreview>? Sheets = null,
+    IReadOnlyList<JobExtra>? Extras = null);
+
+/// <summary>Weitere Ableitung aus demselben Auftrag (0.51.0: "PDF je Blatt" als ZIP neben der Gesamt-PDF).</summary>
+public sealed record JobExtra(DerivativeFormat Format, string BlobHash, long Size, string FileName);
 
 /// <summary>Vorschaubild eines Zeichnungsblatts (Blattnummer ab 1, wie <see cref="SheetInfo.Index"/>).</summary>
 public sealed record SheetPreview(int Index, string BlobHash);

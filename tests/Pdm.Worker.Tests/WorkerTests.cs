@@ -71,6 +71,31 @@ public sealed class WorkerTests : IDisposable
     }
 
     [Fact]
+    public void PDF_je_Blatt_nur_bei_mehreren_Seiten()
+    {
+        var pdf = TwoPagePdf();
+        PdfStamp.Apply(pdf, "PDM W+E · Test", draft: false);
+
+        var sheets = DerivativeFiles.SplitPdf(pdf);
+
+        Assert.Equal(["zeichnung_Blatt1.pdf", "zeichnung_Blatt2.pdf"], sheets.Select(Path.GetFileName));
+        foreach (var s in sheets)
+        {
+            using var one = PdfReader.Open(s, PdfDocumentOpenMode.Import);
+            Assert.Equal(1, one.PageCount);
+        }
+        var zip = DerivativeFiles.ZipSheets(pdf, sheets);
+        Assert.Equal("zeichnung_Blaetter.zip", Path.GetFileName(zip));
+        using (var archive = System.IO.Compression.ZipFile.OpenRead(zip))
+            Assert.Equal(["zeichnung_Blatt1.pdf", "zeichnung_Blatt2.pdf"], archive.Entries.Select(e => e.Name));
+
+        // eine Seite: keine Einzel-PDFs
+        var single = Path.Combine(_root, "einblatt.pdf");
+        using (var doc = new PdfDocument()) { doc.AddPage(); doc.Save(single); }
+        Assert.Empty(DerivativeFiles.SplitPdf(single));
+    }
+
+    [Fact]
     public void Referenz_wird_ueber_Dateiname_und_Ordner_zugeordnet()
     {
         string[] candidates =

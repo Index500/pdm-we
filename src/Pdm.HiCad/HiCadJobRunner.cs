@@ -78,10 +78,21 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
             var hash = FileHash.Sha256(result);
             var size = new FileInfo(result).Length;
             if ((await client.GetMissingBlobsAsync(new[] { hash })).Count > 0) await client.UploadBlobAsync(hash, result);
+            // 0.51.0: bei mehreren Blaettern zusaetzlich je Blatt eine PDF (im PDM als ZIP, im Auftragsordner einzeln)
+            var extras = new List<JobExtra>();
+            if (work.Format == DerivativeFormat.Pdf && DerivativeFiles.SplitPdf(result) is { Count: > 0 } sheetPdfs)
+            {
+                var zip = DerivativeFiles.ZipSheets(result, sheetPdfs);
+                var zipHash = FileHash.Sha256(zip);
+                if ((await client.GetMissingBlobsAsync(new[] { zipHash })).Count > 0) await client.UploadBlobAsync(zipHash, zip);
+                extras.Add(new JobExtra(DerivativeFormat.PdfSheets, zipHash, new FileInfo(zip).Length, Path.GetFileName(zip)));
+                files.AddRange(sheetPdfs);
+                notes.Add($"PDF je Blatt: {sheetPdfs.Count} Dateien");
+            }
             var copy = work.Released && ClientSettings.CopyToOrderFolder() && work.CopyToOrderFolder;
             if (copy) notes.Add(DerivativeFiles.OrderFolderNote(work, ClientSettings.WorkspaceRoots()));
             await client.CompleteJobAsync(work.JobId, new JobResult(hash, size, Path.GetFileName(result), "HiCAD " + HiCadVersion(),
-                notes.Count == 0 ? null : string.Join(Environment.NewLine, notes)));
+                notes.Count == 0 ? null : string.Join(Environment.NewLine, notes), Extras: extras.Count == 0 ? null : extras));
             foreach (var n in notes) PluginLog.Info("  " + n);
             // erst nach dem Abschluss in den Auftragsordner (ein gescheiterter Abschluss hinterlaesst dort nichts)
             if (copy)
