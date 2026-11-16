@@ -537,6 +537,13 @@ public static class PdmApi
 
         api.MapGet("/workers", (DerivativeService svc, CancellationToken ct) => svc.WorkersAsync(ct));
 
+        // Vorschau nachholen: Auftraege fuer HiCAD-Szenen ohne Vorschaubild (optional nur ein Projekt)
+        api.MapPost("/previews/missing", async (Guid? projectId, DerivativeService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer | PdmRole.Reviewer, "Vorschau nachholen", ct);
+            return (await svc.RequestMissingPreviewsAsync(projectId, UserName(user), ct)).Select(DerivativeService.ToInfo).ToList();
+        });
+
         api.MapPost("/jobs/{id:guid}/cancel", async (Guid id, DerivativeService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
         {
             await users.RequireAsync(user, PdmRole.Designer | PdmRole.Reviewer, "Aufträge abbrechen", ct);
@@ -551,7 +558,7 @@ public static class PdmApi
         api.MapPost("/worker/jobs/{id:guid}/complete", async (Guid id, JobResult result, DerivativeService svc, ClaimsPrincipal user, CancellationToken ct) =>
         {
             var d = await svc.CompleteAsync(id, result, UserName(user), ct);
-            return Results.Ok(new { derivativeId = d.Id });
+            return Results.Ok(new { derivativeId = d?.Id });
         });
 
         api.MapPost("/worker/jobs/{id:guid}/fail", async (Guid id, JobFailure failure, DerivativeService svc, CancellationToken ct) =>

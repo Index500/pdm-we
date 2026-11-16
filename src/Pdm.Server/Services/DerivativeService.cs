@@ -51,6 +51,13 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
     /// <summary>Grund, warum ein Format fuer dieses Dokument nicht geht (null = geht).</summary>
     public static string? NotApplicable(Document doc, DocumentVersion v, DerivativeFormat format)
     {
+        if (format == DerivativeFormat.Preview)
+        {
+            // Inventor-Dateien tragen ihr Vorschaubild selbst (Windows-Vorschau beim Einchecken)
+            return doc.CadSystem == CadSystem.HiCad && doc.Kind == DocumentKind.Scene
+                ? null
+                : $"{doc.FileName}: Vorschau als Auftrag nur für HiCAD-Szenen.";
+        }
         if (doc.CadSystem == CadSystem.HiCad)
         {
             if (doc.Kind != DocumentKind.Scene) return $"{doc.FileName}: aus HiCAD gibt es Ableitungen nur für Szenen (SZA).";
@@ -73,6 +80,7 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
     public static string TargetFileName(string sourceFileName, DerivativeFormat format, bool released, string revision, int version)
     {
         var name = Path.GetFileNameWithoutExtension(sourceFileName);
+        if (format == DerivativeFormat.Preview) return $"{name}_v{version}_Vorschau.png";
         var ext = format switch { DerivativeFormat.Pdf => "pdf", DerivativeFormat.Dwg => "dwg", DerivativeFormat.Step => "stp", _ => "dxf" };
         return released ? $"{name}_rev.{revision}.{ext}" : $"{name}_v{version}_ENTWURF.{ext}";
     }
@@ -129,6 +137,24 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
             .ToList();
         var jobs = await AddJobsAsync(wanted, JobTrigger.Release, user, ct);
         if (jobs.Count > 0) log.LogInformation("Freigabe: {Count} Ableitungsaufträge angelegt", jobs.Count);
+    }
+
+    /// <summary>
+    /// Vorschau nachholen (Version 0.48.0): Auftraege fuer alle HiCAD-Szenen ohne Vorschaubild der neuesten Version,
+    /// wahlweise nur in einem Projekt. Das HiCAD-Plugin erledigt sie wie Ableitungen (Szene im eigenen Slot laden, SnapShot).
+    /// </summary>
+    public async Task<IReadOnlyList<Job>> RequestMissingPreviewsAsync(Guid? projectId, string user, CancellationToken ct)
+    {
+        var query = db.Documents.Where(d => d.CadSystem == CadSystem.HiCad && d.Kind == DocumentKind.Scene && d.LatestPreviewHash == null && d.LatestVersion > 0);
+        if (projectId is not null) query = query.Where(d => d.ProjectId == projectId);
+        var docs = await query.ToListAsync(ct);
+        if (docs.Count == 0) return [];
+        var latest = await LatestVersionsAsync(docs, ct);
+        var wanted = docs.Where(d => latest.ContainsKey(d.Id) && latest[d.Id].PreviewHash is null)
+            .Select(d => (d, latest[d.Id], DerivativeFormat.Preview)).ToList();
+        var jobs = await AddJobsAsync(wanted, JobTrigger.Manual, user, ct);
+        await db.SaveChangesAsync(ct);
+        return jobs;
     }
 
     /// <summary>Projektattribute je Projekt-Id der Dokumente (fuer die Konvertierungsoptionen).</summary>
@@ -360,12 +386,13 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
             released ? doc.ReleasedAtUtc : null, released ? doc.ReleasedBy : null,
             TargetFileName(doc.FileName, job.Format, released, revision, root.VersionNumber), files, references,
             ProjectSettings.IsColorPdf(doc.Project?.Attributes),
-            ProjectSettings.IsOrderFolderCopy(doc.Project?.Attributes),
+            ProjectSettings.IsOrderFolderCopy(doc.Project?.Attributes) && job.Format != DerivativeFormat.Preview,   // Vorschau bleibt im PDM
             ProjectSettings.ResolveSubfolder(ProjectSettings.OrderSubfolder(doc.Project?.Attributes), job.Format),
             ProjectSettings.IsPdfFooter(doc.Project?.Attributes));
     }
 
-    public async Task<Derivative> CompleteAsync(Guid jobId, JobResult result, string user, CancellationToken ct)
+    /// <summary>Ergebnis eines Auftrags uebernehmen. Vorschau-Auftraege haengen das Bild an die Version und liefern null.</summary>
+    public async Task<Derivative?> CompleteAsync(Guid jobId, JobResult result, string user, CancellationToken ct)
     {
         var job = await RunningJobAsync(jobId, ct);
         if (!await db.FileBlobs.AnyAsync(b => b.Hash == result.BlobHash, ct))
@@ -375,6 +402,23 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
         var doc = await db.Documents.FirstAsync(d => d.Id == job.DocumentId, ct);
         var version = await db.DocumentVersions.FirstAsync(v => v.DocumentId == job.DocumentId && v.VersionNumber == job.VersionNumber, ct);
         var now = time.GetUtcNow().UtcDateTime;
+        if (job.Format == DerivativeFormat.Preview)
+        {
+            // Zusatzinformation zur Version wie beim Einchecken - kein neuer Stand, keine Ableitung
+            version.PreviewHash = result.BlobHash;
+            if (doc.LatestVersion == job.VersionNumber) doc.LatestPreviewHash = result.BlobHash;
+            job.Status = JobStatus.Done;
+            job.FinishedAtUtc = now;
+            job.Message = result.Message;
+            job.Revision++;
+            db.AuditEntries.Add(new AuditEntry
+            {
+                TimestampUtc = now, User = user, Action = "PreviewAdded", DocumentId = doc.Id,
+                Details = $"{doc.Number} {doc.FileName} Version {job.VersionNumber}: Vorschaubild nachgereicht (Worker {job.Worker})",
+            });
+            await db.SaveChangesAsync(ct);
+            return null;
+        }
         var derivative = new Derivative
         {
             Id = Guid.NewGuid(),

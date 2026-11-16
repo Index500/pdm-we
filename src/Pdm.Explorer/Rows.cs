@@ -94,6 +94,7 @@ public static class Texts
         DerivativeFormat.Pdf => "PDF",
         DerivativeFormat.Dwg => "DWG",
         DerivativeFormat.Step => "STEP",
+        DerivativeFormat.Preview => "Vorschau",
         _ => "DXF-Abwicklung",
     };
 

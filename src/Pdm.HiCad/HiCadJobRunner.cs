@@ -23,7 +23,8 @@ namespace Pdm.HiCad;
 /// </summary>
 internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient client)
 {
-    public static readonly DerivativeFormat[] Formats = { DerivativeFormat.Pdf, DerivativeFormat.Dwg, DerivativeFormat.Step, DerivativeFormat.Dxf };
+    /// <summary>Preview (Version 0.48.0): Vorschaubild fuer Szenen nachholen, die vor 0.26.0 ohne Bild eingecheckt wurden.</summary>
+    public static readonly DerivativeFormat[] Formats = { DerivativeFormat.Pdf, DerivativeFormat.Dwg, DerivativeFormat.Step, DerivativeFormat.Dxf, DerivativeFormat.Preview };
 
     public static readonly TimeSpan PlotTimeout = TimeSpan.FromMinutes(5);
 
@@ -147,6 +148,13 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
             context.NewSceneSlot("PDM-Ableitung");
             scene = context.Load(sceneFile, true);
             PluginLog.Info("  Szene geladen, exportiere " + format);
+            if (format == DerivativeFormat.Preview)
+            {
+                // dasselbe Bild wie beim Einchecken: SnapShot der Ansicht, mit der die Szene gespeichert wurde
+                var png = SceneAccess.Preview() ?? throw new InvalidOperationException("HiCAD hat kein Vorschaubild geliefert.");
+                File.WriteAllBytes(output, png);
+                return Exists(new List<string> { output });
+            }
             if (format == DerivativeFormat.Step)
             {
                 FileIO.Save(output, new StepExportSettings());

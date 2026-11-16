@@ -25,6 +25,8 @@ public sealed class PdmHiCadPlugin : IPlugin, IDisposable
 
     internal HiCadJobRunner? Jobs { get; private set; }
 
+    internal Pdm.Client.PdmClient? Client { get; private set; }
+
     /// <summary>HiCAD-Hauptfenster (Besitzer fuer eigene Dialoge).</summary>
     internal IntPtr? HostWindow
     {
@@ -68,6 +70,7 @@ public sealed class PdmHiCadPlugin : IPlugin, IDisposable
             var client = Pdm.Client.PdmClient.CreateWithWindowsLogin(server);
             Session = new PdmSession(context, client);
             Jobs = new HiCadJobRunner(context, client);
+            Client = client;
             if (!_hooked)
             {
                 UnconstrainedContext.SceneSaved += OnSceneChanged;

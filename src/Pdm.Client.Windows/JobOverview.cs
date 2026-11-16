@@ -12,13 +12,16 @@ public static class JobOverview
     public static readonly TimeSpan WaitingTooLong = TimeSpan.FromMinutes(2);
 
     /// <summary>Aktiv: hat sich eben gemeldet oder arbeitet an einem Auftrag (waehrenddessen fragt er nicht ab).</summary>
+    /// <summary>Kurzname eines Formats: PDF, DWG, STEP, DXF, Vorschau.</summary>
+    public static string Name(DerivativeFormat f) => f == DerivativeFormat.Preview ? "Vorschau" : f.ToString().ToUpperInvariant();
+
     public static bool IsActive(WorkerInfo w, DateTime nowUtc) => w.CurrentJob is not null || nowUtc - w.LastSeenUtc <= ActiveWindow;
 
     /// <summary>z. B. "CAD01 (Inventor: PDF, DWG, STEP, DXF) · aktiv, arbeitet an Rahmen.idw (Pdf)".</summary>
     public static string WorkerText(WorkerInfo w, DateTime nowUtc)
     {
         var cad = string.Join("/", w.CadSystems.Select(c => c == CadSystem.HiCad ? "HiCAD" : c.ToString()));
-        var formats = string.Join(", ", w.Formats.Select(f => f.ToString().ToUpperInvariant()));
+        var formats = string.Join(", ", w.Formats.Select(Name));
         var state = !IsActive(w, nowUtc) ? "keine Meldung seit " + Ago(nowUtc - w.LastSeenUtc)
             : w.CurrentJob is { } job ? "aktiv, arbeitet an " + job
             : "aktiv, wartet auf Aufträge";
@@ -48,7 +51,7 @@ public static class JobOverview
         }
         var missing = waiting.Select(j => j.Format).Distinct().Where(f => !active.Any(w => w.Formats.Contains(f))).ToList();
         return missing.Count > 0
-            ? $"Für {string.Join(", ", missing.Select(f => f.ToString().ToUpperInvariant()))} ist kein aktiver Worker eingerichtet, diese Aufträge bleiben liegen."
+            ? $"Für {string.Join(", ", missing.Select(Name))} ist kein aktiver Worker eingerichtet, diese Aufträge bleiben liegen."
             : null;
     }
 

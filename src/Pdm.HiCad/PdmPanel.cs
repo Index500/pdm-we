@@ -29,7 +29,7 @@ internal sealed class PdmPanel : UserControl
     private readonly TextBlock _pillText = new() { FontSize = 11, FontWeight = FontWeights.SemiBold };
     private readonly StackPanel _fields = new();
     private readonly TextBlock _status = new() { FontSize = 11, Foreground = Muted, TextWrapping = TextWrapping.Wrap };
-    private readonly Button _refresh, _apply, _checkIn, _submit, _derive;
+    private readonly Button _refresh, _apply, _checkIn, _submit, _derive, _previews;
     private readonly TextBlock _jobsText = new() { FontSize = 11, Foreground = Muted, TextWrapping = TextWrapping.Wrap };
     private int _waitingJobs;
     private SceneStatus? _current;
@@ -73,6 +73,7 @@ internal sealed class PdmPanel : UserControl
         });
         // Ableitungen (E7): HiCAD-Auftraege werden hier, in der laufenden Sitzung, erzeugt
         _derive = MakeButton("Ableitungen erzeugen", false, () => _ = RunAsync("Erzeuge Ableitungen ...", DeriveAsync));
+        _previews = MakeButton("Vorschau nachholen …", false, () => _ = RunAsync("Vorschau nachholen ...", RequestPreviewsAsync));
         var deriveCard = new Border
         {
             Background = Card, BorderBrush = Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
@@ -83,12 +84,13 @@ internal sealed class PdmPanel : UserControl
                 {
                     new TextBlock { Text = "Ableitungen (PDF, DWG, STEP)", FontWeight = FontWeights.SemiBold, Foreground = Fg, Margin = new Thickness(0, 0, 0, 4) },
                     _jobsText,
-                    _derive,
+                    new WrapPanel { Children = { _derive, _previews } },
                 },
             },
         };
-        _derive.Margin = new Thickness(0, 6, 0, 0);
-        _derive.HorizontalAlignment = HorizontalAlignment.Left;
+        _derive.Margin = new Thickness(0, 6, 6, 0);
+        _previews.Margin = new Thickness(0, 6, 0, 0);
+        _previews.ToolTip = "Für HiCAD-Szenen, die ohne Vorschaubild eingecheckt wurden (vor Version 0.26.0), das Bild nachträglich erzeugen. Es entsteht keine neue Version.";
 
         root.Children.Add(buttons);
         root.Children.Add(fieldsCard);
@@ -130,6 +132,30 @@ internal sealed class PdmPanel : UserControl
             ? $" Automatisch nach {Minutes(a.IdleThreshold)} ohne Eingabe."
             : " Nur auf Knopfdruck.");
         Show(_current);
+    }
+
+    /// <summary>
+    /// Vorschau nachholen (Version 0.48.0): Auftraege fuer alle HiCAD-Szenen ohne Vorschaubild anlegen und gleich abarbeiten.
+    /// Jede Szene wird wie bei Ableitungen aus dem Tresor in einem eigenen Slot geladen; die Szenen des Anwenders bleiben unberuehrt.
+    /// </summary>
+    private async Task RequestPreviewsAsync()
+    {
+        var jobs = _plugin.Jobs ?? throw new InvalidOperationException("Keine Verbindung zum PDM.");
+        var client = _plugin.Client ?? throw new InvalidOperationException("Keine Verbindung zum PDM.");
+        var answer = MessageBox.Show(
+            "Für alle HiCAD-Szenen im PDM, die noch kein Vorschaubild haben, wird jetzt eines erzeugt.\n\n" +
+            "HiCAD lädt dazu jede Szene kurz aus dem PDM in einen eigenen Bereich, macht ein Bild der gespeicherten Ansicht und schließt sie wieder. " +
+            "Ihre offenen Szenen und die Dateien im Auftragsordner bleiben unverändert, es entsteht keine neue Version.\n\nJetzt starten?",
+            "Vorschau nachholen", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) { _status.Text = "Abgebrochen."; return; }
+        var requested = await client.RequestMissingPreviewsAsync();
+        if (requested.Count == 0)
+        {
+            _status.Text = "Alle HiCAD-Szenen haben schon ein Vorschaubild.";
+            return;
+        }
+        _status.Text = $"{requested.Count} Vorschaubild(er) angefordert, erzeuge ...";
+        await DeriveAsync();
     }
 
     private async Task DeriveAsync()
@@ -305,6 +331,7 @@ internal sealed class PdmPanel : UserControl
         _apply.IsEnabled = enabled && s is { Problem: null, Entry: not null, Plan.Allowed: true };
         _submit.IsEnabled = enabled && s is { Problem: null, Entry: { State: LifecycleState.InWork, LockedBy: null } };
         _derive.IsEnabled = enabled && _plugin.Jobs is not null && _waitingJobs > 0;
+        _previews.IsEnabled = enabled && _plugin.Jobs is not null;
     }
 
     private void Show(SceneStatus? s)

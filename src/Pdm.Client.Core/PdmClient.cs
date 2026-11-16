@@ -380,6 +380,10 @@ public sealed class PdmClient(HttpClient http)
     public Task<IReadOnlyList<JobInfo>> RetryJobsAsync(IEnumerable<Guid> jobIds, CancellationToken ct = default) =>
         PostAsync<IReadOnlyList<JobInfo>>("api/jobs/retry", new JobRetryRequest(jobIds.ToList()), ct);
 
+    /// <summary>Vorschau nachholen: Auftraege fuer HiCAD-Szenen ohne Vorschaubild anlegen (null = alle Projekte).</summary>
+    public Task<IReadOnlyList<JobInfo>> RequestMissingPreviewsAsync(Guid? projectId = null, CancellationToken ct = default) =>
+        PostAsync<IReadOnlyList<JobInfo>>("api/previews/missing" + (projectId is null ? "" : "?projectId=" + projectId), new { }, ct);
+
     /// <summary>Worker, die sich seit dem Serverstart gemeldet haben.</summary>
     public Task<IReadOnlyList<WorkerInfo>> GetWorkersAsync(CancellationToken ct = default) =>
         GetAsync<IReadOnlyList<WorkerInfo>>("api/workers", ct);

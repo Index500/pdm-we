@@ -26,6 +26,7 @@ public sealed class JobOverviewTests
         Assert.True(JobOverview.IsActive(busy, Now));
         Assert.EndsWith("aktiv, arbeitet an Rahmen.idw (Pdf)", JobOverview.WorkerText(busy, Now));
         Assert.Equal("2 Tagen", JobOverview.Ago(TimeSpan.FromHours(50)));
+        Assert.Equal("Vorschau", JobOverview.Name(DerivativeFormat.Preview));
     }
 
     [Fact]

@@ -575,8 +575,8 @@ public sealed record ArticleSaveRequest(string Name, ArticleKind Kind, string? S
 
 // ------------------------------------------------------------------ Ableitungen und Auftraege (Erweiterung E4)
 
-/// <summary>Ausgabeformate. Dxf = Blech-Abwicklung.</summary>
-public enum DerivativeFormat { Pdf, Dwg, Step, Dxf }
+/// <summary>Ausgabeformate. Dxf = Blech-Abwicklung. Preview = Vorschaubild (PNG) einer HiCAD-Szene nachholen (Version 0.48.0): kein Ableitungsdokument, das Bild haengt danach an der Version.</summary>
+public enum DerivativeFormat { Pdf, Dwg, Step, Dxf, Preview }
 
 public enum JobStatus { Queued, Running, Done, Failed, Canceled }
 
