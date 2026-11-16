@@ -258,6 +258,9 @@ public sealed record ProjectItem(ProjectInfo? Project)
 {
     public string Title => Project is null ? "Alle Dokumente" : $"{Project.Number}  {Project.Name}";
 
+    /// <summary>Auswahlfelder (z. B. Ziel-Projekt beim Kopieren) zeigen im geschlossenen Feld diesen Text.</summary>
+    public override string ToString() => Title;
+
     public string Subtitle => Project is null ? "" : $"{Project.Customer}{(Project.Customer is null ? "" : " · ")}{Project.DocumentCount} Dok.{(Project.Status == ProjectStatus.Closed ? " · abgeschlossen" : "")}{(Project.Team is { Count: > 0 } t ? " · Team: " + string.Join(", ", t.Select(Texts.ShortUser)) : "")}";
 }
 

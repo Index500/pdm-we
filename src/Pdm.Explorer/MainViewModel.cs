@@ -750,7 +750,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var doc = _selection[0];
         var plan = await _client.GetCopyPlanAsync(new CopyPlanRequest(doc.Id));
-        var dialog = new CopyDialog(plan, Projects, SelectedProject?.Project) { Owner = Application.Current.MainWindow };
+        var own = Projects.FirstOrDefault(p => p.Project is not null && p.Project.Id == doc.ProjectId)?.Project;     // Projekt des Originals vorschlagen
+        var dialog = new CopyDialog(plan, Projects, own ?? SelectedProject?.Project) { Owner = Application.Current.MainWindow };
         if (dialog.ShowDialog() != true || dialog.OrderFolder is not { } orderFolder) { Status = "Abgebrochen."; return; }
 
         var progress = new Progress<string>(m => Status = m);

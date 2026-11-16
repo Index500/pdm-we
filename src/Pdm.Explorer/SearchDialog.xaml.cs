@@ -5,7 +5,11 @@ using Pdm.Contracts;
 
 namespace Pdm.Explorer;
 
-public sealed record Choice<T>(string Label, T Value);
+/// <summary>Auswahl mit Beschriftung. ToString = Beschriftung: Die Vorlage der Auswahlfelder zeigt im geschlossenen Feld den Text des Objekts.</summary>
+public sealed record Choice<T>(string Label, T Value)
+{
+    public override string ToString() => Label;
+}
 
 /// <summary>Zeile „Feld – Vergleich – Wert“ im Dialog.</summary>
 public sealed partial class ConditionRow : ObservableObject
