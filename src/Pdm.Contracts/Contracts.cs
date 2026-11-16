@@ -656,6 +656,21 @@ public sealed record JobResult(string BlobHash, long Size, string FileName, stri
 
 public sealed record JobFailure(string Message, bool Retry = false);
 
+/// <summary>Fehlgeschlagene oder abgebrochene Auftraege erneut einreihen (Jobuebersicht).</summary>
+public sealed record JobRetryRequest(IReadOnlyList<Guid> JobIds);
+
+/// <summary>
+/// Ein Worker (Inventor-Worker oder HiCAD-Plugin), wie er sich zuletzt beim Server gemeldet hat.
+/// Der Server merkt sich das nur im Speicher: Nach einem Neustart erscheinen Worker wieder mit ihrer naechsten Abfrage.
+/// </summary>
+public sealed record WorkerInfo(
+    string Name,
+    string User,
+    IReadOnlyList<DerivativeFormat> Formats,
+    IReadOnlyList<CadSystem> CadSystems,
+    DateTime LastSeenUtc,
+    string? CurrentJob);
+
 /// <summary>
 /// Oeffentliche Serverinfo (ohne Anmeldung, GET /api/info): fuer Setup (Verbindungstest) und Versionspruefung der Arbeitsplaetze.
 /// </summary>

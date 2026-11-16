@@ -21,7 +21,7 @@ public sealed class DerivativeOptions
 /// erzeugt die Datei, laedt sie in den Tresor und meldet das Ergebnis.
 /// </summary>
 public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Microsoft.Extensions.Options.IOptions<DerivativeOptions> options,
-    ILogger<DerivativeService> log)
+    ILogger<DerivativeService> log, WorkerRegistry workers)
 {
     /// <summary>Kennung in den Eigenschaften einer Version fuer Blechteile (vom Client beim Check-in gesetzt).</summary>
     public const string SubTypeProperty = PdmPropertyNames.SubType;
@@ -168,6 +168,70 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// Fehlgeschlagene oder abgebrochene Auftraege fuer dieselbe Version erneut einreihen, mit frischen Versuchen.
+    /// Gibt es fuer Dokument, Version und Format schon einen offenen Auftrag, bleibt es bei dem.
+    /// </summary>
+    public async Task<List<Job>> RetryAsync(IReadOnlyList<Guid>? jobIds, string user, CancellationToken ct)
+    {
+        var ids = jobIds?.Distinct().ToList() ?? [];
+        if (ids.Count == 0) throw PdmException.BadRequest("Keine Aufträge angegeben.");
+        // ohne Filter, damit ein Auftrag zu einem Dokument im Papierkorb eine klare Meldung bekommt statt "nicht gefunden"
+        var jobs = await db.Jobs.IgnoreQueryFilters().Include(j => j.Document).Where(j => ids.Contains(j.Id)).ToListAsync(ct);
+        if (jobs.Count != ids.Count) throw PdmException.NotFound("Auftrag nicht gefunden.");
+
+        var problems = new List<string>();
+        foreach (var job in jobs)
+        {
+            var name = $"{job.Document!.FileName} ({job.Format})";
+            if (job.Status is not (JobStatus.Failed or JobStatus.Canceled)) problems.Add($"{name}: nur fehlgeschlagene oder abgebrochene Aufträge können wiederholt werden.");
+            else if (job.Document.DeletedAtUtc is not null) problems.Add($"{name}: das Dokument liegt im Papierkorb.");
+        }
+        if (problems.Count > 0)
+        {
+            throw new PdmException(StatusCodes.Status409Conflict, PdmProblemCodes.InvalidTransition, "Nicht alle Aufträge können wiederholt werden.", problems);
+        }
+
+        var docIds = jobs.Select(j => j.DocumentId).Distinct().ToList();
+        var open = await db.Jobs.Include(j => j.Document).Where(j => docIds.Contains(j.DocumentId) && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running)).ToListAsync(ct);
+        var now = time.GetUtcNow().UtcDateTime;
+        var result = new List<Job>();
+        foreach (var job in jobs)
+        {
+            var existing = open.FirstOrDefault(o => o.DocumentId == job.DocumentId && o.VersionNumber == job.VersionNumber && o.Format == job.Format);
+            if (existing is not null) { result.Add(existing); continue; }
+            job.Status = JobStatus.Queued;
+            job.Attempts = 0;
+            job.Worker = null;
+            job.StartedAtUtc = null;
+            job.FinishedAtUtc = null;
+            job.LeaseUntilUtc = null;
+            job.Message = null;
+            job.Revision++;
+            open.Add(job);
+            result.Add(job);
+            db.AuditEntries.Add(new AuditEntry
+            {
+                TimestampUtc = now, User = user, Action = "DeriveRetried", DocumentId = job.DocumentId,
+                Details = $"{job.Document!.Number} {job.Document.FileName} Version {job.VersionNumber}: {job.Format} erneut eingereiht",
+            });
+        }
+        await db.SaveChangesAsync(ct);
+        return result;
+    }
+
+    /// <summary>Gemeldete Worker, jeweils mit dem Auftrag, an dem sie gerade arbeiten.</summary>
+    public async Task<List<WorkerInfo>> WorkersAsync(CancellationToken ct)
+    {
+        var running = await db.Jobs.AsNoTracking().Include(j => j.Document)
+            .Where(j => j.Status == JobStatus.Running && j.Worker != null).ToListAsync(ct);
+        return workers.All().Select(w => w with
+        {
+            CurrentJob = running.Where(j => string.Equals(j.Worker, w.Name, StringComparison.OrdinalIgnoreCase))
+                .Select(j => $"{j.Document?.FileName} ({j.Format})").FirstOrDefault(),
+        }).ToList();
+    }
+
     // ------------------------------------------------------------------ Worker
 
     /// <summary>
@@ -180,6 +244,7 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
         // E7: HiCAD-Szenen erzeugt das HiCAD-Plugin, Inventor-Dateien der Worker (aeltere Worker fragen ohne Angabe)
         var cads = request.CadSystems is { Count: > 0 } c ? c.ToList() : [CadSystem.Inventor];
         var worker = string.IsNullOrWhiteSpace(request.Worker) ? user : request.Worker.Trim();
+        workers.Seen(worker, user, formats, cads, time.GetUtcNow().UtcDateTime);
         for (var attempt = 0; attempt < 5; attempt++)
         {
             var now = time.GetUtcNow().UtcDateTime;
@@ -340,11 +405,12 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
 
     // ------------------------------------------------------------------ Abfragen
 
-    public async Task<List<JobInfo>> JobsAsync(Guid? documentId, bool openOnly, int take, CancellationToken ct)
+    public async Task<List<JobInfo>> JobsAsync(Guid? documentId, bool openOnly, int take, CancellationToken ct, JobStatus? status = null)
     {
         var query = db.Jobs.AsNoTracking().Include(j => j.Document).AsQueryable();
         if (documentId is not null) query = query.Where(j => j.DocumentId == documentId);
         if (openOnly) query = query.Where(j => j.Status == JobStatus.Queued || j.Status == JobStatus.Running);
+        if (status is not null) query = query.Where(j => j.Status == status);
         var jobs = await query.OrderByDescending(j => j.CreatedAtUtc).Take(Math.Clamp(take, 1, 1000)).ToListAsync(ct);
         return jobs.Select(ToInfo).ToList();
     }

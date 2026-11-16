@@ -77,6 +77,7 @@ builder.Services.AddScoped<ExportService>();
 builder.Services.AddScoped<ProjectService>();
 builder.Services.AddScoped<FieldService>();
 builder.Services.AddScoped<BackupService>();
+builder.Services.AddSingleton<WorkerRegistry>();
 builder.Services.AddScoped<DerivativeService>();
 builder.Services.AddScoped<ArticleService>();
 builder.Services.AddScoped<StructureService>();

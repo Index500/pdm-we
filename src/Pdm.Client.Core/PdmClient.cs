@@ -371,8 +371,18 @@ public sealed class PdmClient(HttpClient http)
     public Task<IReadOnlyList<DerivativeInfo>> GetDerivativesAsync(Guid documentId, CancellationToken ct = default) =>
         GetAsync<IReadOnlyList<DerivativeInfo>>($"api/documents/{documentId}/derivatives", ct);
 
-    public Task<IReadOnlyList<JobInfo>> GetJobsAsync(Guid? documentId = null, bool openOnly = false, int take = 200, CancellationToken ct = default) =>
-        GetAsync<IReadOnlyList<JobInfo>>($"api/jobs?take={take}" + (documentId is null ? "" : "&documentId=" + documentId) + (openOnly ? "&open=true" : ""), ct);
+    public Task<IReadOnlyList<JobInfo>> GetJobsAsync(Guid? documentId = null, bool openOnly = false, int take = 200, CancellationToken ct = default,
+        JobStatus? status = null) =>
+        GetAsync<IReadOnlyList<JobInfo>>($"api/jobs?take={take}" + (documentId is null ? "" : "&documentId=" + documentId) + (openOnly ? "&open=true" : "")
+            + (status is null ? "" : "&status=" + status), ct);
+
+    /// <summary>Fehlgeschlagene oder abgebrochene Auftraege erneut einreihen.</summary>
+    public Task<IReadOnlyList<JobInfo>> RetryJobsAsync(IEnumerable<Guid> jobIds, CancellationToken ct = default) =>
+        PostAsync<IReadOnlyList<JobInfo>>("api/jobs/retry", new JobRetryRequest(jobIds.ToList()), ct);
+
+    /// <summary>Worker, die sich seit dem Serverstart gemeldet haben.</summary>
+    public Task<IReadOnlyList<WorkerInfo>> GetWorkersAsync(CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<WorkerInfo>>("api/workers", ct);
 
     /// <summary>Ausgangskorb der ERP-Uebergabe: offene und gescheiterte Eintraege.</summary>
     public Task<IReadOnlyList<ErpOutboxInfo>> GetErpOutboxAsync(bool includeDone = false, CancellationToken ct = default) =>

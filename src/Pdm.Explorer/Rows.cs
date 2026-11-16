@@ -60,6 +60,11 @@ public sealed record JobRow(JobInfo Info)
     public string TriggerText => Info.Trigger == JobTrigger.Release ? "bei Freigabe" : "manuell";
 
     public bool IsOpen => Info.Status is JobStatus.Queued or JobStatus.Running;
+
+    public bool IsFailed => Info.Status == JobStatus.Failed;
+
+    /// <summary>Laufzeit (vom Fenster beim Laden gesetzt).</summary>
+    public string DurationText { get; init; } = "";
 }
 
 /// <summary>Zeile der Artikelliste.</summary>

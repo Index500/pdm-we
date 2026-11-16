@@ -1267,7 +1267,7 @@ public sealed partial class MainViewModel : ObservableObject
     private bool HasDerivative() => SelectedDerivative is not null;
 
     [RelayCommand]
-    private void ShowJobs() => new JobsWindow(_client) { Owner = Application.Current.MainWindow }.Show();
+    private void ShowJobs() => new JobsWindow(_client, ShowDocument) { Owner = Application.Current.MainWindow }.Show();
 
     [RelayCommand]
     private void ShowErpOutbox() => new ErpOutboxWindow(_client) { Owner = Application.Current.MainWindow }.Show();

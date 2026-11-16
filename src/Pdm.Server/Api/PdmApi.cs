@@ -526,8 +526,16 @@ public static class PdmApi
 
         api.MapGet("/documents/{id:guid}/derivatives", (Guid id, DerivativeService svc, CancellationToken ct) => svc.DerivativesAsync(id, ct));
 
-        api.MapGet("/jobs", (Guid? documentId, bool? open, int? take, DerivativeService svc, CancellationToken ct) =>
-            svc.JobsAsync(documentId, open == true, take ?? 200, ct));
+        api.MapGet("/jobs", (Guid? documentId, bool? open, int? take, JobStatus? status, DerivativeService svc, CancellationToken ct) =>
+            svc.JobsAsync(documentId, open == true, take ?? 200, ct, status));
+
+        api.MapPost("/jobs/retry", async (JobRetryRequest req, DerivativeService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await users.RequireAsync(user, PdmRole.Designer | PdmRole.Reviewer, "Aufträge wiederholen", ct);
+            return (await svc.RetryAsync(req.JobIds, UserName(user), ct)).Select(DerivativeService.ToInfo).ToList();
+        });
+
+        api.MapGet("/workers", (DerivativeService svc, CancellationToken ct) => svc.WorkersAsync(ct));
 
         api.MapPost("/jobs/{id:guid}/cancel", async (Guid id, DerivativeService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
         {

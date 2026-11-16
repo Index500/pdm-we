@@ -247,4 +247,80 @@ public sealed class DerivativeTests
         Assert.Equal(JobStatus.Canceled, (await client.GetJobsAsync()).Single().Status);
         Assert.Null(await client.ClaimJobAsync("CAD-PC", [DerivativeFormat.Pdf]));
     }
+
+    [Fact]
+    public async Task Fehlgeschlagener_Auftrag_wird_mit_frischen_Versuchen_wiederholt()
+    {
+        using var server = new PdmTestServer(new Dictionary<string, string> { ["Pdm:Derivatives:MaxAttempts"] = "1" });
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var (drawing, asm, _) = await CheckInAsync(client, Set(ws));
+        await client.RequestDerivativesAsync([asm]);
+        var work = await client.ClaimJobAsync("CAD-PC", [DerivativeFormat.Step]);
+        await client.FailJobAsync(work!.JobId, new JobFailure("Lizenz nicht verfügbar", Retry: true));
+        var failed = (await client.GetJobsAsync(status: JobStatus.Failed)).Single();
+        Assert.Equal(1, failed.Attempts);
+
+        // fertige Auftraege sind nicht wiederholbar, ebenso wartende
+        var pdf = (await client.RequestDerivativesAsync([drawing], [DerivativeFormat.Pdf])).Single();
+        var ex = await Assert.ThrowsAsync<PdmClientException>(() => client.RetryJobsAsync([failed.Id, pdf.Id]));
+        Assert.Contains(ex.Problem.Details!, d => d.Contains("25031.idw"));
+
+        var retried = (await client.RetryJobsAsync([failed.Id])).Single();
+        Assert.Equal(failed.Id, retried.Id);
+        Assert.Equal(JobStatus.Queued, retried.Status);
+        Assert.Equal(0, retried.Attempts);
+        Assert.Null(retried.Message);
+        Assert.Null(retried.Worker);
+        Assert.Empty(await client.GetJobsAsync(status: JobStatus.Failed));
+
+        var again = await client.ClaimJobAsync("CAD-PC", [DerivativeFormat.Step]);
+        Assert.Equal(failed.Id, again!.JobId);
+        await CompleteAsync(client, again, "STEP");
+        Assert.Equal(JobStatus.Done, (await client.GetJobsAsync(documentId: asm)).Single().Status);
+    }
+
+    [Fact]
+    public async Task Wiederholen_legt_keinen_doppelten_Auftrag_an()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var (drawing, _, _) = await CheckInAsync(client, Set(ws));
+        var canceled = (await client.RequestDerivativesAsync([drawing], [DerivativeFormat.Pdf])).Single();
+        await client.CancelJobAsync(canceled.Id);
+        var fresh = (await client.RequestDerivativesAsync([drawing], [DerivativeFormat.Pdf])).Single();   // inzwischen neu angefordert
+
+        var result = (await client.RetryJobsAsync([canceled.Id])).Single();
+
+        Assert.Equal(fresh.Id, result.Id);
+        Assert.Equal("25031.idw", result.FileName);
+        Assert.Equal(JobStatus.Canceled, (await client.GetJobsAsync()).Single(j => j.Id == canceled.Id).Status);
+    }
+
+    [Fact]
+    public async Task Worker_erscheinen_mit_letzter_Meldung_und_aktuellem_Auftrag()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        Assert.Empty(await client.GetWorkersAsync());
+        var (_, asm, _) = await CheckInAsync(client, Set(ws));
+        await client.RequestDerivativesAsync([asm]);
+
+        Assert.Null(await client.ClaimJobAsync("HiCAD-CAD01", [DerivativeFormat.Pdf], cadSystems: [CadSystem.HiCad]));
+        var work = await client.ClaimJobAsync("CAD01", [DerivativeFormat.Step, DerivativeFormat.Pdf]);
+
+        var workers = await client.GetWorkersAsync();
+        Assert.Equal(["CAD01", "HiCAD-CAD01"], workers.Select(w => w.Name));
+        var inventor = workers[0];
+        Assert.Equal([CadSystem.Inventor], inventor.CadSystems);
+        Assert.Equal([DerivativeFormat.Step, DerivativeFormat.Pdf], inventor.Formats);
+        Assert.Equal("25031.iam (Step)", inventor.CurrentJob);
+        Assert.True(DateTime.UtcNow - inventor.LastSeenUtc < TimeSpan.FromMinutes(1));
+        Assert.Null(workers[1].CurrentJob);
+
+        await CompleteAsync(client, work!, "STEP");
+        Assert.Null((await client.GetWorkersAsync())[0].CurrentJob);
+    }
 }
