@@ -339,8 +339,12 @@ internal sealed class PdmPanel : UserControl
         _fields.Children.Clear();
         if (s is null)
         {
-            _title.Text = "Nicht verbunden";
-            _subtitle.Text = PdmHiCadPlugin.ConnectionText;
+            // HiCAD meldet "bereit" erst, wenn eine Szene offen ist (Praxistest 16.11.2026); bis dahin wartet das Plugin nur
+            var waiting = string.IsNullOrEmpty(PdmHiCadPlugin.ConnectionText);
+            _title.Text = waiting ? "Wartet auf HiCAD" : "Nicht verbunden";
+            _subtitle.Text = waiting
+                ? "Das PDM-Fenster verbindet sich, sobald eine Szene offen ist (Öffnen oder Neu)."
+                : PdmHiCadPlugin.ConnectionText;
             Pill("–", Muted, Bg);
         }
         else if (s.Problem is not null)
