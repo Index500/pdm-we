@@ -11,7 +11,7 @@ namespace Pdm.Server.Services;
 /// Dateien (gleicher Hash wie die letzte Version) erzeugen keine neue Version.
 /// </summary>
 public sealed class CheckInService(PdmDbContext db, NumberService numbers, ProjectService projects, ArticleService articles,
-    StructureService structure, ClassService classes, TimeProvider time,
+    StructureService structure, ClassService classes, ProjectAccess access, TimeProvider time,
     ILogger<CheckInService> log)
 {
     public const int MaxFilesPerCheckIn = 5000;
@@ -166,6 +166,11 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, Proje
             throw new PdmException(StatusCodes.Status409Conflict, PdmProblemCodes.NotEditable,
                 "Geänderte Dateien sind nicht in Arbeit. Für Änderungen an Freigegebenem zuerst einen neuen Index anlegen.", notEditable);
         }
+
+        // ---- 3b. Rechte je Projekt (Team, abgeschlossen): nur was neu entsteht oder eine neue Version bekommt - unveraenderte
+        // mitgeschickte Dateien (z. B. Teile aus einem anderen Auftrag) zaehlen nicht
+        await access.RequireAsync(resolved.Values.Where(r => (r.Created || r.NewVersion) && r.Doc.ProjectId is not null)
+            .Select(r => (r.Doc.ProjectId!.Value, $"{r.Doc.FolderPath}/{r.Doc.FileName}")), user, "Einchecken", ct);
 
         // ---- 4. Referenzen "wie gespeichert" für alle neuen Versionen
         foreach (var file in request.Files)

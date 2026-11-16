@@ -393,6 +393,8 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
             e.Property(x => x.CreatedBy).HasMaxLength(128);
             e.Property(x => x.Attributes).HasConversion(props, propsComparer);
+            e.Property(x => x.Team).HasMaxLength(2000);
+            e.Ignore(x => x.TeamList);
         });
 
         b.Entity<FieldDefinition>(e =>

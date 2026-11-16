@@ -364,6 +364,14 @@ public sealed class Project
     public DateTime CreatedAtUtc { get; set; }
 
     public string CreatedBy { get; set; } = "";
+
+    /// <summary>
+    /// Projektteam: Anmeldenamen, durch ";" getrennt. Leer = alle Konstrukteure duerfen aendern (wie vor den Teams). Sonst nur das Team
+    /// und der Admin; lesen duerfen alle, pruefen und freigeben bleibt bei der Rolle Pruefer.
+    /// </summary>
+    public string? Team { get; set; }
+
+    public IReadOnlyList<string> TeamList => (Team ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }
 
 /// <summary>Felddefinition mit Mapping auf Inventor-iProperties und HiCAD-Attribute.</summary>

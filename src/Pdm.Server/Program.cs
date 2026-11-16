@@ -72,6 +72,7 @@ builder.Services.AddScoped<RenameService>();
 builder.Services.AddScoped<CopyService>();
 builder.Services.AddScoped<SearchService>();
 builder.Services.AddScoped<PackageService>();
+builder.Services.AddScoped<ProjectAccess>();
 builder.Services.AddScoped<ProjectService>();
 builder.Services.AddScoped<FieldService>();
 builder.Services.AddScoped<BackupService>();

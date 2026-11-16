@@ -413,33 +413,28 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private Task NewProjectAsync()
+    private Task NewProjectAsync() => RunAsync("Neues Projekt ...", async () =>
     {
-        var dialog = new ProjectDialog(null) { Owner = Application.Current.MainWindow };
-        if (dialog.ShowDialog() != true) return Task.CompletedTask;
-        return RunAsync("Lege Projekt an ...", async () =>
-        {
-            var created = await _client.CreateProjectAsync(dialog.Result!);
-            await ReloadProjectsAsync(created.Id);
-            await SearchCoreAsync();
-            Status = $"Projekt {created.Number} angelegt" + (created.DocumentCount > 0 ? $", {created.DocumentCount} vorhandene Dokument(e) zugeordnet." : ".");
-        });
-    }
+        var dialog = new ProjectDialog(null, await _client.GetUsersAsync(), IsAdmin()) { Owner = Application.Current.MainWindow };
+        if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
+        var created = await _client.CreateProjectAsync(dialog.Result!);
+        await ReloadProjectsAsync(created.Id);
+        await SearchCoreAsync();
+        Status = $"Projekt {created.Number} angelegt" + (created.DocumentCount > 0 ? $", {created.DocumentCount} vorhandene Dokument(e) zugeordnet." : ".");
+    });
 
     [RelayCommand(CanExecute = nameof(CanEditProject))]
-    private Task EditProjectAsync()
+    private Task EditProjectAsync() => RunAsync("Projekt ...", async () =>
     {
         var project = SelectedProject!.Project!;
-        var dialog = new ProjectDialog(project) { Owner = Application.Current.MainWindow };
-        if (dialog.ShowDialog() != true) return Task.CompletedTask;
-        return RunAsync("Speichere Projekt ...", async () =>
-        {
-            var saved = await _client.UpdateProjectAsync(project.Id, dialog.Result!);
-            await ReloadProjectsAsync(saved.Id);
-            await LoadDetailAsync(Selected?.Summary);
-            Status = $"Projekt {saved.Number} gespeichert. Die Werte gelten für alle {saved.DocumentCount} Dokument(e).";
-        });
-    }
+        var dialog = new ProjectDialog(project, await _client.GetUsersAsync(), IsAdmin()) { Owner = Application.Current.MainWindow };
+        if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
+        var saved = await _client.UpdateProjectAsync(project.Id, dialog.Result!);
+        await ReloadProjectsAsync(saved.Id);
+        await LoadDetailAsync(Selected?.Summary);
+        Status = $"Projekt {saved.Number} gespeichert. Die Werte gelten für alle {saved.DocumentCount} Dokument(e)."
+                 + (saved.Team is { Count: > 0 } t ? $" Team: {string.Join(", ", t.Select(Texts.ShortUser))}." : "");
+    });
 
     private bool CanEditProject() => SelectedProject?.Project is not null;
 

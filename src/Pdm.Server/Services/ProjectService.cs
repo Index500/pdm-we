@@ -27,9 +27,11 @@ public sealed partial class ProjectService(PdmDbContext db, TimeProvider time)
         return m.Success ? m.Groups[1].Value.ToUpperInvariant() : null;
     }
 
-    public async Task<Project> CreateAsync(ProjectSaveRequest req, string user, CancellationToken ct)
+    public async Task<Project> CreateAsync(ProjectSaveRequest req, string user, CancellationToken ct, bool isAdmin = true)
     {
         var number = Validate(req);
+        var team = Team(req.Team);
+        if (team is { Length: > 0 } && !isAdmin) throw TeamForbidden();
         if (await db.Projects.AnyAsync(p => p.Number == number, ct))
         {
             throw new PdmException(StatusCodes.Status409Conflict, PdmProblemCodes.Duplicate, $"Projekt {number} existiert bereits.");
@@ -44,6 +46,7 @@ public sealed partial class ProjectService(PdmDbContext db, TimeProvider time)
             Status = req.Status,
             Attributes = Clean(req.Attributes),
             CreatedAtUtc = now,
+            Team = team is { Length: > 0 } ? team : null,
             CreatedBy = user,
         };
         db.Projects.Add(project);
@@ -55,7 +58,7 @@ public sealed partial class ProjectService(PdmDbContext db, TimeProvider time)
         return project;
     }
 
-    public async Task<Project> UpdateAsync(Guid id, ProjectSaveRequest req, string user, CancellationToken ct)
+    public async Task<Project> UpdateAsync(Guid id, ProjectSaveRequest req, string user, CancellationToken ct, bool isAdmin = true)
     {
         var number = Validate(req);
         var project = await db.Projects.FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw PdmException.NotFound("Projekt nicht gefunden.");
@@ -67,10 +70,24 @@ public sealed partial class ProjectService(PdmDbContext db, TimeProvider time)
         project.Customer = string.IsNullOrWhiteSpace(req.Customer) ? null : req.Customer.Trim();
         project.Status = req.Status;
         project.Attributes = Clean(req.Attributes);
-        db.AuditEntries.Add(new AuditEntry { TimestampUtc = time.GetUtcNow().UtcDateTime, User = user, Action = "ProjectUpdate", Details = $"Projekt {number} {project.Name}" });
+        var details = $"Projekt {number} {project.Name}";
+        if (Team(req.Team) is { } team && !string.Equals(team, project.Team ?? "", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!isAdmin) throw TeamForbidden();
+            details += $", Team: {(team.Length == 0 ? "alle" : team.Replace(";", ", "))}";
+            project.Team = team.Length == 0 ? null : team;
+        }
+        db.AuditEntries.Add(new AuditEntry { TimestampUtc = time.GetUtcNow().UtcDateTime, User = user, Action = "ProjectUpdate", Details = details });
         await db.SaveChangesAsync(ct);
         return project;
     }
+
+    /// <summary>Team normalisiert (";"-Liste, ohne Doppelte), null = nicht angegeben (unveraendert).</summary>
+    private static string? Team(IReadOnlyList<string>? team) =>
+        team is null ? null : string.Join(";", team.Select(t => t.Trim()).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));
+
+    private static PdmException TeamForbidden() =>
+        new(StatusCodes.Status403Forbidden, PdmProblemCodes.Forbidden, "Das Projektteam legt der Admin fest.");
 
     /// <summary>Projekt fuer einen Tresorordner (null, wenn keines passt).</summary>
     public async Task<Project?> FindForFolderAsync(string folderPath, Dictionary<string, Project?> cache, CancellationToken ct)
@@ -117,7 +134,7 @@ public sealed partial class ProjectService(PdmDbContext db, TimeProvider time)
                     .ToDictionary(v => v.Key.Trim(), v => v.Value.Trim());
 
     public static ProjectInfo ToInfo(Project p, int documentCount) =>
-        new(p.Id, p.Number, p.Name, p.Customer, p.Status, p.Attributes, documentCount, p.CreatedAtUtc, p.CreatedBy);
+        new(p.Id, p.Number, p.Name, p.Customer, p.Status, p.Attributes, documentCount, p.CreatedAtUtc, p.CreatedBy, p.TeamList);
 
     /// <summary>Datum fuer Felder im deutschen Format (Ortszeit des Servers).</summary>
     public static string FormatDate(DateTime utc) =>

@@ -222,14 +222,16 @@ public sealed record ProjectInfo(
     IReadOnlyDictionary<string, string> Attributes,
     int DocumentCount,
     DateTime CreatedAtUtc,
-    string CreatedBy);
+    string CreatedBy,
+    IReadOnlyList<string>? Team = null);
 
 public sealed record ProjectSaveRequest(
     string Number,
     string Name,
     string? Customer = null,
     ProjectStatus Status = ProjectStatus.Open,
-    IReadOnlyDictionary<string, string>? Attributes = null);
+    IReadOnlyDictionary<string, string>? Attributes = null,
+    IReadOnlyList<string>? Team = null);
 
 /// <summary>Auf welcher Ebene ein Feld gepflegt wird.</summary>
 public enum FieldLevel { Project, Document, Sheet }
@@ -662,7 +664,7 @@ public sealed record ServerInfo(string Product, string Version, int ApiLevel, st
 /// <summary>Stand der Schnittstelle. Wird erhoeht, wenn aeltere Arbeitsplaetze nicht mehr mit dem Server zusammenpassen.</summary>
 public static class PdmApiInfo
 {
-    public const int ApiLevel = 20;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11), 11: Arbeitsbereich, Hinweise (E13), 12: HiCAD-Plugin, Blattfelder (E7), 13: Indextabelle (Aenderungstext je Index), 14: HiCAD-Szenenteile als Artikel, 15: mehrstufige HiCAD-Stueckliste, 16: Papierkorb, 17: Umbenennen/Verschieben, 18: Kopieren, 19: erweiterte Suche, 20: Freigabepakete, 19: erweiterte Suche
+    public const int ApiLevel = 21;   // 2: Ableitungen (E4), 3: Artikel (E8), 4: Struktur (E9), 5: Beziehungen (E10), 6: Umlauf (E5), 7: Felder uebertragen (E6), 8: Index bei Zur Pruefung, 9: Rollen und Aufgaben (E12), 10: Klassen, Ansichten, Mappen (E11), 11: Arbeitsbereich, Hinweise (E13), 12: HiCAD-Plugin, Blattfelder (E7), 13: Indextabelle (Aenderungstext je Index), 14: HiCAD-Szenenteile als Artikel, 15: mehrstufige HiCAD-Stueckliste, 16: Papierkorb, 17: Umbenennen/Verschieben, 18: Kopieren, 19: erweiterte Suche, 20: Freigabepakete, 21: Projektteams, 19: erweiterte Suche
 }
 
 /// <summary>Fehlerantwort des Servers mit maschinenlesbarem Code.</summary>

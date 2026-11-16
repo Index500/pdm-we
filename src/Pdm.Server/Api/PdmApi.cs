@@ -141,9 +141,10 @@ public static class PdmApi
         // Felder (fest definierte Spalten) eines Dokuments
         api.MapGet("/documents/{id:guid}/fields", (Guid id, FieldService fields, CancellationToken ct) => fields.GetAsync(id, ct));
 
-        api.MapPut("/documents/{id:guid}/fields", async (Guid id, SetFieldsRequest req, FieldService fields, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        api.MapPut("/documents/{id:guid}/fields", async (Guid id, SetFieldsRequest req, FieldService fields, UserService users, ProjectAccess access, ClaimsPrincipal user, CancellationToken ct) =>
         {
             await users.RequireAsync(user, PdmRole.Designer, "Felder ändern", ct);
+            await access.RequireDocumentsAsync([id], UserName(user), "Felder ändern", ct);
             return await fields.SetAsync(id, req, UserName(user), ct);
         });
 
@@ -187,9 +188,10 @@ public static class PdmApi
             return await svc.SaveAsync(req, UserName(user), ct);
         });
 
-        api.MapPut("/documents/{id:guid}/class", async (Guid id, SetClassRequest req, ClassService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        api.MapPut("/documents/{id:guid}/class", async (Guid id, SetClassRequest req, ClassService svc, UserService users, ProjectAccess access, ClaimsPrincipal user, CancellationToken ct) =>
         {
             await users.RequireAsync(user, PdmRole.Designer, "Klasse ändern", ct);
+            await access.RequireDocumentsAsync([id], UserName(user), "Klasse ändern", ct);
             await svc.SetDocumentClassAsync(id, req.ClassId, UserName(user), ct);
             return Results.NoContent();
         });
@@ -256,15 +258,16 @@ public static class PdmApi
 
         api.MapPost("/projects", async (ProjectSaveRequest req, ProjectService svc, PdmDbContext db, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
         {
-            await users.RequireAsync(user, PdmRole.Designer, "Projekte anlegen", ct);
-            var p = await svc.CreateAsync(req, UserName(user), ct);
+            var me = await users.RequireAsync(user, PdmRole.Designer, "Projekte anlegen", ct);
+            var p = await svc.CreateAsync(req, UserName(user), ct, IsAdmin(me));
             return Results.Created($"/api/projects/{p.Id}", ProjectService.ToInfo(p, await db.Documents.CountAsync(d => d.ProjectId == p.Id, ct)));
         });
 
-        api.MapPut("/projects/{id:guid}", async (Guid id, ProjectSaveRequest req, ProjectService svc, PdmDbContext db, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        api.MapPut("/projects/{id:guid}", async (Guid id, ProjectSaveRequest req, ProjectService svc, PdmDbContext db, UserService users, ProjectAccess access, ClaimsPrincipal user, CancellationToken ct) =>
         {
-            await users.RequireAsync(user, PdmRole.Designer, "Projekte ändern", ct);
-            var p = await svc.UpdateAsync(id, req, UserName(user), ct);
+            var me = await users.RequireAsync(user, PdmRole.Designer, "Projekte ändern", ct);
+            await access.RequireAsync([(id, "Projektdaten")], UserName(user), "Projekt ändern", ct);
+            var p = await svc.UpdateAsync(id, req, UserName(user), ct, IsAdmin(me));
             return ProjectService.ToInfo(p, await db.Documents.CountAsync(d => d.ProjectId == id, ct));
         });
 
@@ -284,9 +287,10 @@ public static class PdmApi
             return await query.ToListAsync(ct);
         });
 
-        api.MapPost("/documents/{id:guid}/lock", async (Guid id, PdmDbContext db, UserService users, ClaimsPrincipal principal, TimeProvider time, CancellationToken ct) =>
+        api.MapPost("/documents/{id:guid}/lock", async (Guid id, PdmDbContext db, UserService users, ProjectAccess access, ClaimsPrincipal principal, TimeProvider time, CancellationToken ct) =>
         {
             await users.RequireAsync(principal, PdmRole.Designer, "Auschecken", ct);
+            await access.RequireDocumentsAsync([id], UserName(principal), "Auschecken", ct);
             var user = UserName(principal);
             var doc = await db.Documents.Include(d => d.Project).Include(d => d.Article).FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw PdmException.NotFound("Dokument nicht gefunden.");
             if (doc.LockedBy is not null && !string.Equals(doc.LockedBy, user, StringComparison.OrdinalIgnoreCase))
@@ -323,9 +327,11 @@ public static class PdmApi
         });
 
         // ---------------------------------------------------------------- Freigabe- und Änderungswesen
-        api.MapPost("/documents/lifecycle", async (LifecycleRequest req, LifecycleService svc, PdmDbContext db, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        api.MapPost("/documents/lifecycle", async (LifecycleRequest req, LifecycleService svc, PdmDbContext db, UserService users, ProjectAccess access, ClaimsPrincipal user, CancellationToken ct) =>
         {
             await users.RequireAsync(user, UserService.RoleFor(req.Action), Texts.Action(req.Action), ct);
+            // Pruefer-Aktionen (Freigeben, Zurueckweisen, Ungueltig) regelt allein die Rolle; Konstrukteurs-Aktionen auch das Projekt
+            if (UserService.RoleFor(req.Action) == PdmRole.Designer) await access.RequireDocumentsAsync(req.DocumentIds ?? [], UserName(user), Texts.Action(req.Action), ct);
             if (req.AssignTo is { Length: > 0 } assignTo)
             {
                 // Pruefer muss es geben und er muss die Rolle haben; gespeichert wird die Schreibweise aus der Benutzerliste
@@ -341,17 +347,19 @@ public static class PdmApi
         });
 
         // ---------------------------------------------------------------- Papierkorb
-        api.MapPost("/documents/delete", async (TrashRequest req, TrashService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        api.MapPost("/documents/delete", async (TrashRequest req, TrashService svc, UserService users, ProjectAccess access, ClaimsPrincipal user, CancellationToken ct) =>
         {
             await users.RequireAsync(user, PdmRole.Designer, "Löschen", ct);
+            await access.RequireDocumentsAsync(req.DocumentIds, UserName(user), "Löschen", ct);
             return new { Count = await svc.DeleteAsync(req.DocumentIds, UserName(user), ct) };
         });
 
         api.MapGet("/trash", (TrashService svc, CancellationToken ct) => svc.ListAsync(ct));
 
-        api.MapPost("/trash/restore", async (TrashRequest req, TrashService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        api.MapPost("/trash/restore", async (TrashRequest req, TrashService svc, UserService users, ProjectAccess access, ClaimsPrincipal user, CancellationToken ct) =>
         {
             await users.RequireAsync(user, PdmRole.Designer, "Wiederherstellen", ct);
+            await access.RequireDocumentsAsync(req.DocumentIds, UserName(user), "Wiederherstellen", ct);
             return new { Count = await svc.RestoreAsync(req.DocumentIds, UserName(user), ct) };
         });
 
@@ -362,9 +370,10 @@ public static class PdmApi
         });
 
         // ---------------------------------------------------------------- Umbenennen / Verschieben
-        api.MapPost("/documents/rename", async (RenameRequest req, RenameService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        api.MapPost("/documents/rename", async (RenameRequest req, RenameService svc, UserService users, ProjectAccess access, ClaimsPrincipal user, CancellationToken ct) =>
         {
             await users.RequireAsync(user, PdmRole.Designer, "Umbenennen", ct);
+            await access.RequireDocumentsAsync([req.DocumentId], UserName(user), "Umbenennen", ct);
             return await svc.RenameAsync(req, UserName(user), ct);
         });
 
@@ -376,9 +385,10 @@ public static class PdmApi
         // ---------------------------------------------------------------- Freigabepakete
         api.MapPost("/packages/plan", (PackagePlanRequest req, PackageService svc, CancellationToken ct) => svc.PlanAsync(req, ct));
 
-        api.MapPost("/packages", async (PackageCreateRequest req, PackageService svc, UserService users, ClaimsPrincipal user, CancellationToken ct) =>
+        api.MapPost("/packages", async (PackageCreateRequest req, PackageService svc, UserService users, ProjectAccess access, ClaimsPrincipal user, CancellationToken ct) =>
         {
             await users.RequireAsync(user, PdmRole.Designer, "Freigabepaket anlegen", ct);
+            await access.RequireDocumentsAsync(req.DocumentIds, UserName(user), "Freigabepaket anlegen", ct);
             if (req.AssignTo is { Length: > 0 } assignTo)
             {
                 var reviewer = (await users.ListAsync(ct)).FirstOrDefault(u => string.Equals(u.Login, assignTo.Trim(), StringComparison.OrdinalIgnoreCase));
@@ -589,4 +599,6 @@ public static class PdmApi
             : throw new PdmException(StatusCodes.Status401Unauthorized, "unauthenticated", "Nicht angemeldet.");
 
     private static DocumentSummary ToSummary(Document d) => ArticleService.ToDocumentSummary(d);
+
+    private static bool IsAdmin(PdmUser user) => user.Active && (user.Roles & PdmRole.Admin) != 0;
 }

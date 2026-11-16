@@ -16,6 +16,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <TextBlock Text="Projektnummer *" VerticalAlignment="Center" />
             <TextBox x:Name="NumberBox" Grid.Column="1" Margin="0,4"
@@ -32,6 +33,21 @@
             <TextBlock Grid.Row="4" Text="Ableitungen" VerticalAlignment="Center" />
             <CheckBox x:Name="ColorPdfBox" Grid.Row="4" Grid.Column="1" Margin="0,6" Content="PDFs farbig (sonst schwarz-weiß)"
                       ToolTip="Gilt für neu erzeugte PDFs dieses Projekts: HiCAD mit den Farben wie gezeichnet, Inventor ohne „Alle Farben als Schwarz“." />
+            <TextBlock Grid.Row="5" Text="Team" VerticalAlignment="Top" Margin="0,8,0,0" />
+            <StackPanel Grid.Row="5" Grid.Column="1" Margin="0,6,0,0">
+                <Border BorderBrush="{StaticResource Border}" BorderThickness="1" CornerRadius="4" Padding="6,4">
+                    <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl x:Name="TeamList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <CheckBox Content="{Binding Label}" IsChecked="{Binding Member}" Margin="0,2" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Border>
+                <TextBlock x:Name="TeamHint" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,4,0,0" />
+            </StackPanel>
         </Grid>
         <TextBlock Margin="0,14,0,0" Style="{StaticResource Hint}"
                    Text="Diese Werte werden einmal hier gepflegt und von allen Dokumenten des Projekts übernommen (Projektnummer, Kunde, Bezeichnung). Dokumente im Ordner „Nummer …“ werden automatisch zugeordnet." />

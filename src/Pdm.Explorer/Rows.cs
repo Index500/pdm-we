@@ -258,7 +258,7 @@ public sealed record ProjectItem(ProjectInfo? Project)
 {
     public string Title => Project is null ? "Alle Dokumente" : $"{Project.Number}  {Project.Name}";
 
-    public string Subtitle => Project is null ? "" : $"{Project.Customer}{(Project.Customer is null ? "" : " · ")}{Project.DocumentCount} Dok.{(Project.Status == ProjectStatus.Closed ? " · abgeschlossen" : "")}";
+    public string Subtitle => Project is null ? "" : $"{Project.Customer}{(Project.Customer is null ? "" : " · ")}{Project.DocumentCount} Dok.{(Project.Status == ProjectStatus.Closed ? " · abgeschlossen" : "")}{(Project.Team is { Count: > 0 } t ? " · Team: " + string.Join(", ", t.Select(Texts.ShortUser)) : "")}";
 }
 
 /// <summary>Feldzeile im Reiter "PDM-Felder": Vorgabe, Herkunft, Wert in der Datei, Uebereinstimmung.</summary>
