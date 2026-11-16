@@ -650,7 +650,10 @@ public sealed record JobWork(
     string TargetFileName,
     IReadOnlyList<WorkFile> Files,
     IReadOnlyList<WorkReference> References,
-    bool Color = false);
+    bool Color = false,
+    bool CopyToOrderFolder = true,
+    string? OrderSubfolder = null,
+    bool PdfFooter = true);
 
 public sealed record JobResult(string BlobHash, long Size, string FileName, string? Generator = null, string? Message = null);
 
@@ -828,6 +831,68 @@ public static class ProjectSettings
     public static bool IsColorPdf(IReadOnlyDictionary<string, string>? attributes) =>
         attributes is not null && attributes.TryGetValue(ColorPdf, out var v)
         && (string.Equals(v, "ja", StringComparison.OrdinalIgnoreCase) || string.Equals(v, "true", StringComparison.OrdinalIgnoreCase));
+
+    // ---- Konvertierungsoptionen je Projekt (Version 0.46.0, wie im HELiOS-Projektbaum). Fehlt ein Wert, gilt der Standard.
+
+    /// <summary>Formate, die bei Freigabe (und "Ableiten ▾ Standard") entstehen, z. B. "Pdf,Step". Fehlt = alle passenden.</summary>
+    public const string ReleaseFormatsKey = "PDM:AbleitungFormate";
+
+    /// <summary>"nein" = freigegebene Ableitungen nicht in den Auftragsordner kopieren (Standard: kopieren).</summary>
+    public const string OrderFolderCopyKey = "PDM:AblageAuftragsordner";
+
+    /// <summary>Unterordner im Auftragsordner fuer die Kopien, z. B. "08_Fertigung/{Format}". Fehlt = neben der Quelldatei.</summary>
+    public const string OrderSubfolderKey = "PDM:AblageUnterordner";
+
+    /// <summary>"nein" = keine PDM-Fusszeile auf PDFs (das ENTWURF-Wasserzeichen bleibt immer).</summary>
+    public const string PdfFooterKey = "PDM:PdfFusszeile";
+
+    private static bool IsNo(IReadOnlyDictionary<string, string>? a, string key) =>
+        a is not null && a.TryGetValue(key, out var v) && (string.Equals(v, "nein", StringComparison.OrdinalIgnoreCase) || string.Equals(v, "false", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Im Projekt eingeschaltete Formate; null = keine Einschraenkung.</summary>
+    public static ISet<DerivativeFormat>? ReleaseFormats(IReadOnlyDictionary<string, string>? attributes)
+    {
+        if (attributes is null || !attributes.TryGetValue(ReleaseFormatsKey, out var v)) return null;
+        var set = new HashSet<DerivativeFormat>();
+        foreach (var part in v.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (Enum.TryParse<DerivativeFormat>(part, true, out var f)) set.Add(f);
+        }
+        return set;
+    }
+
+    public static string FormatList(IEnumerable<DerivativeFormat> formats) => string.Join(",", formats.Distinct().OrderBy(f => f));
+
+    public static bool IsOrderFolderCopy(IReadOnlyDictionary<string, string>? attributes) => !IsNo(attributes, OrderFolderCopyKey);
+
+    public static bool IsPdfFooter(IReadOnlyDictionary<string, string>? attributes) => !IsNo(attributes, PdfFooterKey);
+
+    public static string? OrderSubfolder(IReadOnlyDictionary<string, string>? attributes) =>
+        attributes is not null && attributes.TryGetValue(OrderSubfolderKey, out var v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : null;
+
+    private static string ReplaceFormat(string s, string with) =>
+        System.Text.RegularExpressions.Regex.Replace(s, @"\{Format\}", with.Replace("$", "$$"), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>Fehler im Unterordner (absolut, "..", ungueltige Zeichen) oder null, wenn er passt.</summary>
+    public static string? CheckSubfolder(string? subfolder)
+    {
+        if (subfolder is null || string.IsNullOrWhiteSpace(subfolder)) return null;
+        var s = subfolder.Trim().Replace('\\', '/');
+        if (s.StartsWith("/", StringComparison.Ordinal) || s.IndexOf(':') >= 0)
+        {
+            return "Der Unterordner muss relativ zum Auftragsordner sein, z. B. 08_Fertigung oder Ableitungen/{Format}.";
+        }
+        var parts = s.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Any(p => p.Trim() == "." || p.Trim() == "..")) return "Der Unterordner darf nicht aus dem Auftragsordner hinausführen („..“).";
+        var bad = parts.SelectMany(p => ReplaceFormat(p, "")).Where(c => "<>\"|?*{}".IndexOf(c) >= 0 || c < ' ').ToList();
+        return bad.Count > 0 ? $"Ungültiges Zeichen im Unterordner: {bad[0]}" : null;
+    }
+
+    /// <summary>Unterordner fuer ein Format ("{Format}" -> "PDF"), mit "/" getrennt; null = neben der Quelldatei.</summary>
+    public static string? ResolveSubfolder(string? subfolder, DerivativeFormat format) =>
+        subfolder is null || string.IsNullOrWhiteSpace(subfolder) ? null
+            : string.Join("/", ReplaceFormat(subfolder.Trim().Replace('\\', '/'), format.ToString().ToUpperInvariant())
+                .Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim()));
 }
 
 // ------------------------------------------------------------------ ERP-Uebergabe

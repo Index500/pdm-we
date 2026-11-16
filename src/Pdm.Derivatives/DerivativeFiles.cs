@@ -42,7 +42,7 @@ public static class DerivativeFiles
     /// angenommen hat - sonst hinterlaesst ein gescheiterter Abschluss Dateien im Auftragsordner.
     /// </summary>
     public static string OrderFolderNote(JobWork work, IEnumerable<string> workspaces) =>
-        FindOrderFolder(workspaces, work.FolderPath) is { } dir
+        TargetFolder(work, workspaces) is { } dir
             ? "Kopie in den Auftragsordner: " + dir
             : $"Kein Arbeitsbereich mit dem Ordner {work.FolderPath} eingerichtet - keine Kopie in den Auftragsordner.";
 
@@ -53,12 +53,13 @@ public static class DerivativeFiles
     public static IReadOnlyList<string> CopyToOrderFolder(JobWork work, IReadOnlyList<string> files, IEnumerable<string> workspaces)
     {
         var notes = new List<string>();
-        var dir = FindOrderFolder(workspaces, work.FolderPath);
+        var dir = TargetFolder(work, workspaces);
         if (dir is null)
         {
             notes.Add($"Kein Arbeitsbereich mit dem Ordner {work.FolderPath} eingerichtet - keine Kopie in den Auftragsordner.");
             return notes;
         }
+        Directory.CreateDirectory(dir);   // Unterordner aus den Projekteinstellungen gibt es beim ersten Mal noch nicht
         var baseName = Path.GetFileNameWithoutExtension(work.FileName);
         var ext = Path.GetExtension(work.TargetFileName);
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
@@ -124,6 +125,20 @@ public static class DerivativeFiles
             }
         }
         return null;
+    }
+
+    /// <summary>
+    /// Ziel der Kopie: ohne Projekteinstellung neben der Quelldatei, sonst der Unterordner ("08_Fertigung/PDF") im
+    /// Auftragsordner (erster Teil des Ordnerpfads). Null, wenn der Auftragsordner auf diesem Rechner nicht eingerichtet ist.
+    /// </summary>
+    public static string? TargetFolder(JobWork work, IEnumerable<string> workspaces)
+    {
+        if (string.IsNullOrWhiteSpace(work.OrderSubfolder)) return FindOrderFolder(workspaces, work.FolderPath);
+        var orderFolder = work.FolderPath.Replace('\\', '/').Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        if (orderFolder is null || FindOrderFolder(workspaces, orderFolder) is not { } root) return null;
+        var parts = work.OrderSubfolder!.Replace('\\', '/').Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Any(p => p.Trim() == "..")) return null;   // der Server laesst das nicht zu; doppelt haelt besser
+        return Path.Combine(new[] { root }.Concat(parts.Select(p => p.Trim())).ToArray());
     }
 
     public static void TryDelete(string folder)

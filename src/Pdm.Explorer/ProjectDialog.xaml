@@ -1,7 +1,7 @@
 <Window x:Class="Pdm.Explorer.ProjectDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Projekt" Width="460" SizeToContent="Height" ResizeMode="NoResize"
+        Title="Projekt" Width="600" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Style="{StaticResource AppWindow}">
     <StackPanel Margin="22">
         <TextBlock x:Name="Heading" FontFamily="{StaticResource DisplayFont}" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,14" />
@@ -30,9 +30,28 @@
                 <ComboBoxItem Content="Offen" />
                 <ComboBoxItem Content="Abgeschlossen" />
             </ComboBox>
-            <TextBlock Grid.Row="4" Text="Ableitungen" VerticalAlignment="Center" />
-            <CheckBox x:Name="ColorPdfBox" Grid.Row="4" Grid.Column="1" Margin="0,6" Content="PDFs farbig (sonst schwarz-weiß)"
-                      ToolTip="Gilt für neu erzeugte PDFs dieses Projekts: HiCAD mit den Farben wie gezeichnet, Inventor ohne „Alle Farben als Schwarz“." />
+            <TextBlock Grid.Row="4" Text="Ableitungen" VerticalAlignment="Top" Margin="0,8,0,0" />
+            <StackPanel Grid.Row="4" Grid.Column="1" Margin="0,6,0,4">
+                <TextBlock Text="Bei Freigabe automatisch erzeugen:" Margin="0,0,0,2" />
+                <WrapPanel Margin="0,0,0,4" ToolTip="Gilt bei Freigabe und für „Ableiten ▾ Standard“. Ein Format gezielt anfordern geht immer.">
+                    <CheckBox x:Name="FormatPdf" Content="PDF" Margin="0,2,14,2" />
+                    <CheckBox x:Name="FormatDwg" Content="DWG" Margin="0,2,14,2" />
+                    <CheckBox x:Name="FormatStep" Content="STEP" Margin="0,2,14,2" />
+                    <CheckBox x:Name="FormatDxf" Content="DXF (Blech)" Margin="0,2,0,2" />
+                </WrapPanel>
+                <CheckBox x:Name="ColorPdfBox" Margin="0,3" Content="PDFs farbig (sonst schwarz-weiß)"
+                          ToolTip="Gilt für neu erzeugte PDFs dieses Projekts: HiCAD mit den Farben wie gezeichnet, Inventor ohne „Alle Farben als Schwarz“." />
+                <CheckBox x:Name="FooterBox" Margin="0,3" Content="PDF-Fußzeile mit Nummer, Version und Index"
+                          ToolTip="Ohne Haken bleiben die PDFs ohne PDM-Fußzeile. Entwürfe tragen trotzdem immer das Wasserzeichen ENTWURF." />
+                <CheckBox x:Name="CopyBox" Margin="0,3" Content="Freigegebene Ableitungen in den Auftragsordner kopieren"
+                          ToolTip="Zusätzlich zur Ablage im PDM. Ältere Indexstände wandern dort nach „Veraltet“." />
+                <DockPanel Margin="20,2,0,0" IsEnabled="{Binding IsChecked, ElementName=CopyBox}">
+                    <TextBlock Text="Unterordner" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBox x:Name="SubfolderBox" ToolTip="Leer = neben der Quelldatei. Sonst relativ zum Auftragsordner, z. B. 08_Fertigung oder Ableitungen/{Format} (wird zu PDF, DWG, STEP, DXF)." />
+                </DockPanel>
+                <TextBlock x:Name="SubfolderHint" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="20,2,0,0"
+                           Text="Leer = neben der Quelldatei. {Format} wird zu PDF, DWG, STEP oder DXF." />
+            </StackPanel>
             <TextBlock Grid.Row="5" Text="Team" VerticalAlignment="Top" Margin="0,8,0,0" />
             <StackPanel Grid.Row="5" Grid.Column="1" Margin="0,6,0,0">
                 <Border BorderBrush="{StaticResource Border}" BorderThickness="1" CornerRadius="4" Padding="6,4">

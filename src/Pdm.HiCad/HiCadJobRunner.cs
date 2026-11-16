@@ -76,7 +76,7 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
             var hash = FileHash.Sha256(result);
             var size = new FileInfo(result).Length;
             if ((await client.GetMissingBlobsAsync(new[] { hash })).Count > 0) await client.UploadBlobAsync(hash, result);
-            var copy = work.Released && ClientSettings.CopyToOrderFolder();
+            var copy = work.Released && ClientSettings.CopyToOrderFolder() && work.CopyToOrderFolder;
             if (copy) notes.Add(DerivativeFiles.OrderFolderNote(work, ClientSettings.WorkspaceRoots()));
             await client.CompleteJobAsync(work.JobId, new JobResult(hash, size, Path.GetFileName(result), "HiCAD " + HiCadVersion(),
                 notes.Count == 0 ? null : string.Join(Environment.NewLine, notes)));
@@ -287,7 +287,7 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
             pdfs.Add(pdf);
         }
         var pages = DerivativeFiles.MergePdfs(pdfs, output);
-        var footer = PdfStamp.Footer(work.DocumentNumber, work.FileName, work.Released, work.Revision, work.Version, work.ReleasedAtUtc, work.ReleasedBy, DateTime.Now);
+        var footer = !work.PdfFooter ? null : PdfStamp.Footer(work.DocumentNumber, work.FileName, work.Released, work.Revision, work.Version, work.ReleasedAtUtc, work.ReleasedBy, DateTime.Now);
         PdfStamp.Apply(output, footer, draft: !work.Released);
         notes.Add($"PDF: {pages} Seite(n) über die AutoCAD-Kernkonsole ({Path.GetFileName(Path.GetDirectoryName(acc))}, {(style == "." ? "farbig" : style)}).");
         return output;

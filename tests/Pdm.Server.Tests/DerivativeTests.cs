@@ -154,6 +154,64 @@ public sealed class DerivativeTests
     }
 
     [Fact]
+    public async Task Projekt_bestimmt_die_Formate_bei_Freigabe()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        await client.CreateProjectAsync(new ProjectSaveRequest("25031", "Hubjoch", "Autohaus",
+            Attributes: new Dictionary<string, string> { [ProjectSettings.ReleaseFormatsKey] = "Pdf,Dxf" }));
+        var (drawing, asm, part) = await CheckInAsync(client, Set(ws));
+
+        await ReleaseAsync(client, drawing, asm, part);
+
+        var jobs = await client.GetJobsAsync();
+        Assert.Equal([DerivativeFormat.Pdf], jobs.Where(j => j.DocumentId == drawing).Select(j => j.Format));   // kein DWG
+        Assert.DoesNotContain(jobs, j => j.DocumentId == asm);                                                   // kein STEP
+        Assert.Equal([DerivativeFormat.Dxf], jobs.Where(j => j.DocumentId == part).Select(j => j.Format));
+
+        // "Standard" fuer die Baugruppe: im Projekt nichts eingeschaltet; gezielt STEP geht trotzdem
+        var ex = await Assert.ThrowsAsync<PdmClientException>(() => client.RequestDerivativesAsync([asm]));
+        Assert.Contains(ex.Problem.Details!, d => d.Contains("im Projekt"));
+        Assert.Equal(DerivativeFormat.Step, (await client.RequestDerivativesAsync([asm], [DerivativeFormat.Step])).Single().Format);
+    }
+
+    [Fact]
+    public async Task Projekt_bestimmt_Ablage_und_Fusszeile_des_Workers()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var project = await client.CreateProjectAsync(new ProjectSaveRequest("25031", "Hubjoch", "Autohaus"));
+        var (drawing, _, _) = await CheckInAsync(client, Set(ws));
+
+        await client.RequestDerivativesAsync([drawing], [DerivativeFormat.Pdf]);
+        var standard = await client.ClaimJobAsync("CAD-PC", [DerivativeFormat.Pdf]);
+        Assert.True(standard!.CopyToOrderFolder);
+        Assert.Null(standard.OrderSubfolder);
+        Assert.True(standard.PdfFooter);
+        await CompleteAsync(client, standard, "PDF");
+
+        // unzulaessiger Unterordner wird abgelehnt
+        var bad = await Assert.ThrowsAsync<PdmClientException>(() => client.UpdateProjectAsync(project.Id, new ProjectSaveRequest("25031", "Hubjoch", "Autohaus",
+            Attributes: new Dictionary<string, string> { [ProjectSettings.OrderSubfolderKey] = "../Fremd" })));
+        Assert.Contains(bad.Problem.Details!, d => d.StartsWith("Ablage:"));
+
+        await client.UpdateProjectAsync(project.Id, new ProjectSaveRequest("25031", "Hubjoch", "Autohaus",
+            Attributes: new Dictionary<string, string>
+            {
+                [ProjectSettings.OrderSubfolderKey] = "08_Fertigung\\{Format}",
+                [ProjectSettings.PdfFooterKey] = "nein",
+                [ProjectSettings.OrderFolderCopyKey] = "nein",
+            }));
+        await client.RequestDerivativesAsync([drawing], [DerivativeFormat.Dwg]);
+        var work = await client.ClaimJobAsync("CAD-PC", [DerivativeFormat.Dwg]);
+        Assert.False(work!.CopyToOrderFolder);
+        Assert.Equal("08_Fertigung/DWG", work.OrderSubfolder);
+        Assert.False(work.PdfFooter);
+    }
+
+    [Fact]
     public async Task Langer_Hinweis_wird_gekuerzt()
     {
         // Probelauf 14.11.2026: DXF-Hinweis mit allen Dateien > 4000 Zeichen -> PostgreSQL lehnte den Abschluss ab (HTTP 500)

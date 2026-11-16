@@ -57,6 +57,20 @@ public sealed class WorkerTests : IDisposable
     }
 
     [Fact]
+    public void Ohne_Fusszeile_bleibt_nur_das_Entwurf_Wasserzeichen()
+    {
+        // TwoPagePdf schreibt immer dieselbe Datei: Groesse jeweils direkt nach dem Stempeln messen
+        var plain = TwoPagePdf();
+        Assert.Equal(2, PdfStamp.Apply(plain, null, draft: false));
+        var plainSize = new FileInfo(plain).Length;
+        using (var check = PdfReader.Open(plain, PdfDocumentOpenMode.Import)) Assert.Equal(2, check.PageCount);
+
+        var draft = TwoPagePdf();
+        Assert.Equal(2, PdfStamp.Apply(draft, null, draft: true));
+        Assert.True(new FileInfo(draft).Length > plainSize);    // Wasserzeichen kommt dazu
+    }
+
+    [Fact]
     public void Referenz_wird_ueber_Dateiname_und_Ordner_zugeordnet()
     {
         string[] candidates =

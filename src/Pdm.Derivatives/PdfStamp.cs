@@ -28,7 +28,8 @@ public static class PdfStamp
     public static string? WithoutDomain(string? user) => user?.Substring(user.LastIndexOf('\\') + 1);
 
     /// <summary>Stempelt die PDF-Datei an Ort und Stelle; liefert die Anzahl der Seiten.</summary>
-    public static int Apply(string pdfPath, string footer, bool draft)
+    /// <param name="footer">Fusszeile; null = keine (Projekteinstellung). Das ENTWURF-Wasserzeichen haengt nur an <paramref name="draft"/>.</param>
+    public static int Apply(string pdfPath, string? footer, bool draft)
     {
         using var document = PdfReader.Open(pdfPath, PdfDocumentOpenMode.Modify);
         var footerFont = new XFont("Arial", 7, XFontStyleEx.Regular);
@@ -42,10 +43,13 @@ public static class PdfStamp
             var (w, h) = Upright(gfx, page);
 
             // Fusszeile unten links, mit weissem Hintergrund (lesbar auch ueber Zeichnungslinien)
-            var size = gfx.MeasureString(footer, footerFont);
-            var box = new XRect(14, h - 14 - size.Height, size.Width + 6, size.Height + 2);
-            gfx.DrawRectangle(XBrushes.White, box);
-            gfx.DrawString(footer, footerFont, footerBrush, new XRect(box.X + 3, box.Y + 1, size.Width, size.Height), XStringFormats.TopLeft);
+            if (footer is not null)
+            {
+                var size = gfx.MeasureString(footer, footerFont);
+                var box = new XRect(14, h - 14 - size.Height, size.Width + 6, size.Height + 2);
+                gfx.DrawRectangle(XBrushes.White, box);
+                gfx.DrawString(footer, footerFont, footerBrush, new XRect(box.X + 3, box.Y + 1, size.Width, size.Height), XStringFormats.TopLeft);
+            }
 
             if (draft)
             {

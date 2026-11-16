@@ -93,6 +93,32 @@ public sealed class FlatPatternTests
     }
 
     [Fact]
+    public void Unterordner_aus_dem_Projekt_liegt_im_Auftragsordner()
+    {
+        // Arbeitsbereich "Aufträge", Auftragsordner eine Ebene tiefer (2025\26099 - Test), Unterordner gibt es noch nicht
+        var root = Path.Combine(Path.GetTempPath(), "pdm-test-" + Guid.NewGuid().ToString("N"));
+        var order = Path.Combine(root, "2025", "26099 - Test");
+        var job = Path.Combine(root, "job");
+        Directory.CreateDirectory(Path.Combine(order, "06_Zeichnungen"));
+        Directory.CreateDirectory(job);
+        try
+        {
+            var pdf = Path.Combine(job, "Szene_rev.001.pdf"); File.WriteAllText(pdf, "P");
+            var work = new Pdm.Contracts.JobWork(Guid.NewGuid(), Pdm.Contracts.DerivativeFormat.Pdf, Guid.NewGuid(), "D000001", "26099 - Test/06_Zeichnungen",
+                "Szene.SZA", 3, "001", true, null, null, "Szene_rev.001.pdf", [], [], OrderSubfolder: "08_Fertigung/PDF");
+            var target = Path.Combine(order, "08_Fertigung", "PDF");
+
+            Assert.Equal("Kopie in den Auftragsordner: " + target, DerivativeFiles.OrderFolderNote(work, [root]));
+            DerivativeFiles.CopyToOrderFolder(work, [pdf], [root]);
+
+            Assert.True(File.Exists(Path.Combine(target, "Szene_rev.001.pdf")));
+            Assert.Empty(Directory.GetFiles(Path.Combine(order, "06_Zeichnungen")));     // nicht neben die Quelldatei
+            Assert.Null(DerivativeFiles.TargetFolder(work with { OrderSubfolder = "../Fremd" }, [root]));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void Viele_Kopien_werden_eine_Zeile()
     {
         var few = new[] { @"Kopie im Auftragsordner: C:\A\x.pdf", @"Kopie im Auftragsordner: C:\A\x.stp" };

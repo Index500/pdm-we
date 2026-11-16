@@ -72,7 +72,7 @@ public sealed class JobProcessor(PdmClient client, WorkerSettings settings, Inve
             }
             if (work.Format == DerivativeFormat.Pdf)
             {
-                var footer = PdfStamp.Footer(work.DocumentNumber, work.FileName, work.Released, work.Revision, work.Version, work.ReleasedAtUtc, work.ReleasedBy, DateTime.Now);
+                var footer = !work.PdfFooter ? null : PdfStamp.Footer(work.DocumentNumber, work.FileName, work.Released, work.Revision, work.Version, work.ReleasedAtUtc, work.ReleasedBy, DateTime.Now);
                 var pages = PdfStamp.Apply(output, footer, draft: !work.Released);
                 log($"  PDF gestempelt ({pages} Seiten{(work.Released ? "" : ", ENTWURF")})");
             }
@@ -91,7 +91,7 @@ public sealed class JobProcessor(PdmClient client, WorkerSettings settings, Inve
             {
                 await client.UploadBlobAsync(hash, result, ct).ConfigureAwait(false);
             }
-            var copy = work.Released && settings.CopyToOrderFolder;
+            var copy = work.Released && settings.CopyToOrderFolder && work.CopyToOrderFolder;   // Arbeitsplatz und Projekt muessen beide wollen
             if (copy) notes.Add(DerivativeFiles.OrderFolderNote(work, settings.Workspaces));
             await client.CompleteJobAsync(work.JobId, new JobResult(hash, size, Path.GetFileName(result), inventor.Version,
                 notes.Count == 0 ? null : string.Join(Environment.NewLine, notes)), ct).ConfigureAwait(false);

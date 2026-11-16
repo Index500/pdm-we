@@ -87,14 +87,21 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
         var docs = await db.Documents.Where(d => ids.Contains(d.Id)).ToListAsync(ct);
         if (docs.Count != ids.Count) throw PdmException.NotFound("Dokument nicht gefunden.");
         var latest = await LatestVersionsAsync(docs, ct);
+        var settings = await ProjectAttributesAsync(docs, ct);
 
         var problems = new List<string>();
         var wanted = new List<(Document Doc, DocumentVersion Version, DerivativeFormat Format)>();
         foreach (var doc in docs)
         {
             if (!latest.TryGetValue(doc.Id, out var v)) { problems.Add($"{doc.FileName}: keine Version eingecheckt."); continue; }
-            var formats = request.Formats is { Count: > 0 } f ? f.Distinct().ToList() : DefaultFormats(doc, v).ToList();
-            if (formats.Count == 0) problems.Add($"{doc.FileName}: keine Ableitung für {Texts.Kind(doc.Kind)} vorgesehen.");
+            // ausdrueckliche Formate gelten immer; "Standard" richtet sich nach den Einstellungen des Projekts
+            var formats = request.Formats is { Count: > 0 } f ? f.Distinct().ToList() : ProjectFormats(doc, v, settings).ToList();
+            if (formats.Count == 0)
+            {
+                problems.Add(DefaultFormats(doc, v).Count == 0
+                    ? $"{doc.FileName}: keine Ableitung für {Texts.Kind(doc.Kind)} vorgesehen."
+                    : $"{doc.FileName}: im Projekt sind keine Standard-Ableitungen für {Texts.Kind(doc.Kind)} eingeschaltet. Ein Format gezielt wählen geht trotzdem.");
+            }
             foreach (var format in formats)
             {
                 if (NotApplicable(doc, v, format) is { } why) problems.Add(why);
@@ -115,11 +122,28 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
     public async Task EnqueueForReleaseAsync(IEnumerable<Document> docs, IReadOnlyDictionary<Guid, DocumentVersion> versions, string user, CancellationToken ct)
     {
         if (!options.Value.OnRelease) return;
-        var wanted = docs.Where(d => d.CadSystem is CadSystem.Inventor or CadSystem.HiCad && versions.ContainsKey(d.Id))
-            .SelectMany(d => DefaultFormats(d, versions[d.Id]).Select(f => (d, versions[d.Id], f)))
+        var candidates = docs.Where(d => d.CadSystem is CadSystem.Inventor or CadSystem.HiCad && versions.ContainsKey(d.Id)).ToList();
+        var settings = await ProjectAttributesAsync(candidates, ct);
+        var wanted = candidates
+            .SelectMany(d => ProjectFormats(d, versions[d.Id], settings).Select(f => (d, versions[d.Id], f)))
             .ToList();
         var jobs = await AddJobsAsync(wanted, JobTrigger.Release, user, ct);
         if (jobs.Count > 0) log.LogInformation("Freigabe: {Count} Ableitungsaufträge angelegt", jobs.Count);
+    }
+
+    /// <summary>Projektattribute je Projekt-Id der Dokumente (fuer die Konvertierungsoptionen).</summary>
+    private async Task<Dictionary<Guid, Dictionary<string, string>>> ProjectAttributesAsync(IEnumerable<Document> docs, CancellationToken ct)
+    {
+        var ids = docs.Where(d => d.ProjectId is not null).Select(d => d.ProjectId!.Value).Distinct().ToList();
+        if (ids.Count == 0) return [];
+        return await db.Projects.AsNoTracking().Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Attributes, ct);
+    }
+
+    /// <summary>Standardformate des Dokuments, eingeschraenkt auf die im Projekt eingeschalteten.</summary>
+    private static IEnumerable<DerivativeFormat> ProjectFormats(Document doc, DocumentVersion v, Dictionary<Guid, Dictionary<string, string>> settings)
+    {
+        var allowed = doc.ProjectId is { } p && settings.TryGetValue(p, out var a) ? ProjectSettings.ReleaseFormats(a) : null;
+        return DefaultFormats(doc, v).Where(f => allowed is null || allowed.Contains(f));
     }
 
     private async Task<List<Job>> AddJobsAsync(List<(Document Doc, DocumentVersion Version, DerivativeFormat Format)> wanted, JobTrigger trigger, string user, CancellationToken ct)
@@ -335,7 +359,10 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
         return new JobWork(job.Id, job.Format, doc.Id, doc.Number, doc.FolderPath, doc.FileName, root.VersionNumber, revision, released,
             released ? doc.ReleasedAtUtc : null, released ? doc.ReleasedBy : null,
             TargetFileName(doc.FileName, job.Format, released, revision, root.VersionNumber), files, references,
-            ProjectSettings.IsColorPdf(doc.Project?.Attributes));
+            ProjectSettings.IsColorPdf(doc.Project?.Attributes),
+            ProjectSettings.IsOrderFolderCopy(doc.Project?.Attributes),
+            ProjectSettings.ResolveSubfolder(ProjectSettings.OrderSubfolder(doc.Project?.Attributes), job.Format),
+            ProjectSettings.IsPdfFooter(doc.Project?.Attributes));
     }
 
     public async Task<Derivative> CompleteAsync(Guid jobId, JobResult result, string user, CancellationToken ct)

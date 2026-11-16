@@ -32,6 +32,11 @@ public partial class ProjectDialog : Window
         CustomerBox.Text = existing?.Customer ?? "";
         StatusBox.SelectedIndex = existing?.Status == ProjectStatus.Closed ? 1 : 0;
         ColorPdfBox.IsChecked = ProjectSettings.IsColorPdf(existing?.Attributes);
+        var formats = ProjectSettings.ReleaseFormats(existing?.Attributes);
+        foreach (var (box, format) in FormatBoxes()) box.IsChecked = formats is null || formats.Contains(format);
+        FooterBox.IsChecked = ProjectSettings.IsPdfFooter(existing?.Attributes);
+        CopyBox.IsChecked = ProjectSettings.IsOrderFolderCopy(existing?.Attributes);
+        SubfolderBox.Text = ProjectSettings.OrderSubfolder(existing?.Attributes) ?? "";
 
         var team = existing?.Team ?? [];
         _team = users.Where(u => u.Active && u.Has(PdmRole.Designer) || team.Contains(u.Login, StringComparer.OrdinalIgnoreCase))
@@ -52,6 +57,12 @@ public partial class ProjectDialog : Window
             MessageBox.Show(this, "Projektnummer und Projektbezeichnung sind Pflichtfelder.", "Projekt", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
+        if (ProjectSettings.CheckSubfolder(SubfolderBox.Text) is { } problem)
+        {
+            MessageBox.Show(this, problem, "Projekt", MessageBoxButton.OK, MessageBoxImage.Information);
+            SubfolderBox.Focus();
+            return;
+        }
         Result = new ProjectSaveRequest(
             NumberBox.Text.Trim(),
             NameBox.Text.Trim(),
@@ -62,12 +73,24 @@ public partial class ProjectDialog : Window
         DialogResult = true;
     }
 
-    /// <summary>Vorhandene Projektattribute mit der Einstellung „PDFs farbig“.</summary>
+    private (System.Windows.Controls.CheckBox Box, DerivativeFormat Format)[] FormatBoxes() =>
+        [(FormatPdf, DerivativeFormat.Pdf), (FormatDwg, DerivativeFormat.Dwg), (FormatStep, DerivativeFormat.Step), (FormatDxf, DerivativeFormat.Dxf)];
+
+    /// <summary>Vorhandene Projektattribute mit den Ableitungs-Einstellungen; Standardwerte werden nicht gespeichert.</summary>
     private Dictionary<string, string> Attributes()
     {
         var attributes = _existing?.Attributes is { } a ? new Dictionary<string, string>(a) : new Dictionary<string, string>();
-        if (ColorPdfBox.IsChecked == true) attributes[ProjectSettings.ColorPdf] = "ja";
-        else attributes.Remove(ProjectSettings.ColorPdf);
+        void Set(string key, string? value)
+        {
+            if (value is null) attributes.Remove(key);
+            else attributes[key] = value;
+        }
+        Set(ProjectSettings.ColorPdf, ColorPdfBox.IsChecked == true ? "ja" : null);
+        var formats = FormatBoxes().Where(f => f.Box.IsChecked == true).Select(f => f.Format).ToList();
+        Set(ProjectSettings.ReleaseFormatsKey, formats.Count == 4 ? null : ProjectSettings.FormatList(formats));
+        Set(ProjectSettings.PdfFooterKey, FooterBox.IsChecked == true ? null : "nein");
+        Set(ProjectSettings.OrderFolderCopyKey, CopyBox.IsChecked == true ? null : "nein");
+        Set(ProjectSettings.OrderSubfolderKey, string.IsNullOrWhiteSpace(SubfolderBox.Text) ? null : SubfolderBox.Text.Trim());
         return attributes;
     }
 }

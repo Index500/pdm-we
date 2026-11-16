@@ -123,6 +123,7 @@ public sealed partial class ProjectService(PdmDbContext db, TimeProvider time)
         var errors = new List<string>();
         if (!NumberPattern().IsMatch(number)) errors.Add("Projektnummer: 1–32 Zeichen, Buchstaben/Ziffern/'-'/'_', z. B. 25031.");
         if (string.IsNullOrWhiteSpace(req.Name)) errors.Add("Projektbezeichnung fehlt.");
+        if (ProjectSettings.CheckSubfolder(ProjectSettings.OrderSubfolder(req.Attributes)) is { } subfolder) errors.Add("Ablage: " + subfolder);
         if (errors.Count > 0) throw PdmException.BadRequest("Projekt ist ungültig.", errors);
         return number;
     }
