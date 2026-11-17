@@ -7,7 +7,7 @@
     <Company>W+E</Company>
     <Product>PDM W+E</Product>
     <!-- Eine Versionsnummer fuer alle Bausteine; das Build-Skript fuer das Setup kann sie ueberschreiben (-p:Version=...) -->
-    <Version>0.53.0</Version>
+    <Version>0.54.0</Version>
     <Deterministic>true</Deterministic>
     <NeutralLanguage>de-DE</NeutralLanguage>
   </PropertyGroup>

@@ -1554,12 +1554,39 @@ public sealed partial class MainViewModel : ObservableObject
     private Task DeriveAsync(string? format) => RunAsync("Fordere Ableitungen an ...", async () =>
     {
         var formats = Enum.TryParse<DerivativeFormat>(format, out var f) ? new[] { f } : null;
-        var jobs = await _client.RequestDerivativesAsync(_selection.Select(d => d.Id), formats);
-        Status = $"{jobs.Count} Auftrag/Aufträge an den Worker: {string.Join(", ", jobs.Select(j => $"{j.FileName} → {Texts.Format(j.Format)}"))}";
+        var docs = _selection.ToList();
+        if (f == DerivativeFormat.Preview && formats is not null)
+        {
+            // 0.54.0: Vorschau nur fuer HiCAD-Szenen; andere markierte Dokumente still uebergehen
+            docs = docs.Where(d => d.CadSystem == CadSystem.HiCad && d.Kind == DocumentKind.Scene).ToList();
+            if (docs.Count == 0) { Status = "Vorschau als Auftrag gibt es nur für HiCAD-Szenen. Inventor-Dateien bringen ihr Bild beim Einchecken mit."; return; }
+        }
+        var jobs = await _client.RequestDerivativesAsync(docs.Select(d => d.Id), formats);
+        Status = (jobs.Count == 1 ? "1 Auftrag" : $"{jobs.Count} Aufträge") + $" an den Worker: {string.Join(", ", jobs.Select(j => $"{j.FileName} → {Texts.Format(j.Format)}"))}";
         await LoadDerivativesAsync(Selected?.Summary);
     });
 
     private bool CanDerive() => _selection.Count > 0 && !IsBusy;
+
+    /// <summary>Fehlende Vorschau- und Blattbilder aller HiCAD-Szenen anfordern (gewaehltes Projekt, sonst alle); erzeugt das HiCAD-Plugin.</summary>
+    [RelayCommand]
+    private Task RequestMissingPreviewsAsync() => RunAsync("Fordere Vorschauen an ...", async () =>
+    {
+        var project = SelectedProject?.Project;
+        var scope = project is null ? "aller Projekte" : $"im Projekt {project.Number}";
+        if (MessageBox.Show($"Für alle HiCAD-Szenen {scope}, denen ein Vorschau- oder Blattbild fehlt, einen Auftrag anlegen?\n\n" +
+                            "Die Bilder erzeugt das HiCAD-Plugin (im Leerlauf automatisch oder mit „Ableitungen erzeugen“). Es entsteht keine neue Version.",
+                "PDM W+E – Vorschau nachholen", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+        {
+            Status = "Abgebrochen.";
+            return;
+        }
+        var jobs = await _client.RequestMissingPreviewsAsync(project?.Id);
+        Status = jobs.Count == 0
+            ? $"Alle HiCAD-Szenen {scope} haben ihre Bilder schon."
+            : (jobs.Count == 1 ? "1 Vorschau-Auftrag" : $"{jobs.Count} Vorschau-Aufträge") + $" angelegt: {string.Join(", ", jobs.Select(j => j.FileName).Distinct().Take(5))}{(jobs.Count > 5 ? " …" : "")}. Das HiCAD-Plugin erzeugt sie.";
+        await LoadDerivativesAsync(Selected?.Summary);
+    });
 
     [RelayCommand(CanExecute = nameof(HasDerivative))]
     private Task OpenDerivativeAsync() => RunAsync("Öffne ...", async () =>

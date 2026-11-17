@@ -116,6 +116,11 @@
                             <MenuItem Header="DWG" Command="{Binding DeriveCommand}" CommandParameter="Dwg" />
                             <MenuItem Header="STEP" Command="{Binding DeriveCommand}" CommandParameter="Step" />
                             <MenuItem Header="DXF-Abwicklung (Blech)" Command="{Binding DeriveCommand}" CommandParameter="Dxf" />
+                            <Separator />
+                            <MenuItem Header="Vorschau und Blattbilder (HiCAD-Szenen)" Command="{Binding DeriveCommand}" CommandParameter="Preview"
+                                      ToolTip="Neues Vorschaubild (bei mehreren Blättern auch je Blatt) für die markierten HiCAD-Szenen; erzeugt im HiCAD-Plugin, keine neue Version" />
+                            <MenuItem Header="Fehlende Vorschauen nachholen (HiCAD) …" Command="{Binding RequestMissingPreviewsCommand}"
+                                      ToolTip="Alle HiCAD-Szenen ohne Vorschau- oder Blattbild – im gewählten Projekt, sonst überall" />
                         </ContextMenu>
                     </Button.ContextMenu>
                 </Button>
