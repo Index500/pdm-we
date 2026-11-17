@@ -35,6 +35,8 @@ public sealed class ModelChoiceTests
         Assert.StartsWith("Veraltet: Das Modell zeigt Version 3, Index 002, aktuell ist Version 4, Index 003.", choice.Banner);
         Assert.True(choice.ZUp);
         Assert.True(choice.IsLarge);
+        Assert.False(choice.IsTooLarge);                                                          // 190 MB: geht noch
+        Assert.True((choice with { Size = 600_000_000 }).IsTooLarge);                              // wie BV TAXI NAGEL (586 MB)
     }
 
     [Fact]

@@ -14,6 +14,11 @@ public sealed record ModelChoice(string Key, string BlobHash, string FileName, l
 
     public bool IsLarge => Size > LargeFile;
 
+    /// <summary>Ab hier reicht der Speicher der Ansicht voraussichtlich nicht (Praxistest: 586 MB brach nach 7 min ab, 0.54.1).</summary>
+    public const long TooLargeFile = 300L * 1024 * 1024;
+
+    public bool IsTooLarge => Size > TooLargeFile;
+
     /// <summary>Dokumentarten, aus denen ein STEP entstehen kann (Teil, Baugruppe, HiCAD-Szene).</summary>
     public static bool CanHaveModel(DocumentSummary doc) =>
         doc.Kind is DocumentKind.Part or DocumentKind.Assembly || doc.Kind == DocumentKind.Scene && doc.CadSystem == CadSystem.HiCad;

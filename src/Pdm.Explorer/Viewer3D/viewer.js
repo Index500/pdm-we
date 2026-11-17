@@ -198,10 +198,12 @@ async function load() {
     const buffer = new Uint8Array(await response.arrayBuffer());
     status(`STEP wird gelesen (${(buffer.length / 1048576).toFixed(1).replace('.', ',')} MB) … das kann bei großen Baugruppen etwas dauern.`);
     const started = performance.now();
-    const worker = new Worker('./lib/occt-import-js-worker.js');
+    // eigener Worker (0.54.1): meldet Fehler zurueck, statt bei zu wenig Speicher still stehen zu bleiben
+    const worker = new Worker('./occt-worker.js');
     const result = await new Promise((resolve, reject) => {
-      worker.onmessage = ev => resolve(ev.data);
+      worker.onmessage = ev => ev.data?.error ? reject(new Error(ev.data.error)) : resolve(ev.data?.result);
       worker.onerror = ev => reject(new Error(ev.message || 'Fehler beim Lesen'));
+      worker.onmessageerror = () => reject(new Error('Ergebnis zu groß für die Übergabe an die Ansicht'));
       worker.postMessage({ format: 'step', buffer, params: { linearUnit: 'millimeter', linearDeflectionType: 'bounding_box_ratio', linearDeflection: 0.001, angularDeflection: 0.5 } }, [buffer.buffer]);
     });
     worker.terminate();
@@ -210,7 +212,10 @@ async function load() {
     status('');
     console.log(`STEP gelesen in ${Math.round(performance.now() - started)} ms`);
   } catch (e) {
-    status('3D-Ansicht nicht möglich: ' + (e?.message ?? e), true);
+    const text = String(e?.message ?? e);
+    status(/Speicher|memory|allocat/i.test(text)
+      ? 'Das Modell ist zu groß für die 3D-Ansicht im Explorer (' + text + '). Bitte im CAD-Programm ansehen.'
+      : '3D-Ansicht nicht möglich: ' + text, true);
   }
 }
 load();

@@ -305,9 +305,12 @@ public sealed partial class MainViewModel : ObservableObject
         ModelBanner = choice?.Banner;
         ModelInfo = choice?.Info ?? (drawingModel is null ? "" : $"Modell der Zeichnung: {drawingModel.Number} {drawingModel.FileName}");
         ModelZUp = choice?.ZUp ?? false;
-        var needsConfirm = choice is { IsLarge: true } && _modelConfirmedKey != choice.Key;
+        // 0.54.1: ab 300 MB gar nicht erst laden (Praxistest: 586 MB scheiterte nach 7 min am Speicher der Ansicht)
+        var needsConfirm = choice is { IsLarge: true, IsTooLarge: false } && _modelConfirmedKey != choice.Key;
         ModelNeedsConfirm = needsConfirm;
-        ModelHint = needsConfirm ? $"Das Modell ist {choice!.Size / 1024 / 1024} MB groß. Die Ansicht braucht dafür viel Speicher und kann eine Weile rechnen."
+        ModelHint = choice is { IsTooLarge: true }
+                ? $"Das Modell ist {choice.Size / 1024 / 1024} MB groß – zu groß für die 3D-Ansicht im Explorer (sie schafft STEP-Dateien bis etwa 300 MB). Bitte im CAD-Programm ansehen."
+            : needsConfirm ? $"Das Modell ist {choice!.Size / 1024 / 1024} MB groß. Die Ansicht braucht dafür viel Speicher und kann eine Weile rechnen."
             : choice is not null ? ""
             : jobOpen ? "Das STEP wird gerade erzeugt …"
             : canHave ? (drawingModel is null
@@ -339,6 +342,7 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task<string?> LoadModelAsync(bool confirmed = false)
     {
         if (_model is not { } m) return null;
+        if (m.IsTooLarge) return null;
         if (m.IsLarge && !confirmed && _modelConfirmedKey != m.Key) return null;
         var path = Path.Combine(ModelView.FileRoot, m.Key, m.FileName);
         try
@@ -375,6 +379,7 @@ public sealed partial class MainViewModel : ObservableObject
         var title = $"{CurrentDoc?.Number}  {CurrentDoc?.FileName} – 3D ({_model?.FileName})";
         var banner = ModelBanner;
         var zUp = ModelZUp;
+        if (_model is { IsTooLarge: true }) { Status = "Das Modell ist zu groß für die 3D-Ansicht im Explorer."; return; }
         if (_model is { } m) _modelConfirmedKey = m.Key;   // eigenes Fenster = ausdruecklich gewollt
         ModelNeedsConfirm = false;
         if (await LoadModelAsync(confirmed: true) is not { } path) return;

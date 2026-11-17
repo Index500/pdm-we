@@ -122,6 +122,16 @@ public sealed class ModelView : ContentControl
         core.SetVirtualHostNameToFolderMapping(ViewerHost, viewer, CoreWebView2HostResourceAccessKind.Deny);
         core.SetVirtualHostNameToFolderMapping(FileHost, FileRoot, CoreWebView2HostResourceAccessKind.Allow);
         core.NewWindowRequested += (_, e) => e.Handled = true;
+        // 0.54.1: Ein zu grosses Modell sprengt den Speicher der Seite (Praxistest BV TAXI NAGEL, 586 MB STEP: nach 7 min
+        // abgebrochen, zurueck blieb eine dunkle Flaeche). Statt dessen eine klare Meldung; der naechste Aufruf laedt neu.
+        core.ProcessFailed += (_, e) => Dispatcher.BeginInvoke(() =>
+        {
+            _shown = null;
+            ShowError(e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive
+                ? "Die 3D-Ansicht ist abgebrochen. Vermutlich ist das Modell zu groß für die Ansicht im Explorer (Speichergrenze etwa 1,5 GB, " +
+                  "das reicht für STEP-Dateien bis etwa 200–300 MB). Für dieses Modell bitte das CAD-Programm nehmen."
+                : "Die 3D-Ansicht ist abgebrochen (" + e.ProcessFailedKind + "). Bitte den Explorer neu starten.");
+        });
         core.NavigationStarting += (_, e) =>
         {
             if (!e.Uri.StartsWith($"https://{ViewerHost}/", StringComparison.OrdinalIgnoreCase)) e.Cancel = true;
