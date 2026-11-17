@@ -31,6 +31,19 @@ public partial class IssueDialog : Window
         Loaded += (_, _) => RecipientBox.Focus();
     }
 
+    /// <summary>Ausgabe je Blatt (0.53.0): Auswahl "Gesamt-PDF / einzelne Blaetter" einblenden.</summary>
+    public void OfferSheets(IReadOnlyList<(int Number, string Label)> sheets)
+    {
+        if (sheets.Count < 2) return;
+        foreach (var (number, label) in sheets) SheetList.Items.Add(new CheckBox { Content = label, Tag = number, Margin = new Thickness(0, 2, 14, 2) });
+        SheetsLabel.Visibility = SheetsPanel.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>Gewaehlte Blaetter; null = Gesamt-PDF.</summary>
+    public IReadOnlyList<int>? SelectedSheets => SingleSheets.IsChecked == true
+        ? SheetList.Items.OfType<CheckBox>().Where(c => c.IsChecked == true).Select(c => (int)c.Tag).ToList()
+        : null;
+
     public string Recipient => RecipientBox.Text.Trim();
 
     public IssueChannel Channel => (ChannelBox.SelectedItem as ComboBoxItem)?.Tag is IssueChannel c ? c : IssueChannel.Manual;
@@ -53,6 +66,11 @@ public partial class IssueDialog : Window
         if (Recipient.Length == 0)
         {
             MessageBox.Show(this, "Bitte einen Empfänger wählen oder eintippen.", "PDM W+E", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (SelectedSheets is { Count: 0 })
+        {
+            MessageBox.Show(this, "Bitte mindestens ein Blatt ankreuzen oder „Gesamt-PDF“ wählen.", "PDM W+E", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         DialogResult = true;

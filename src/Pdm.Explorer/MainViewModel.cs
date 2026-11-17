@@ -452,6 +452,24 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task EnsurePdfSheetsAsync(PdfChoice p)
     {
         if (p.Sheets is not { } sheets || _pdfSheetFiles.Count > 0) return;
+        var files = await ExtractSheetPdfsAsync(sheets);
+        if (_pdf != p || files.Count < 2) return;
+        _resettingSheets = true;
+        PdfSheetOptions.Clear();
+        PdfSheetOptions.Add("Alle Blätter");
+        foreach (var f in files.OrderBy(f => f.Number))
+        {
+            PdfSheetOptions.Add(SheetIssue.Label(f.Number, Sheets.FirstOrDefault(s => s.Sheet.Index == f.Number)?.Sheet.Name));
+            _pdfSheetFiles.Add(f.Path);
+        }
+        PdfSheetIndex = 0;
+        _resettingSheets = false;
+        HasPdfSheets = true;
+    }
+
+    /// <summary>"PDF je Blatt" (ZIP) einmal holen und entpacken; liefert die Einzel-PDFs nach Blattnummer.</summary>
+    private async Task<List<(int Number, string Path)>> ExtractSheetPdfsAsync(DerivativeInfo sheets)
+    {
         var dir = Path.Combine(Path.GetTempPath(), "PDM W+E", "Ansicht", "s-" + sheets.Id.ToString("N"));
         var zip = Path.Combine(dir, sheets.FileName);
         if (!File.Exists(zip)) await _client.DownloadBlobAsync(sheets.BlobHash, zip);
@@ -465,19 +483,7 @@ public sealed partial class MainViewModel : ObservableObject
                 files.Add((PdfChoice.SheetNumber(entry.Name) ?? files.Count + 1, target));
             }
         }
-        if (_pdf != p || files.Count < 2) return;
-        _resettingSheets = true;
-        PdfSheetOptions.Clear();
-        PdfSheetOptions.Add("Alle Blätter");
-        foreach (var f in files.OrderBy(f => f.Number))
-        {
-            var name = Sheets.FirstOrDefault(s => s.Sheet.Index == f.Number)?.Sheet.Name;
-            PdfSheetOptions.Add(name is { Length: > 0 } n && n != f.Number.ToString() ? $"Blatt {f.Number} – {n}" : $"Blatt {f.Number}");
-            _pdfSheetFiles.Add(f.Path);
-        }
-        PdfSheetIndex = 0;
-        _resettingSheets = false;
-        HasPdfSheets = true;
+        return files.OrderBy(f => f.Number).ToList();
     }
 
     private void ClearPdf()
@@ -687,7 +693,16 @@ public sealed partial class MainViewModel : ObservableObject
                    + "   (für eine PDF-Ableitung diese zuerst oben auswählen)";
         }
         var dialog = new IssueDialog(what, await _client.GetRecipientsAsync(), recordOnly: false) { Owner = Application.Current.MainWindow };
+        // 0.53.0: zur gewaehlten PDF die Einzel-PDFs desselben Stands anbieten
+        var sheetZip = derivative is { Format: DerivativeFormat.Pdf } pdf ? PdfChoice.PickSheets(pdf, Derivatives.Select(r => r.Info)) : null;
+        var sheetFiles = sheetZip is null ? [] : await ExtractSheetPdfsAsync(sheetZip);
+        dialog.OfferSheets(sheetFiles.Select(f => (f.Number, SheetIssue.Label(f.Number, Sheets.FirstOrDefault(s => s.Sheet.Index == f.Number)?.Sheet.Name))).ToList());
         if (dialog.ShowDialog() != true) { Status = "Abgebrochen."; return; }
+        if (dialog.SelectedSheets is { Count: > 0 } chosen)
+        {
+            await IssueSheetsAsync(doc, derivative!, dialog, sheetFiles.Where(f => chosen.Contains(f.Number)).ToList());
+            return;
+        }
 
         var temp = Path.Combine(Path.GetTempPath(), "PDM W+E", "Ausgaben", Guid.NewGuid().ToString("N"), fileName);
         string done;
@@ -716,6 +731,42 @@ public sealed partial class MainViewModel : ObservableObject
         await LoadDerivativesAsync(doc);
         await RefreshOutstandingAsync();
     });
+
+    /// <summary>Einzelne Blaetter ausgeben (0.53.0): je Blatt eine PDF per Mail-Entwurf, in einen Ordner oder an den Drucker.</summary>
+    private async Task IssueSheetsAsync(DocumentSummary doc, DerivativeInfo derivative, IssueDialog dialog, List<(int Number, string Path)> sheets)
+    {
+        var numbers = sheets.Select(s => s.Number).ToList();
+        string done;
+        switch (dialog.Channel)
+        {
+            case IssueChannel.Download:
+                var folder = new OpenFolderDialog { Title = $"Ordner für {sheets.Count} Blatt-PDF(s) an {dialog.Recipient}" };
+                if (folder.ShowDialog() != true) { Status = "Abgebrochen, nichts vermerkt."; return; }
+                foreach (var s in sheets) File.Copy(s.Path, Path.Combine(folder.FolderName, Path.GetFileName(s.Path)), overwrite: true);
+                done = $"{sheets.Count} Datei(en) gespeichert in {folder.FolderName}";
+                break;
+            case IssueChannel.Email:
+                // eigene Kopie je Ausgabe (die Ansicht nutzt die entpackten Dateien weiter)
+                var dir = Path.Combine(Path.GetTempPath(), "PDM W+E", "Ausgaben", Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(dir);
+                var attachments = sheets.Select(s => { var t = Path.Combine(dir, Path.GetFileName(s.Path)); File.Copy(s.Path, t); return t; }).ToList();
+                var label = numbers.Count == 1 ? $"Blatt {numbers[0]}" : $"Blätter {string.Join(", ", numbers)}";
+                done = MailDraft.TryOpen(attachments, $"{doc.Number} {doc.FileName} – {label}", $"Anbei {label} von {doc.FileName}.")
+                    ? "Outlook-Entwurf geöffnet (bitte dort senden)"
+                    : MailDraft.ShowInFolder(attachments[0]);
+                break;
+            default:
+                foreach (var s in sheets)
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(s.Path) { Verb = "print", UseShellExecute = true });
+                done = $"{sheets.Count} Blatt/Blätter an den Drucker geschickt";
+                break;
+        }
+        var issue = await _client.AddIssueAsync(new IssueCreateRequest(doc.Id, dialog.Recipient, dialog.Channel, derivative.Id, null,
+            SheetIssue.Note(numbers, dialog.Note)));
+        Status = $"Ausgabe an {issue.Recipient} vermerkt ({(issue.Released ? "Index " + issue.Revision : "Entwurf")}, {SheetIssue.Note(numbers, null)}), {done}.";
+        await LoadDerivativesAsync(doc);
+        await RefreshOutstandingAsync();
+    }
 
     [RelayCommand(CanExecute = nameof(HasCurrentDoc))]
     private Task RecordIssueAsync() => RunAsync("Vermerke Ausgabe ...", async () =>

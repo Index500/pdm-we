@@ -9,7 +9,10 @@ namespace Pdm.Explorer;
 /// </summary>
 internal static class MailDraft
 {
-    public static bool TryOpen(string attachment, string subject, string body)
+    public static bool TryOpen(string attachment, string subject, string body) => TryOpen([attachment], subject, body);
+
+    /// <summary>Entwurf mit mehreren Anhaengen (z. B. einzelne Blaetter, 0.53.0).</summary>
+    public static bool TryOpen(IReadOnlyList<string> attachments, string subject, string body)
     {
         try
         {
@@ -19,7 +22,7 @@ internal static class MailDraft
             dynamic mail = outlook.CreateItem(0);      // olMailItem
             mail.Subject = subject;
             mail.Body = body;
-            mail.Attachments.Add(attachment);
+            foreach (var attachment in attachments) mail.Attachments.Add(attachment);
             mail.Display(false);
             return true;
         }
