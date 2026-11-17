@@ -44,4 +44,21 @@ public sealed class PdfChoiceTests
 
         Assert.Null(PdfChoice.Pick(Doc("25031.idw"), [Pdf(3, true, format: DerivativeFormat.Step)], null));
     }
+
+    [Fact]
+    public void PDF_je_Blatt_gehoert_zum_gezeigten_Stand()
+    {
+        var pdf3 = Pdf(3, true);
+        var sheets3 = Pdf(3, true, format: DerivativeFormat.PdfSheets) with { FileName = "25031_rev.002_Blaetter.zip" };
+        var sheets2 = Pdf(2, false, revision: "001", format: DerivativeFormat.PdfSheets);
+        var draft3 = Pdf(3, false, released: false, format: DerivativeFormat.PdfSheets);
+
+        var choice = PdfChoice.Pick(Doc("25031.idw"), [pdf3, sheets2, sheets3, draft3], null)!;
+        Assert.Equal(sheets3, choice.Sheets);
+        Assert.Null(PdfChoice.Pick(Doc("25031.idw"), [pdf3, sheets2], null)!.Sheets);           // nur aelterer Stand: keine Einzel-PDFs
+        Assert.Null(PdfChoice.Pick(Doc("Datenblatt.pdf"), [sheets3], "abc")!.Sheets);         // PDF-Dokument: nie
+
+        Assert.Equal(3, PdfChoice.SheetNumber("BV TAXI NAGEL_rev.001_Blatt3.pdf"));
+        Assert.Null(PdfChoice.SheetNumber("BV TAXI NAGEL_rev.001.pdf"));
+    }
 }

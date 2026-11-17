@@ -413,16 +413,77 @@ public sealed partial class MainViewModel : ObservableObject
             : pdfJobOpen ? "Das PDF wird gerade erzeugt …"
             : drawing ? "Zu dieser Zeichnung gibt es noch kein PDF. „PDF erzeugen“ legt einen Auftrag an."
             : "Zu diesem Dokument gibt es kein PDF.";
-        if (choice?.Key == _pdf?.Key) return;
+        if (choice?.Key == _pdf?.Key && choice?.Sheets?.Id == _pdf?.Sheets?.Id) return;
         _pdf = choice;
+        ResetPdfSheets();
         OpenPdfWindowCommand.NotifyCanExecuteChanged();
         PdfPath = null;
         if (PdfTabSelected) _ = LoadPdfAsync();
     }
 
+    // ---- PDF je Blatt (0.52.0): Auswahl "Alle Blaetter" / "Blatt n" im Reiter „PDF“
+
+    /// <summary>Eintraege der Blattauswahl; [0] = „Alle Blätter“ (Gesamt-PDF), dann je Einzel-PDF.</summary>
+    public ObservableCollection<string> PdfSheetOptions { get; } = new();
+    private readonly List<string> _pdfSheetFiles = new();
+    private bool _resettingSheets;
+
+    [ObservableProperty] private int _pdfSheetIndex;
+    [ObservableProperty] private bool _hasPdfSheets;
+
+    partial void OnPdfSheetIndexChanged(int value)
+    {
+        if (_resettingSheets) return;
+        PdfPath = null;
+        if (PdfTabSelected) _ = LoadPdfAsync();
+    }
+
+    private void ResetPdfSheets()
+    {
+        _resettingSheets = true;
+        PdfSheetOptions.Clear();
+        _pdfSheetFiles.Clear();
+        PdfSheetIndex = 0;
+        HasPdfSheets = false;
+        _resettingSheets = false;
+    }
+
+    /// <summary>ZIP mit den Einzel-PDFs holen und entpacken (einmal je Ableitung), Auswahl fuellen.</summary>
+    private async Task EnsurePdfSheetsAsync(PdfChoice p)
+    {
+        if (p.Sheets is not { } sheets || _pdfSheetFiles.Count > 0) return;
+        var dir = Path.Combine(Path.GetTempPath(), "PDM W+E", "Ansicht", "s-" + sheets.Id.ToString("N"));
+        var zip = Path.Combine(dir, sheets.FileName);
+        if (!File.Exists(zip)) await _client.DownloadBlobAsync(sheets.BlobHash, zip);
+        var files = new List<(int Number, string Path)>();
+        using (var archive = System.IO.Compression.ZipFile.OpenRead(zip))
+        {
+            foreach (var entry in archive.Entries.Where(e => e.Name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)))
+            {
+                var target = Path.Combine(dir, entry.Name);
+                if (!File.Exists(target)) System.IO.Compression.ZipFileExtensions.ExtractToFile(entry, target);
+                files.Add((PdfChoice.SheetNumber(entry.Name) ?? files.Count + 1, target));
+            }
+        }
+        if (_pdf != p || files.Count < 2) return;
+        _resettingSheets = true;
+        PdfSheetOptions.Clear();
+        PdfSheetOptions.Add("Alle Blätter");
+        foreach (var f in files.OrderBy(f => f.Number))
+        {
+            var name = Sheets.FirstOrDefault(s => s.Sheet.Index == f.Number)?.Sheet.Name;
+            PdfSheetOptions.Add(name is { Length: > 0 } n && n != f.Number.ToString() ? $"Blatt {f.Number} – {n}" : $"Blatt {f.Number}");
+            _pdfSheetFiles.Add(f.Path);
+        }
+        PdfSheetIndex = 0;
+        _resettingSheets = false;
+        HasPdfSheets = true;
+    }
+
     private void ClearPdf()
     {
         _pdf = null;
+        ResetPdfSheets();
         _latestBlobHash = null;
         PdfPath = null;
         PdfBanner = null;
@@ -451,6 +512,10 @@ public sealed partial class MainViewModel : ObservableObject
             return null;
         }
         if (_pdf?.Key != p.Key) return null;    // inzwischen anderes Dokument
+        try { await EnsurePdfSheetsAsync(p); }
+        catch (Exception ex) { Status = "PDF je Blatt nicht ladbar: " + ex.Message; }    // die Gesamt-PDF geht trotzdem
+        if (_pdf != p) return null;
+        if (PdfSheetIndex > 0 && PdfSheetIndex <= _pdfSheetFiles.Count) path = _pdfSheetFiles[PdfSheetIndex - 1];
         PdfHint = "";
         if (PdfTabSelected) PdfPath = path;
         return path;
@@ -459,7 +524,8 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(HasPdf))]
     private Task OpenPdfWindowAsync() => RunAsync("Öffne PDF ...", async () =>
     {
-        var title = $"{CurrentDoc?.Number}  {CurrentDoc?.FileName} – {_pdf?.FileName}";
+        var sheet = PdfSheetIndex > 0 && PdfSheetIndex < PdfSheetOptions.Count ? " – " + PdfSheetOptions[PdfSheetIndex] : "";
+        var title = $"{CurrentDoc?.Number}  {CurrentDoc?.FileName} – {_pdf?.FileName}{sheet}";
         var banner = PdfBanner;
         if (await LoadPdfAsync() is not { } path) return;
         new PdfWindow(path, title, banner) { Owner = Application.Current.MainWindow }.Show();
