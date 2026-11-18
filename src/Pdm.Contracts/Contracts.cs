@@ -656,7 +656,8 @@ public sealed record JobWork(
     bool Color = false,
     bool CopyToOrderFolder = true,
     string? OrderSubfolder = null,
-    bool PdfFooter = true);
+    bool PdfFooter = true,
+    bool CentralDrawings = false);
 
 /// <param name="Sheets">Nur bei Vorschau-Auftraegen: ein Bild je Blatt (Version 0.50.0).</param>
 public sealed record JobResult(string BlobHash, long Size, string FileName, string? Generator = null, string? Message = null,
@@ -834,9 +835,53 @@ public static class PdmJson
     }
 }
 
+/// <summary>
+/// Fortlaufende Zeichnungsnummern (0.57.0): projektuebergreifend ZNG-10001, ZNG-10002 ... Die Nummer ist der Dateiname der
+/// Zeichnung; daran erkennen Felder und Ablage die Zeichnung. Bestehende Zeichnungen behalten ihren Namen.
+/// </summary>
+public static class DrawingNumbers
+{
+    /// <summary>Nummernkreis auf dem Server.</summary>
+    public const string Key = "ZNG";
+
+    public const string Prefix = "ZNG-";
+
+    /// <summary>Erste vergebene Nummer.</summary>
+    public const long First = 10001;
+
+    /// <summary>Unterordner der Arbeitsbereiche fuer freigegebene PDF und DWG.</summary>
+    public const string CentralFolderName = "Zeichnungen";
+
+    public static string Format(long sequenceValue) =>
+        Prefix + (First - 1 + sequenceValue).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Nummer aus dem Dateinamen ("ZNG-10001.idw" -> "ZNG-10001"), sonst null.</summary>
+    public static string? FromFileName(string? fileName)
+    {
+        var stem = System.IO.Path.GetFileNameWithoutExtension(fileName ?? "");
+        if (!stem.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)) return null;
+        var digits = stem.Substring(Prefix.Length);
+        return digits.Length >= 5 && digits.All(c => c is >= '0' and <= '9') ? Prefix + digits : null;
+    }
+
+    /// <summary>Dateien, die eine Zeichnungsnummer als Namen bekommen: Inventor-Zeichnungen und HiCAD-Szenen.</summary>
+    public static bool IsDrawingFile(string? fileName) =>
+        System.IO.Path.GetExtension(fileName ?? "").ToLowerInvariant() is ".idw" or ".dwg" or ".sza";
+
+    /// <summary>Freigegebene PDF und DWG dieser Zeichnung gehoeren in den zentralen Zeichnungsordner.</summary>
+    public static bool IsCentral(string? fileName, DerivativeFormat format) =>
+        format is DerivativeFormat.Pdf or DerivativeFormat.Dwg && FromFileName(fileName) is not null;
+}
+
 /// <summary>Projekteinstellungen im Attribut-Woerterbuch des Projekts (ohne eigene Datenbankspalte).</summary>
 public static class ProjectSettings
 {
+    /// <summary>"ja" = neue Zeichnungen erhalten eine Nummer ZNG-… als Dateinamen. Neue Projekte: ja, bestehende bleiben wie sie sind.</summary>
+    public const string DrawingNumbersKey = "PDM:Zeichnungsnummern";
+
+    public static bool UsesDrawingNumbers(IReadOnlyDictionary<string, string>? attributes) =>
+        attributes is not null && attributes.TryGetValue(DrawingNumbersKey, out var v) && string.Equals(v, "ja", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>PDFs farbig statt schwarz-weiss (HiCAD: Plotstil "Farben wie gezeichnet", Inventor: All_Color_AS_Black = 0).</summary>
     public const string ColorPdf = "PDM:PdfFarbig";
 

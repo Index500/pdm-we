@@ -60,6 +60,8 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
         new() { Key = "projektbezeichnung", Label = "Projektbezeichnung", Level = FieldLevel.Project, Source = FieldSource.Project, SourceField = "Name", InventorTarget = "Inventor User Defined Properties|BENENNUNG2", SortOrder = 30 },
         new() { Key = "benennung", Label = "Inhalt / Benennung", Level = FieldLevel.Document, Source = FieldSource.Manual, InventorTarget = "Inventor User Defined Properties|BENENNUNG3", HiCadTarget = "Teil:$BB", SortOrder = 40 },
         new() { Key = "sachnummer", Label = "Sachnummer", Level = FieldLevel.Document, Source = FieldSource.Manual, InventorTarget = "Design Tracking Properties|Part Number", HiCadTarget = "Teil:$PDM_SACHNR", SortOrder = 50 },
+        // 0.57.0: Zeichnungsnummer aus dem Dateinamen (ZNG-10001); Inventor-Zeichnungen tragen sie in der Part Number. Der HiCAD-Plankopf hat dafuer kein Feld.
+        new() { Key = "zeichnungsnummer", Label = "Zeichnungsnummer", Level = FieldLevel.Document, Source = FieldSource.Pdm, SourceField = "DrawingNumber", InventorTarget = "Design Tracking Properties|Part Number", SortOrder = 55 },
         // E7: Planinhalt je Zeichnungsblatt im HiCAD-Plankopf (SchrFe_ausAttr.dat: _SZNATTRS04 -> Planinhalt)
         new() { Key = "planinhalt", Label = "Planinhalt", Level = FieldLevel.Sheet, Source = FieldSource.Manual, HiCadTarget = "Blatt:_SZNATTRS04", SortOrder = 45 },
         new() { Key = "index", Label = "Index", Level = FieldLevel.Document, Source = FieldSource.Pdm, SourceField = "Revision", InventorTarget = "Inventor User Defined Properties|CAK_INDEX", HiCadTarget = "Szene:_SZNATTRS35", SortOrder = 60 },

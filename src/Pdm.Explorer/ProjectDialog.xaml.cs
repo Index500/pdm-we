@@ -37,6 +37,7 @@ public partial class ProjectDialog : Window
         FooterBox.IsChecked = ProjectSettings.IsPdfFooter(existing?.Attributes);
         CopyBox.IsChecked = ProjectSettings.IsOrderFolderCopy(existing?.Attributes);
         SubfolderBox.Text = ProjectSettings.OrderSubfolder(existing?.Attributes) ?? "";
+        DrawingNumbersBox.IsChecked = existing is null || ProjectSettings.UsesDrawingNumbers(existing.Attributes);
 
         var team = existing?.Team ?? [];
         _team = users.Where(u => u.Active && u.Has(PdmRole.Designer) || team.Contains(u.Login, StringComparer.OrdinalIgnoreCase))
@@ -91,6 +92,7 @@ public partial class ProjectDialog : Window
         Set(ProjectSettings.PdfFooterKey, FooterBox.IsChecked == true ? null : "nein");
         Set(ProjectSettings.OrderFolderCopyKey, CopyBox.IsChecked == true ? null : "nein");
         Set(ProjectSettings.OrderSubfolderKey, string.IsNullOrWhiteSpace(SubfolderBox.Text) ? null : SubfolderBox.Text.Trim());
+        Set(ProjectSettings.DrawingNumbersKey, DrawingNumbersBox.IsChecked == true ? "ja" : "nein");
         return attributes;
     }
 }

@@ -82,6 +82,7 @@ public sealed class NumberService(PdmDbContext db)
         DocumentKey => "D" + value.ToString("000000", CultureInfo.InvariantCulture),
         ArticleKey => "A" + value.ToString("000000", CultureInfo.InvariantCulture),
         PackageKey => "P" + value.ToString("000000", CultureInfo.InvariantCulture),
+        Pdm.Contracts.DrawingNumbers.Key => Pdm.Contracts.DrawingNumbers.Format(value),
         _ => key + "_" + value.ToString("00", CultureInfo.InvariantCulture),
     };
 }

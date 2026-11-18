@@ -37,6 +37,8 @@ public sealed partial class ProjectService(PdmDbContext db, TimeProvider time)
             throw new PdmException(StatusCodes.Status409Conflict, PdmProblemCodes.Duplicate, $"Projekt {number} existiert bereits.");
         }
         var now = time.GetUtcNow().UtcDateTime;
+        var attributes = Clean(req.Attributes);
+        attributes.TryAdd(ProjectSettings.DrawingNumbersKey, "ja");   // 0.57.0: neue Projekte nummerieren ihre Zeichnungen fortlaufend
         var project = new Project
         {
             Id = Guid.NewGuid(),
@@ -44,7 +46,7 @@ public sealed partial class ProjectService(PdmDbContext db, TimeProvider time)
             Name = req.Name.Trim(),
             Customer = string.IsNullOrWhiteSpace(req.Customer) ? null : req.Customer.Trim(),
             Status = req.Status,
-            Attributes = Clean(req.Attributes),
+            Attributes = attributes,
             CreatedAtUtc = now,
             Team = team is { Length: > 0 } ? team : null,
             CreatedBy = user,

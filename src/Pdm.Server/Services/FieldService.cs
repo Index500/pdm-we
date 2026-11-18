@@ -377,6 +377,7 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
                     "ReleasedBy" => WithoutDomain(doc.ReleasedBy),
                     "CreatedBy" => WithoutDomain(doc.CreatedBy),
                     "DocumentNumber" => doc.Number,
+                    "DrawingNumber" => DrawingNumbers.FromFileName(doc.FileName),
                     _ => null,
                 };
                 return (pdm, "PDM");

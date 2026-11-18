@@ -409,7 +409,8 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
             ProjectSettings.IsColorPdf(doc.Project?.Attributes),
             ProjectSettings.IsOrderFolderCopy(doc.Project?.Attributes) && job.Format != DerivativeFormat.Preview,   // Vorschau bleibt im PDM
             ProjectSettings.ResolveSubfolder(ProjectSettings.OrderSubfolder(doc.Project?.Attributes), job.Format),
-            ProjectSettings.IsPdfFooter(doc.Project?.Attributes));
+            ProjectSettings.IsPdfFooter(doc.Project?.Attributes),
+            DrawingNumbers.IsCentral(doc.FileName, job.Format));
     }
 
     /// <summary>Ergebnis eines Auftrags uebernehmen. Vorschau-Auftraege haengen das Bild an die Version und liefern null.</summary>

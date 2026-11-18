@@ -75,7 +75,7 @@ public static class DerivativeFiles
     /// </summary>
     public static string OrderFolderNote(JobWork work, IEnumerable<string> workspaces) =>
         TargetFolder(work, workspaces) is { } dir
-            ? "Kopie in den Auftragsordner: " + dir
+            ? (work.CentralDrawings ? "Kopie in den Zeichnungsordner: " : "Kopie in den Auftragsordner: ") + dir
             : $"Kein Arbeitsbereich mit dem Ordner {work.FolderPath} eingerichtet - keine Kopie in den Auftragsordner.";
 
     /// <summary>
@@ -165,6 +165,11 @@ public static class DerivativeFiles
     /// </summary>
     public static string? TargetFolder(JobWork work, IEnumerable<string> workspaces)
     {
+        // 0.57.0: PDF und DWG von Zeichnungen mit ZNG-Nummer liegen getrennt von den Auftragsordnern
+        if (work.CentralDrawings)
+        {
+            return workspaces.FirstOrDefault(Directory.Exists) is { } workspace ? Path.Combine(workspace, DrawingNumbers.CentralFolderName) : null;
+        }
         if (string.IsNullOrWhiteSpace(work.OrderSubfolder)) return FindOrderFolder(workspaces, work.FolderPath);
         var orderFolder = work.FolderPath.Replace('\\', '/').Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
         if (orderFolder is null || FindOrderFolder(workspaces, orderFolder) is not { } root) return null;

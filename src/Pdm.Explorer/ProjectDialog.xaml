@@ -51,6 +51,8 @@
                 </DockPanel>
                 <TextBlock x:Name="SubfolderHint" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="20,2,0,0"
                            Text="Leer = neben der Quelldatei. {Format} wird zu PDF, DWG, STEP oder DXF." />
+                <CheckBox x:Name="DrawingNumbersBox" Margin="0,6,0,3" Content="Neue Zeichnungen fortlaufend nummerieren (ZNG-10001 …)"
+                          ToolTip="„Neu aus Vorlage“ benennt Zeichnungen mit der nächsten Zeichnungsnummer. Freigegebene PDF und DWG dieser Zeichnungen liegen zentral im Ordner „Zeichnungen“. Vorhandene Dateien behalten ihren Namen." />
             </StackPanel>
             <TextBlock Grid.Row="5" Text="Team" VerticalAlignment="Top" Margin="0,8,0,0" />
             <StackPanel Grid.Row="5" Grid.Column="1" Margin="0,6,0,0">

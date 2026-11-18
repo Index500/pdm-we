@@ -665,6 +665,18 @@ namespace Pdm.Server.Data.Migrations
                         },
                         new
                         {
+                            Key = "zeichnungsnummer",
+                            InventorTarget = "Design Tracking Properties|Part Number",
+                            Label = "Zeichnungsnummer",
+                            Level = "Document",
+                            Required = false,
+                            SortOrder = 55,
+                            Source = "Pdm",
+                            SourceField = "DrawingNumber",
+                            Type = "Text"
+                        },
+                        new
+                        {
                             Key = "planinhalt",
                             HiCadTarget = "Blatt:_SZNATTRS04",
                             Label = "Planinhalt",
