@@ -57,6 +57,44 @@ public static partial class WorkspaceCheckIn
         return PrepareCore(workspaceRoot, files, progress, source ?? own, previews ?? new ShellPreviewProvider());
     }
 
+    /// <summary>
+    /// Zeichnungen zu den Modellen eines Check-ins (0.56.0). Referenzen zeigen nur von der Zeichnung zum Modell, deshalb nimmt
+    /// <see cref="Prepare"/> beim Einchecken einer Baugruppe keine Zeichnungen mit. Gesucht wird in den Auftragsordnern der Modelle:
+    /// jede .idw, die direkt auf eines der Modelle verweist und noch nicht im Check-in ist. Unlesbare Zeichnungen werden uebergangen.
+    /// </summary>
+    /// <param name="skip">Zeichnungen, die nicht angeboten werden sollen (z. B. unveraendert schon im PDM).</param>
+    public static IReadOnlyList<string> FindDrawings(string workspaceRoot, IEnumerable<string> files, IProgress<string>? progress = null,
+        IInventorFileSource? source = null, Func<string, bool>? skip = null)
+    {
+        using var own = source is null && InventorFileReader.IsAvailable ? new InventorFileReader() : null;
+        if ((source ?? own) is not { } reader) return [];
+        var root = Path.GetFullPath(workspaceRoot).TrimEnd('\\', '/');
+        var selected = new HashSet<string>(files.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
+        var models = selected.Where(f => Path.GetExtension(f).ToLowerInvariant() is ".ipt" or ".iam"
+                                         && f.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var orderFolders = models.Select(m => Path.GetRelativePath(root, m).Split(Path.DirectorySeparatorChar)[0])
+            .Distinct(StringComparer.OrdinalIgnoreCase).Select(o => Path.Combine(root, o)).Where(Directory.Exists);
+
+        var result = new List<string>();
+        foreach (var folder in orderFolders)
+        {
+            foreach (var drawing in Directory.EnumerateFiles(folder, "*.idw", SearchOption.AllDirectories))
+            {
+                var parts = Path.GetRelativePath(folder, drawing).Split(Path.DirectorySeparatorChar);
+                if (parts.Any(p => p.Equals("OldVersions", StringComparison.OrdinalIgnoreCase) || p.Equals("Veraltet", StringComparison.OrdinalIgnoreCase))) continue;
+                if (selected.Contains(drawing) || skip?.Invoke(drawing) == true) continue;
+                progress?.Report("Suche Zeichnungen: " + Path.GetFileName(drawing));
+                try
+                {
+                    if (reader.Read(drawing).References.Any(r => !r.Missing && models.Contains(Path.GetFullPath(r.Path)))) result.Add(drawing);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException) { /* unlesbar: nicht anbieten */ }
+            }
+        }
+        return result.Order(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     private static WorkspaceCheckInPlan PrepareCore(string workspaceRoot, IEnumerable<string> files, IProgress<string>? progress,
         IInventorFileSource? reader, IPreviewProvider previews)
     {

@@ -83,6 +83,9 @@ public sealed class CheckInBuilder
     /// <summary>Ist die Datei bereits im Check-in enthalten?</summary>
     public bool Contains(string localPath) => _byPath.ContainsKey(Path.GetFullPath(localPath));
 
+    /// <summary>Alle Dateien dieses Check-ins (vollstaendige lokale Pfade).</summary>
+    public IReadOnlyList<string> LocalPaths => _byPath.Keys.ToList();
+
     /// <summary>Haelt fest, dass <paramref name="parentPath"/> die Datei <paramref name="childPath"/> referenziert (beide muessen hinzugefuegt sein).</summary>
     public CheckInBuilder AddReference(string parentPath, string childPath)
     {

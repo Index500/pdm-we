@@ -935,6 +935,26 @@ public sealed partial class MainViewModel : ObservableObject
         {
             var progress = new Progress<string>(s => Status = s);
             var plan = await Task.Run(() => WorkspaceCheckIn.Prepare(root, pick.FileNames, progress));
+
+            // 0.56.0: Zeichnungen zu den Modellen anbieten (Referenzen zeigen nur von der Zeichnung zum Modell)
+            var known = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var order in plan.Builder.LocalPaths.Select(WorkspaceCheckIn.Locate).OfType<WorkspaceLocation>().Select(l => l.OrderFolder).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                foreach (var e in await _client.GetWorkspaceAsync(order)) known[e.FolderPath + "/" + e.FileName] = e.BlobHash;
+            }
+            bool Unchanged(string path) => WorkspaceCheckIn.Locate(path) is { } l && known.TryGetValue(l.FolderPath + "/" + l.FileName, out var hash)
+                                           && string.Equals(hash, FileHash.Sha256(path), StringComparison.OrdinalIgnoreCase);
+            var models = plan.Builder.LocalPaths;
+            var drawings = await Task.Run(() => WorkspaceCheckIn.FindDrawings(root, models, progress, skip: Unchanged));
+            if (drawings.Count > 0)
+            {
+                var names = string.Join("\n", drawings.Take(12).Select(d => "• " + Path.GetFileName(d))) + (drawings.Count > 12 ? $"\n… und {drawings.Count - 12} weitere" : "");
+                var text = (drawings.Count == 1 ? "Zu diesen Modellen gehört 1 Zeichnung" : $"Zu diesen Modellen gehören {drawings.Count} Zeichnungen")
+                           + ", die neu oder geändert und nicht ausgewählt sind:\n\n" + names + "\n\nMit einchecken?";
+                var answer = MessageBox.Show(text, "PDM W+E – Einchecken", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+                if (answer == MessageBoxResult.Cancel) { Status = "Abgebrochen, nichts eingecheckt."; return; }
+                if (answer == MessageBoxResult.Yes) plan = await Task.Run(() => WorkspaceCheckIn.Prepare(root, pick.FileNames.Concat(drawings), progress));
+            }
             var summary = await Task.Run(() => plan.Builder.ExecuteAsync(_client, "Eingecheckt aus dem PDM-Explorer", progress: progress));
             await ReloadProjectsAsync(null);
             await SearchCoreAsync();
