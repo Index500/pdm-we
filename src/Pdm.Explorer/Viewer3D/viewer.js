@@ -1,5 +1,5 @@
-// 3D-Ansicht fuer STEP-Dateien im Explorer (Version 0.47.0).
-// Aufruf: index.html?file=<URL der STEP-Datei>&up=z|y&name=<Anzeigename>
+// 3D-Ansicht im Explorer: STEP (0.47.0) oder leichtes Netz STL/GLB aus der Ableitung „3D-Ansicht“ (0.55.0).
+// Aufruf: index.html?file=<URL der Datei (.stp/.step/.stl/.glb)>&up=z|y
 import * as THREE from 'three';
 import { OrbitControls } from './lib/OrbitControls.js';
 
@@ -95,13 +95,13 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;   // gedreht, nicht geklickt
   const r = renderer.domElement.getBoundingClientRect();
   raycaster.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
-  const hit = raycaster.intersectObjects(model.children, false)[0];
+  const hit = raycaster.intersectObjects(model.children, true)[0];   // GLB: Teile liegen in Gruppen
   highlight(hit?.object ?? null);
 });
 renderer.domElement.addEventListener('dblclick', e => {
   const r = renderer.domElement.getBoundingClientRect();
   raycaster.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
-  if (raycaster.intersectObjects(model.children, false).length === 0) show(lastView);
+  if (raycaster.intersectObjects(model.children, true).length === 0) show(lastView);
 });
 
 let selected = null;
@@ -169,11 +169,40 @@ function build(result) {
     model.add(mesh);
   });
 
+  finish(result.meshes.length, triangles);
+}
+
+// ---------------------------------------------------------------- 3D-Ansicht (0.55.0): STL (HiCAD) oder GLB (Inventor) direkt
+function buildMesh(object) {
+  // GLB: Szene mit Teilen und Farben; STL: ein Koerper ohne Farben
+  object.updateMatrixWorld(true);
+  let triangles = 0, bodies = 0;
+  object.traverse(o => {
+    if (!o.isMesh) return;
+    bodies++;
+    triangles += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) { m.side = THREE.DoubleSide; m.polygonOffset = true; m.polygonOffsetFactor = 1; m.polygonOffsetUnits = 1; }
+    o.name = [o.parent?.name, o.name].filter(n => n && !/^mesh_?\d*$/i.test(n)).slice(-2).join(' › ');
+    o.userData.material = o.material;
+  });
+  model.add(object);
+  finish(bodies, triangles);
+}
+
+function finish(bodies, triangles) {
   box = new THREE.Box3().setFromObject(model);
-  // Kanten machen das Modell lesbar wie im CAD; bei sehr grossen Modellen kosten sie zu viel
-  if (triangles < 1500000) {
+  // Kanten machen das Modell lesbar wie im CAD; bei sehr grossen Modellen kosten sie zu viel (Speicher, Zeit)
+  if (triangles < 800000) {
     const lineMat = new THREE.LineBasicMaterial({ color: 0x30343b, transparent: true, opacity: 0.55 });
-    for (const mesh of model.children) edges.add(new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 25), lineMat));
+    model.updateMatrixWorld(true);
+    model.traverse(mesh => {
+      if (!mesh.isMesh) return;
+      const line = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 25), lineMat);
+      line.matrixAutoUpdate = false;
+      line.matrix.copy(mesh.matrixWorld);
+      edges.add(line);
+    });
   } else {
     edges.visible = false;
     edgesButton.classList.remove('on');
@@ -182,7 +211,7 @@ function build(result) {
   }
 
   const size = box.getSize(new THREE.Vector3());
-  infoEl.textContent = `${result.meshes.length} Körper · ${Math.round(triangles).toLocaleString('de-DE')} Dreiecke · ` +
+  infoEl.textContent = `${bodies} Körper · ${Math.round(triangles).toLocaleString('de-DE')} Dreiecke · ` +
     `${Math.round(size.x).toLocaleString('de-DE')} × ${Math.round(size.y).toLocaleString('de-DE')} × ${Math.round(size.z).toLocaleString('de-DE')} mm`;
   infoEl.classList.remove('hidden');
   document.getElementById('bar').classList.remove('hidden');
@@ -192,9 +221,30 @@ function build(result) {
 async function load() {
   if (!fileUrl) { status('Keine Datei angegeben.', true); return; }
   try {
-    status('STEP wird geladen …');
+    const kind = decodeURIComponent(fileUrl).toLowerCase().match(/\.(stl|glb|gltf)$/)?.[1];
+    status(kind ? '3D-Ansicht wird geladen …' : 'STEP wird geladen …');
     const response = await fetch(fileUrl);
     if (!response.ok) throw new Error(`Datei nicht lesbar (${response.status})`);
+    if (kind) {
+      // leichtes Netz: ohne OpenCascade, ohne Web Worker - auch grosse Hallen in Sekunden
+      const data = await response.arrayBuffer();
+      status(`3D-Ansicht wird aufgebaut (${(data.byteLength / 1048576).toFixed(1).replace('.', ',')} MB) …`);
+      if (kind === 'stl') {
+        const { STLLoader } = await import('./lib/STLLoader.js');
+        const geometry = new STLLoader().parse(data);
+        const mesh = new THREE.Mesh(geometry, geometry.hasColors
+          ? new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.15, roughness: 0.65 })
+          : material(null));
+        buildMesh(mesh);
+      } else {
+        const { GLTFLoader } = await import('./lib/GLTFLoader.js');
+        const gltf = await new GLTFLoader().parseAsync(data, '');
+        gltf.scene.scale.setScalar(1000);   // glTF rechnet in Metern, die Ansicht (Masse, STEP, STL) in Millimetern
+        buildMesh(gltf.scene);
+      }
+      status('');
+      return;
+    }
     const buffer = new Uint8Array(await response.arrayBuffer());
     status(`STEP wird gelesen (${(buffer.length / 1048576).toFixed(1).replace('.', ',')} MB) … das kann bei großen Baugruppen etwas dauern.`);
     const started = performance.now();

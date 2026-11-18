@@ -52,6 +52,7 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
     public static string? NotApplicable(Document doc, DocumentVersion v, DerivativeFormat format)
     {
         if (format == DerivativeFormat.PdfSheets) return $"{doc.FileName}: „PDF je Blatt“ entsteht zusammen mit der PDF (bei mehreren Blättern).";
+        if (format == DerivativeFormat.Mesh) return $"{doc.FileName}: die „3D-Ansicht“ entsteht zusammen mit dem STEP.";
         if (format == DerivativeFormat.Preview)
         {
             // Inventor-Dateien tragen ihr Vorschaubild selbst (Windows-Vorschau beim Einchecken)
@@ -475,7 +476,7 @@ public sealed class DerivativeService(PdmDbContext db, TimeProvider time, Micros
         // 0.51.0: weitere Ableitungen aus demselben Auftrag ("PDF je Blatt" neben der Gesamt-PDF)
         foreach (var extra in result.Extras ?? [])
         {
-            if (!(job.Format == DerivativeFormat.Pdf && extra.Format == DerivativeFormat.PdfSheets))
+            if (!(job.Format == DerivativeFormat.Pdf && extra.Format == DerivativeFormat.PdfSheets || job.Format == DerivativeFormat.Step && extra.Format == DerivativeFormat.Mesh))
             {
                 throw PdmException.BadRequest($"{extra.Format} kann nicht zusammen mit {job.Format} abgegeben werden.");
             }

@@ -105,6 +105,18 @@ public sealed class JobProcessor(PdmClient client, WorkerSettings settings, Inve
                 files.AddRange(sheetPdfs);
                 notes.Add($"PDF je Blatt: {sheetPdfs.Count} Dateien");
             }
+            // 0.55.0: leichte 3D-Ansicht (GLB) neben dem STEP - nur im PDM, nicht im Auftragsordner
+            if (work.Format == DerivativeFormat.Step && InventorSession.MeshPath(output) is var mesh && File.Exists(mesh))
+            {
+                var meshHash = FileHash.Sha256(mesh);
+                if ((await client.GetMissingBlobsAsync([meshHash], ct).ConfigureAwait(false)).Count > 0)
+                {
+                    await client.UploadBlobAsync(meshHash, mesh, ct).ConfigureAwait(false);
+                }
+                var meshSize = new FileInfo(mesh).Length;
+                extras.Add(new JobExtra(DerivativeFormat.Mesh, meshHash, meshSize, Path.GetFileName(mesh)));
+                notes.Add($"3D-Ansicht: {Path.GetFileName(mesh)} ({meshSize / 1024 / 1024.0:0.0} MB)");
+            }
             var copy = work.Released && settings.CopyToOrderFolder && work.CopyToOrderFolder;   // Arbeitsplatz und Projekt muessen beide wollen
             if (copy) notes.Add(DerivativeFiles.OrderFolderNote(work, settings.Workspaces));
             await client.CompleteJobAsync(work.JobId, new JobResult(hash, size, Path.GetFileName(result), inventor.Version,

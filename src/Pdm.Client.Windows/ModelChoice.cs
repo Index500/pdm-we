@@ -53,10 +53,23 @@ public sealed record ModelChoice(string Key, string BlobHash, string FileName, l
         if (best is null) return null;
 
         var source = $"Version {best.Version}" + (best.Released ? $", Index {best.Revision}" : "");
-        var info = $"{best.FileName} · aus {source} · erzeugt {best.CreatedAtUtc.ToLocalTime():dd.MM.yyyy HH:mm} · {best.Size / 1024.0 / 1024.0:0.0} MB";
         var banner = best.Current ? null
             : $"Veraltet: Das Modell zeigt {source}, aktuell ist Version {doc.LatestVersion}" +
               (doc.Revision is { Length: > 0 } r && r != best.Revision ? $", Index {r}" : "") + ". Ein neues erzeugt „STEP erzeugen“.";
+        // 0.55.0: leichte "3D-Ansicht" (STL/GLB) desselben Stands bevorzugen - grosse Hallen gehen nur so
+        if (MeshFor(best, derivatives) is { } mesh)
+        {
+            var meshInfo = $"3D-Ansicht {mesh.FileName} · aus {source} · erzeugt {mesh.CreatedAtUtc.ToLocalTime():dd.MM.yyyy HH:mm} · {mesh.Size / 1024.0 / 1024.0:0.0} MB" +
+                           $" (STEP {best.Size / 1024.0 / 1024.0:0.0} MB)";
+            return new ModelChoice("m-" + mesh.Id.ToString("N"), mesh.BlobHash, mesh.FileName, mesh.Size, meshInfo, banner, zUp);
+        }
+        var info = $"{best.FileName} · aus {source} · erzeugt {best.CreatedAtUtc.ToLocalTime():dd.MM.yyyy HH:mm} · {best.Size / 1024.0 / 1024.0:0.0} MB";
         return new ModelChoice("d-" + best.Id.ToString("N"), best.BlobHash, best.FileName, best.Size, info, banner, zUp);
     }
+
+    /// <summary>„3D-Ansicht“ (Netz) zum STEP: gleiche Version, gleicher Index und Freigabestand, die neueste.</summary>
+    public static DerivativeInfo? MeshFor(DerivativeInfo step, IEnumerable<DerivativeInfo> derivatives) =>
+        derivatives.Where(d => d.Format == DerivativeFormat.Mesh && d.Version == step.Version && d.Released == step.Released && d.Revision == step.Revision
+                               && (d.FileName.EndsWith(".stl", StringComparison.OrdinalIgnoreCase) || d.FileName.EndsWith(".glb", StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(d => d.CreatedAtUtc).FirstOrDefault();
 }

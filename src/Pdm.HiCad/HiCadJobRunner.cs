@@ -89,6 +89,16 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
                 files.AddRange(sheetPdfs);
                 notes.Add($"PDF je Blatt: {sheetPdfs.Count} Dateien");
             }
+            // 0.55.0: leichte 3D-Ansicht (STL) neben dem STEP - nur im PDM, nicht im Auftragsordner
+            if (work.Format == DerivativeFormat.Step && File.Exists(MeshPath(result)))
+            {
+                var mesh = MeshPath(result);
+                var meshHash = FileHash.Sha256(mesh);
+                if ((await client.GetMissingBlobsAsync(new[] { meshHash })).Count > 0) await client.UploadBlobAsync(meshHash, mesh);
+                var meshSize = new FileInfo(mesh).Length;
+                extras.Add(new JobExtra(DerivativeFormat.Mesh, meshHash, meshSize, Path.GetFileName(mesh)));
+                notes.Add($"3D-Ansicht: {Path.GetFileName(mesh)} ({meshSize / 1024 / 1024.0:0.0} MB)");
+            }
             var copy = work.Released && ClientSettings.CopyToOrderFolder() && work.CopyToOrderFolder;
             if (copy) notes.Add(DerivativeFiles.OrderFolderNote(work, ClientSettings.WorkspaceRoots()));
             await client.CompleteJobAsync(work.JobId, new JobResult(hash, size, Path.GetFileName(result), "HiCAD " + HiCadVersion(),
@@ -149,6 +159,9 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
         DerivativeFiles.TryDelete(Path.Combine(WorkRoot, work.JobId.ToString("N")));
         return $"✓ {work.DocumentNumber} Vorschau" + (sheets.Count > 0 ? $" ({sheets.Count} Blätter)" : "");
     }
+
+    /// <summary>Datei der leichten 3D-Ansicht neben dem STEP (0.55.0): "Name_3D.stl".</summary>
+    private static string MeshPath(string stepFile) => Path.Combine(Path.GetDirectoryName(stepFile)!, Path.GetFileNameWithoutExtension(stepFile) + "_3D.stl");
 
     /// <summary>Dateien in den Arbeitsordner laden (gleiche Ordnerstruktur wie im Tresor); liefert die Szene.</summary>
     private async Task<string> DownloadAsync(JobWork work, string folder)
@@ -219,6 +232,13 @@ internal sealed class HiCadJobRunner(UnconstrainedContext context, PdmClient cli
             if (format == DerivativeFormat.Step)
             {
                 FileIO.Save(output, new StepExportSettings());
+                // 0.55.0: leichte 3D-Ansicht als STL daneben (BV TAXI NAGEL: STEP 586 MB, STL 67 MB); scheitert sie, bleibt das STEP gueltig
+                try
+                {
+                    FileIO.Save(MeshPath(output), new STLExportSettings { FileMode = STLExportSettings.ExportFileMode.SingleFile });
+                    if (File.Exists(MeshPath(output))) PluginLog.Info($"  3D-Ansicht: {new FileInfo(MeshPath(output)).Length / 1024 / 1024} MB STL");
+                }
+                catch (Exception ex) { PluginLog.Error("3D-Ansicht (STL)", ex); }
                 return Exists(new List<string> { output });
             }
             if (format == DerivativeFormat.Dxf) return ExportFlatPatterns(output, notes);

@@ -577,8 +577,9 @@ public sealed record ArticleSaveRequest(string Name, ArticleKind Kind, string? S
 // ------------------------------------------------------------------ Ableitungen und Auftraege (Erweiterung E4)
 
 /// <summary>Ausgabeformate. Dxf = Blech-Abwicklung. Preview = Vorschaubild (PNG) einer HiCAD-Szene nachholen (Version 0.48.0): kein Ableitungsdokument, das Bild haengt danach an der Version.
-/// PdfSheets (Version 0.51.0) = PDF je Blatt als ZIP; entsteht zusammen mit der PDF einer Zeichnung mit mehreren Blaettern, wird nie einzeln beauftragt.</summary>
-public enum DerivativeFormat { Pdf, Dwg, Step, Dxf, Preview, PdfSheets }
+/// PdfSheets (Version 0.51.0) = PDF je Blatt als ZIP; entsteht zusammen mit der PDF einer Zeichnung mit mehreren Blaettern, wird nie einzeln beauftragt.
+/// Mesh (Version 0.55.0) = leichtes 3D-Netz fuer die Ansicht (HiCAD: STL, Inventor: glTF/GLB); entsteht zusammen mit dem STEP.</summary>
+public enum DerivativeFormat { Pdf, Dwg, Step, Dxf, Preview, PdfSheets, Mesh }
 
 public enum JobStatus { Queued, Running, Done, Failed, Canceled }
 

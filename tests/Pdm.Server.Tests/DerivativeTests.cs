@@ -249,6 +249,41 @@ public sealed class DerivativeTests
     }
 
     [Fact]
+    public async Task Leichte_3D_Ansicht_entsteht_mit_dem_STEP()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var (drawing, asm, _) = await CheckInAsync(client, Set(ws));
+
+        var ex = await Assert.ThrowsAsync<PdmClientException>(() => client.RequestDerivativesAsync([asm], [DerivativeFormat.Mesh]));
+        Assert.Contains(ex.Problem.Details!, d => d.Contains("zusammen mit dem STEP"));
+
+        async Task<(string Hash, long Size)> Up(string content) { var b = System.Text.Encoding.UTF8.GetBytes(content); var h = FileHash.Sha256(b); await client.UploadBlobAsync(h, b); return (h, b.Length); }
+        await client.RequestDerivativesAsync([asm], [DerivativeFormat.Step]);
+        await client.RequestDerivativesAsync([drawing], [DerivativeFormat.Pdf]);
+
+        // 3D-Ansicht nur zu einem STEP, nicht zu einer PDF
+        var pdfWork = await client.ClaimJobAsync("CAD-PC", [DerivativeFormat.Pdf]);
+        var pdf = await Up("PDF");
+        var wrong = await Up("GLB falsch");
+        await Assert.ThrowsAsync<PdmClientException>(() => client.CompleteJobAsync(pdfWork!.JobId, new JobResult(pdf.Hash, pdf.Size, pdfWork.TargetFileName,
+            Extras: [new JobExtra(DerivativeFormat.Mesh, wrong.Hash, wrong.Size, "x_3D.glb")])));
+
+        var stepWork = await client.ClaimJobAsync("CAD-PC", [DerivativeFormat.Step]);
+        var step = await Up("STEP");
+        var glb = await Up("GLB");
+        await client.CompleteJobAsync(stepWork!.JobId, new JobResult(step.Hash, step.Size, stepWork.TargetFileName, "Inventor Test",
+            Extras: [new JobExtra(DerivativeFormat.Mesh, glb.Hash, glb.Size, "25031_v1_ENTWURF_3D.glb")]));
+
+        var derivatives = await client.GetDerivativesAsync(asm);
+        Assert.True(derivatives.Single(d => d.Format == DerivativeFormat.Step).Current);
+        var mesh = derivatives.Single(d => d.Format == DerivativeFormat.Mesh);
+        Assert.Equal(("25031_v1_ENTWURF_3D.glb", true), (mesh.FileName, mesh.Current));
+        Assert.Equal(glb.Hash, ModelChoice.Pick((await client.GetDocumentAsync(asm)).Summary, derivatives, null)!.BlobHash);   // Ansicht nimmt das Netz
+    }
+
+    [Fact]
     public async Task Langer_Hinweis_wird_gekuerzt()
     {
         // Probelauf 14.11.2026: DXF-Hinweis mit allen Dateien > 4000 Zeichen -> PostgreSQL lehnte den Abschluss ab (HTTP 500)

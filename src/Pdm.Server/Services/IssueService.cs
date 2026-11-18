@@ -250,6 +250,7 @@ public sealed class IssueService(PdmDbContext db, TimeProvider time, ILogger<Iss
         DerivativeFormat.Dwg => "DWG",
         DerivativeFormat.Step => "STEP",
         DerivativeFormat.PdfSheets => "PDF je Blatt",
+        DerivativeFormat.Mesh => "3D-Ansicht",
         _ => "DXF",
     };
 

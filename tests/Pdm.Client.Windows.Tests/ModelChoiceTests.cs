@@ -63,4 +63,23 @@ public sealed class ModelChoiceTests
         Assert.True(ModelChoice.CanHaveModel(Doc("Halle.SZA", DocumentKind.Scene, CadSystem.HiCad)));
         Assert.False(ModelChoice.CanHaveModel(Doc("25031.idw", DocumentKind.Drawing)));
     }
+
+    [Fact]
+    public void Leichte_3D_Ansicht_wird_bevorzugt()
+    {
+        var step = Step(3, true, size: 600_000_000);
+        var mesh = Step(3, true, format: DerivativeFormat.Mesh, file: "Halle_rev.002_3D.stl", size: 70_000_000);
+        var oldMesh = Step(2, false, "001", format: DerivativeFormat.Mesh, file: "Halle_rev.001_3D.stl");
+
+        var choice = ModelChoice.Pick(Doc("Halle.SZA", DocumentKind.Scene, CadSystem.HiCad), [step, mesh, oldMesh], null)!;
+        Assert.Equal(mesh.BlobHash, choice.BlobHash);
+        Assert.Equal("m-" + mesh.Id.ToString("N"), choice.Key);
+        Assert.False(choice.IsTooLarge);                                                            // 67 MB statt 572 MB
+        Assert.Contains("3D-Ansicht Halle_rev.002_3D.stl", choice.Info);
+        Assert.Contains("(STEP 572,2 MB)", choice.Info.Replace('.', ','));
+
+        // nur eine 3D-Ansicht eines aelteren Stands: dann das aktuelle STEP
+        Assert.Equal(step.BlobHash, ModelChoice.Pick(Doc("Halle.SZA", DocumentKind.Scene, CadSystem.HiCad), [step, oldMesh], null)!.BlobHash);
+        Assert.Equal(mesh, ModelChoice.MeshFor(step, [mesh with { FileName = "x.wrl" }, mesh]));            // nur STL/GLB
+    }
 }

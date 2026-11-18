@@ -96,6 +96,7 @@ public static class Texts
         DerivativeFormat.Step => "STEP",
         DerivativeFormat.Preview => "Vorschau",
         DerivativeFormat.PdfSheets => "PDF je Blatt",
+        DerivativeFormat.Mesh => "3D-Ansicht",
         _ => "DXF-Abwicklung",
     };
 

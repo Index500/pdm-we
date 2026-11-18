@@ -17,6 +17,7 @@ public static class JobOverview
     {
         DerivativeFormat.Preview => "Vorschau",
         DerivativeFormat.PdfSheets => "PDF je Blatt",
+        DerivativeFormat.Mesh => "3D-Ansicht",
         _ => f.ToString().ToUpperInvariant(),
     };
 

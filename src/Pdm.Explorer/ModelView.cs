@@ -109,10 +109,33 @@ public sealed class ModelView : ContentControl
         _error.Visibility = Visibility.Visible;
     }
 
+    private static bool _cacheChecked;
+
+    /// <summary>
+    /// Nach einem Update einmal den Browser-Cache leeren (0.55.0): WebView2 behielt sonst die alte Seite (viewer.js) aus dem
+    /// Programmordner - beim Test lief nach dem Neubau weiter die alte Fassung. Merker: Version in einer Datei neben den Browserdaten.
+    /// </summary>
+    private static async Task ClearCacheAfterUpdateAsync(CoreWebView2 core)
+    {
+        if (_cacheChecked) return;
+        _cacheChecked = true;
+        try
+        {
+            var version = typeof(ModelView).Assembly.GetName().Version?.ToString() ?? "";
+            var marker = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "PdmWE", "WebView2", "ansicht-version.txt");
+            if (File.Exists(marker) && File.ReadAllText(marker).Trim() == version) return;
+            await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache | CoreWebView2BrowsingDataKinds.CacheStorage);
+            Directory.CreateDirectory(Path.GetDirectoryName(marker)!);
+            File.WriteAllText(marker, version);
+        }
+        catch (Exception) { /* Cache leeren ist Komfort, die Ansicht geht auch ohne */ }
+    }
+
     private async Task InitAsync()
     {
         await _web.EnsureCoreWebView2Async(await PdfView.Environment());
         var core = _web.CoreWebView2;
+        await ClearCacheAfterUpdateAsync(core);
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = false;

@@ -16,6 +16,10 @@ public sealed class InventorSession : IDisposable
     private const string PdfTranslator = "{0AC6FD96-2F4D-42CE-8BE0-8AEA580399E4}";
     private const string DwgTranslator = "{C24E3AC2-122E-11D5-8E91-0010B541CD80}";
     private const string StepTranslator = "{90AF7F40-0C01-11D5-8E83-0010B541CD80}";
+    private const string GltfTranslator = "{856E3C5D-A1F4-4B86-A6C0-8B849C0C8BE0}";   // Inventor 2025: „Translator: glTF“
+
+    /// <summary>Datei der leichten 3D-Ansicht neben dem STEP (0.55.0): "Name_3D.glb".</summary>
+    public static string MeshPath(string stepTarget) => Path.Combine(Path.GetDirectoryName(stepTarget)!, Path.GetFileNameWithoutExtension(stepTarget) + "_3D.glb");
     private const int FileBrowseIoMechanism = 13059;   // kFileBrowseIOMechanism
     private const int PrintAllSheets = 14082;          // PrintRangeEnum.kPrintAllSheets (14081 = nur aktuelles Blatt)
     private const int SheetMetalDefinition = InventorFileReader.SheetMetalDefinitionType;
@@ -115,6 +119,9 @@ public sealed class InventorSession : IDisposable
                     break;
                 case DerivativeFormat.Step:
                     Translate((object)app, (object)doc, StepTranslator, target, ("ApplicationProtocolType", 3));   // AP214
+                    // 0.55.0: dazu die leichte 3D-Ansicht als GLB (Farben, Teile); scheitert sie, bleibt das STEP gueltig
+                    try { Translate((object)app, (object)doc, GltfTranslator, MeshPath(target)); }
+                    catch (Exception ex) { _log("  3D-Ansicht (glTF) nicht erzeugt: " + ex.Message); }
                     break;
                 case DerivativeFormat.Dxf:
                     dynamic def = doc.ComponentDefinition;
