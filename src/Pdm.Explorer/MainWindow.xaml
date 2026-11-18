@@ -68,78 +68,103 @@
             </Grid>
         </Border>
 
-        <!-- ============================================================ Befehlsleiste -->
-        <Border DockPanel.Dock="Top" Background="{StaticResource Card}" BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1" Padding="14,7">
-            <WrapPanel>
-                <Button Style="{StaticResource PrimaryToolButton}" Tag="&#xE898;" Content="Einchecken …" Command="{Binding CheckInCommand}"
-                        ToolTip="Dateien aus dem Arbeitsordner einchecken. Inventor-Referenzen, Struktur und Vorschaubilder werden automatisch mitgenommen." />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE72E;" Content="Auschecken" Command="{Binding LockCommand}" ToolTip="Zum Bearbeiten sperren" />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE785;" Content="Sperre aufheben" Command="{Binding UnlockCommand}" />
-                <Rectangle Style="{StaticResource ToolSeparator}" />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE724;" Content="Zur Prüfung" Command="{Binding SubmitCommand}" />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE7B8;" Content="Freigabepaket …" Command="{Binding CreatePackageCommand}"
-                        ToolTip="Auswahl mit fehlenden Teilen und Zeichnungen als ein Paket zur Prüfung geben – wird zusammen freigegeben oder zurückgewiesen" />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE7A7;" Content="Zurückweisen" Command="{Binding RejectCommand}" />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE73E;" Content="Freigeben" Command="{Binding ReleaseCommand}"
-                        ToolTip="Vergibt den nächsten Index. Baugruppen nur mit freigegebenen Teilen (Teile mit auswählen)." />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE895;" Content="Neuer Index" Command="{Binding ReviseCommand}" ToolTip="Freigegebenes wieder in Arbeit nehmen" />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE733;" Content="Ungültig" Command="{Binding ObsoleteCommand}" />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE8C8;" Content="Kopieren …" Command="{Binding CopyCommand}"
-                        ToolTip="Baugruppe/Teil mit Teilen und Zeichnungen unter neuen Namen kopieren (z. B. als Vorlage für einen neuen Auftrag) – die Kopien bekommen eigene Nummern" />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE8AC;" Content="Umbenennen …" Command="{Binding RenameCommand}"
-                        ToolTip="Dokument umbenennen oder in einen anderen Ordner des Auftrags verschieben – mit Historie; Baugruppen und Zeichnungen ziehen die Referenz nach" />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE711;" Content="Löschen" Command="{Binding DeleteCommand}"
-                        ToolTip="Versehentlich eingecheckte, nie freigegebene Dokumente in den Papierkorb legen. Die Dateien im Arbeitsordner bleiben." />
-                <Rectangle Style="{StaticResource ToolSeparator}" />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE8AB;" Content="Felder übertragen" Command="{Binding TransferFieldsCommand}"
-                        ToolTip="PDM-Felder (Projekt, Kunde, Benennung …) in die Inventor-Dateien im Auftragsordner schreiben und neu einchecken" />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE896;" Content="Herunterladen …" Command="{Binding DownloadCommand}" />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE734;" Content="Vormerken" Command="{Binding BookmarkCommand}"
-                        ToolTip="Markierte Dokumente auf die persönliche Merkliste (Reiter „Mappen“)" />
-                <Rectangle Style="{StaticResource ToolSeparator}" />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE8B7;" Content="Arbeitsbereich" Command="{Binding ShowWorkspaceCommand}"
-                        ToolTip="Auftragsordner des Projekts mit dem PDM vergleichen: lokal geändert, neu, veraltet" />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE8A5;" Content="Neu aus Vorlage …" Command="{Binding NewFromTemplateCommand}"
-                        ToolTip="Neue Datei aus einer Vorlage mit der nächsten Projektnummer anlegen und einchecken" />
-                <Button x:Name="DeriveButton" Style="{StaticResource ToolButton}" Tag="&#xE749;" Click="DeriveButton_Click"
-                        ToolTip="PDF, DWG, STEP oder DXF-Abwicklung für die markierten Dokumente erzeugen lassen (Worker mit Inventor)">
+        <!-- ============================================================ Befehlsleiste (Menueband) -->
+        <Border DockPanel.Dock="Top" Background="{StaticResource Card}" BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1" Padding="8,6,8,3">
+            <local:RibbonPanel>
+                <local:RibbonGroup Header="Dateien">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="Ableiten" />
-                        <TextBlock Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="9" Margin="6,1,0,0" />
+                        <local:RibbonButton Style="{StaticResource RibbonPrimaryButton}" Glyph="&#xE898;" Label="Einchecken …" Command="{Binding CheckInCommand}"
+                                            ToolTip="Dateien aus dem Arbeitsordner einchecken. Inventor-Referenzen, Struktur und Vorschaubilder werden automatisch mitgenommen." />
+                        <local:RibbonButton Style="{StaticResource RibbonLargeButton}" Glyph="&#xE72E;" Label="Auschecken" Command="{Binding LockCommand}" ToolTip="Zum Bearbeiten sperren" />
+                        <UniformGrid Style="{StaticResource RibbonColumn}">
+                            <local:RibbonButton Style="{StaticResource RibbonSmallButton}" Glyph="&#xE785;" Label="Sperre aufheben" Command="{Binding UnlockCommand}" />
+                            <local:RibbonButton Style="{StaticResource RibbonSmallButton}" Glyph="&#xE896;" Label="Herunterladen …" Command="{Binding DownloadCommand}" />
+                        </UniformGrid>
                     </StackPanel>
-                    <Button.ContextMenu>
-                        <ContextMenu>
-                            <MenuItem Header="Standard je Dokumentart (Zeichnung: PDF + DWG, Modell: STEP, Blech: + DXF)"
-                                      Command="{Binding DeriveCommand}" CommandParameter="Standard" />
-                            <Separator />
-                            <MenuItem Header="PDF" Command="{Binding DeriveCommand}" CommandParameter="Pdf" />
-                            <MenuItem Header="DWG" Command="{Binding DeriveCommand}" CommandParameter="Dwg" />
-                            <MenuItem Header="STEP" Command="{Binding DeriveCommand}" CommandParameter="Step" />
-                            <MenuItem Header="DXF-Abwicklung (Blech)" Command="{Binding DeriveCommand}" CommandParameter="Dxf" />
-                            <Separator />
-                            <MenuItem Header="Vorschau und Blattbilder (HiCAD-Szenen)" Command="{Binding DeriveCommand}" CommandParameter="Preview"
-                                      ToolTip="Neues Vorschaubild (bei mehreren Blättern auch je Blatt) für die markierten HiCAD-Szenen; erzeugt im HiCAD-Plugin, keine neue Version" />
-                            <MenuItem Header="Fehlende Vorschauen nachholen (HiCAD) …" Command="{Binding RequestMissingPreviewsCommand}"
-                                      ToolTip="Alle HiCAD-Szenen ohne Vorschau- oder Blattbild – im gewählten Projekt, sonst überall" />
-                        </ContextMenu>
-                    </Button.ContextMenu>
-                </Button>
-                <Button x:Name="CollectionButton" Style="{StaticResource ToolButton}" Tag="&#xE8F1;" Click="CollectionButton_Click"
-                        ToolTip="Markierte Dokumente in eine Mappe legen (z. B. Wiederholteile)">
+                </local:RibbonGroup>
+
+                <local:RibbonGroup Header="Freigabe">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="Zur Mappe" />
-                        <TextBlock Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="9" Margin="6,1,0,0" />
+                        <local:RibbonButton Style="{StaticResource RibbonLargeButton}" Glyph="&#xE724;" Label="Zur Prüfung" Command="{Binding SubmitCommand}" />
+                        <local:RibbonButton Style="{StaticResource RibbonLargeButton}" Glyph="&#xE7B8;" Label="Freigabepaket …" Command="{Binding CreatePackageCommand}"
+                                            ToolTip="Auswahl mit fehlenden Teilen und Zeichnungen als ein Paket zur Prüfung geben – wird zusammen freigegeben oder zurückgewiesen" />
+                        <local:RibbonButton Style="{StaticResource RibbonLargeButton}" Glyph="&#xE73E;" Label="Freigeben" Command="{Binding ReleaseCommand}"
+                                            ToolTip="Vergibt den nächsten Index. Baugruppen nur mit freigegebenen Teilen (Teile mit auswählen)." />
+                        <UniformGrid Style="{StaticResource RibbonColumn}">
+                            <local:RibbonButton Style="{StaticResource RibbonSmallButton}" Glyph="&#xE7A7;" Label="Zurückweisen" Command="{Binding RejectCommand}" />
+                            <local:RibbonButton Style="{StaticResource RibbonSmallButton}" Glyph="&#xE895;" Label="Neuer Index" Command="{Binding ReviseCommand}" ToolTip="Freigegebenes wieder in Arbeit nehmen" />
+                            <local:RibbonButton Style="{StaticResource RibbonSmallButton}" Glyph="&#xE733;" Label="Ungültig" Command="{Binding ObsoleteCommand}" />
+                        </UniformGrid>
                     </StackPanel>
-                </Button>
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE7C4;" Content="Aufträge" Command="{Binding ShowJobsCommand}"
-                        ToolTip="Alle Ableitungsaufträge: wartend, laufend, fertig, Fehler" />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE8AB;" Content="ERP-Übergabe" Command="{Binding ShowErpOutboxCommand}"
-                        ToolTip="Übergabe freigegebener Artikel ans ERP: wartend, übergeben, aufgegeben" />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE7B8;" Content="Pakete" Command="{Binding ShowPackagesCommand}"
-                        ToolTip="Freigabepakete: offene prüfen, freigeben, zurückweisen; abgeschlossene ansehen" />
-                <Button Style="{StaticResource ToolButton}" Tag="&#xE74D;" Content="Papierkorb" Command="{Binding ShowTrashCommand}"
-                        ToolTip="Gelöschte Dokumente ansehen und wiederherstellen" />
-            </WrapPanel>
+                </local:RibbonGroup>
+
+                <local:RibbonGroup Header="Bearbeiten">
+                    <StackPanel Orientation="Horizontal">
+                        <local:RibbonButton Style="{StaticResource RibbonLargeButton}" Glyph="&#xE8C8;" Label="Kopieren …" Command="{Binding CopyCommand}"
+                                            ToolTip="Baugruppe/Teil mit Teilen und Zeichnungen unter neuen Namen kopieren (z. B. als Vorlage für einen neuen Auftrag) – die Kopien bekommen eigene Nummern" />
+                        <UniformGrid Style="{StaticResource RibbonColumn}">
+                            <local:RibbonButton Style="{StaticResource RibbonSmallButton}" Glyph="&#xE8AC;" Label="Umbenennen …" Command="{Binding RenameCommand}"
+                                                ToolTip="Dokument umbenennen oder in einen anderen Ordner des Auftrags verschieben – mit Historie; Baugruppen und Zeichnungen ziehen die Referenz nach" />
+                            <local:RibbonButton Style="{StaticResource RibbonSmallButton}" Glyph="&#xE8AB;" Label="Felder übertragen" Command="{Binding TransferFieldsCommand}"
+                                                ToolTip="PDM-Felder (Projekt, Kunde, Benennung …) in die Inventor-Dateien im Auftragsordner schreiben und neu einchecken" />
+                            <local:RibbonButton Style="{StaticResource RibbonSmallButton}" Glyph="&#xE711;" Label="Löschen" Command="{Binding DeleteCommand}"
+                                                ToolTip="Versehentlich eingecheckte, nie freigegebene Dokumente in den Papierkorb legen. Die Dateien im Arbeitsordner bleiben." />
+                        </UniformGrid>
+                    </StackPanel>
+                </local:RibbonGroup>
+
+                <local:RibbonGroup Header="Erzeugen">
+                    <StackPanel Orientation="Horizontal">
+                        <local:RibbonButton Style="{StaticResource RibbonLargeButton}" Glyph="&#xE8A5;" Label="Neu aus Vorlage …" MaxWidth="80" Command="{Binding NewFromTemplateCommand}"
+                                            ToolTip="Neue Datei aus einer Vorlage mit der nächsten Projektnummer anlegen und einchecken" />
+                        <local:RibbonButton x:Name="DeriveButton" Style="{StaticResource RibbonLargeButton}" Glyph="&#xE749;" Label="Ableiten" HasDropDown="True" Click="DeriveButton_Click"
+                                            ToolTip="PDF, DWG, STEP oder DXF-Abwicklung für die markierten Dokumente erzeugen lassen (Worker mit Inventor)">
+                            <local:RibbonButton.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Standard je Dokumentart (Zeichnung: PDF + DWG, Modell: STEP, Blech: + DXF)"
+                                              Command="{Binding DeriveCommand}" CommandParameter="Standard" />
+                                    <Separator />
+                                    <MenuItem Header="PDF" Command="{Binding DeriveCommand}" CommandParameter="Pdf" />
+                                    <MenuItem Header="DWG" Command="{Binding DeriveCommand}" CommandParameter="Dwg" />
+                                    <MenuItem Header="STEP" Command="{Binding DeriveCommand}" CommandParameter="Step" />
+                                    <MenuItem Header="DXF-Abwicklung (Blech)" Command="{Binding DeriveCommand}" CommandParameter="Dxf" />
+                                    <Separator />
+                                    <MenuItem Header="Vorschau und Blattbilder (HiCAD-Szenen)" Command="{Binding DeriveCommand}" CommandParameter="Preview"
+                                              ToolTip="Neues Vorschaubild (bei mehreren Blättern auch je Blatt) für die markierten HiCAD-Szenen; erzeugt im HiCAD-Plugin, keine neue Version" />
+                                    <MenuItem Header="Fehlende Vorschauen nachholen (HiCAD) …" Command="{Binding RequestMissingPreviewsCommand}"
+                                              ToolTip="Alle HiCAD-Szenen ohne Vorschau- oder Blattbild – im gewählten Projekt, sonst überall" />
+                                </ContextMenu>
+                            </local:RibbonButton.ContextMenu>
+                        </local:RibbonButton>
+                    </StackPanel>
+                </local:RibbonGroup>
+
+                <local:RibbonGroup Header="Organisieren">
+                    <StackPanel Orientation="Horizontal">
+                        <local:RibbonButton Style="{StaticResource RibbonLargeButton}" Glyph="&#xE8B7;" Label="Arbeitsbereich" Command="{Binding ShowWorkspaceCommand}"
+                                            ToolTip="Auftragsordner des Projekts mit dem PDM vergleichen: lokal geändert, neu, veraltet" />
+                        <UniformGrid Style="{StaticResource RibbonColumn}">
+                            <local:RibbonButton Style="{StaticResource RibbonSmallButton}" Glyph="&#xE734;" Label="Vormerken" Command="{Binding BookmarkCommand}"
+                                                ToolTip="Markierte Dokumente auf die persönliche Merkliste (Reiter „Mappen“)" />
+                            <local:RibbonButton x:Name="CollectionButton" Style="{StaticResource RibbonSmallButton}" Glyph="&#xE8F1;" Label="Zur Mappe" HasDropDown="True" Click="CollectionButton_Click"
+                                                ToolTip="Markierte Dokumente in eine Mappe legen (z. B. Wiederholteile)" />
+                            <local:RibbonButton Style="{StaticResource RibbonSmallButton}" Glyph="&#xE74D;" Label="Papierkorb" Command="{Binding ShowTrashCommand}"
+                                                ToolTip="Gelöschte Dokumente ansehen und wiederherstellen" />
+                        </UniformGrid>
+                    </StackPanel>
+                </local:RibbonGroup>
+
+                <local:RibbonGroup Header="Übersichten">
+                    <UniformGrid Style="{StaticResource RibbonColumn}">
+                        <local:RibbonButton Style="{StaticResource RibbonSmallButton}" Glyph="&#xE7C4;" Label="Aufträge" Command="{Binding ShowJobsCommand}"
+                                            ToolTip="Alle Ableitungsaufträge: wartend, laufend, fertig, Fehler" />
+                        <local:RibbonButton Style="{StaticResource RibbonSmallButton}" Glyph="&#xE7B8;" Label="Pakete" Command="{Binding ShowPackagesCommand}"
+                                            ToolTip="Freigabepakete: offene prüfen, freigeben, zurückweisen; abgeschlossene ansehen" />
+                        <local:RibbonButton Style="{StaticResource RibbonSmallButton}" Glyph="&#xE8AB;" Label="ERP-Übergabe" Command="{Binding ShowErpOutboxCommand}"
+                                            ToolTip="Übergabe freigegebener Artikel ans ERP: wartend, übergeben, aufgegeben" />
+                    </UniformGrid>
+                </local:RibbonGroup>
+            </local:RibbonPanel>
         </Border>
 
         <!-- ============================================================ Statuszeile -->

@@ -298,6 +298,138 @@
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
+    <!-- ================================================================ Menueband (Befehlsleiste im Hauptfenster) -->
+    <Style TargetType="local:RibbonGroup">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="local:RibbonGroup">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <DockPanel Margin="6,0">
+                            <ContentPresenter DockPanel.Dock="Bottom" ContentSource="Header" HorizontalAlignment="Center" Margin="0,3,0,0"
+                                              TextElement.FontSize="11" TextElement.FontWeight="Normal" TextElement.Foreground="{StaticResource SubtleFg}" />
+                            <ContentPresenter />
+                        </DockPanel>
+                        <Rectangle Grid.Column="1" Width="1" Fill="{StaticResource Muted2}" Margin="0,2" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Spalte mit bis zu drei kleinen Befehlen -->
+    <Style x:Key="RibbonColumn" TargetType="UniformGrid">
+        <Setter Property="Columns" Value="1" />
+        <Setter Property="Rows" Value="3" />
+        <Setter Property="Height" Value="72" />
+        <Setter Property="Margin" Value="2,0" />
+    </Style>
+
+    <Style x:Key="RibbonButtonBase" TargetType="local:RibbonButton" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="GlyphBrush" Value="{StaticResource Primary}" />
+        <Setter Property="HoverBackground" Value="{StaticResource Muted}" />
+        <Setter Property="Margin" Value="0" />
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.38" />
+                <Setter Property="GlyphBrush" Value="{StaticResource MutedFg}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- Wichtiger Befehl: grosses Symbol, Beschriftung darunter -->
+    <Style x:Key="RibbonLargeButton" TargetType="local:RibbonButton" BasedOn="{StaticResource RibbonButtonBase}">
+        <Setter Property="MinWidth" Value="62" />
+        <Setter Property="MaxWidth" Value="100" />
+        <Setter Property="MinHeight" Value="72" />
+        <Setter Property="Padding" Value="6,6,6,2" />
+        <Setter Property="Margin" Value="0,0,2,0" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="local:RibbonButton">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="{StaticResource Radius}" Padding="{TemplateBinding Padding}">
+                        <StackPanel>
+                            <TextBlock Text="{TemplateBinding Glyph}" Style="{StaticResource Icon}" FontSize="22" HorizontalAlignment="Center"
+                                       Foreground="{TemplateBinding GlyphBrush}" Margin="0,0,0,4" />
+                            <TextBlock Text="{TemplateBinding Label}" Foreground="{TemplateBinding Foreground}" FontSize="12" LineHeight="15"
+                                       TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" />
+                            <TextBlock x:Name="Chevron" Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="8" HorizontalAlignment="Center"
+                                       Foreground="{TemplateBinding Foreground}" Margin="0,2,0,0" Visibility="Collapsed" />
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="HasDropDown" Value="True">
+                            <Setter TargetName="Chevron" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{Binding HoverBackground, RelativeSource={RelativeSource TemplatedParent}}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.85" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Hervorgehobener Hauptbefehl (Einchecken) -->
+    <Style x:Key="RibbonPrimaryButton" TargetType="local:RibbonButton" BasedOn="{StaticResource RibbonLargeButton}">
+        <Setter Property="Background" Value="{StaticResource Primary}" />
+        <Setter Property="Foreground" Value="White" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="GlyphBrush" Value="White" />
+        <Setter Property="HoverBackground" Value="{StaticResource PrimaryHover}" />
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.42" />
+                <Setter Property="GlyphBrush" Value="White" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- Seltener Befehl: kleine Zeile; in der platzsparenden Darstellung nur das Symbol -->
+    <Style x:Key="RibbonSmallButton" TargetType="local:RibbonButton" BasedOn="{StaticResource RibbonButtonBase}">
+        <Setter Property="Padding" Value="6,0" />
+        <Setter Property="Height" Value="23" />
+        <Setter Property="VerticalAlignment" Value="Top" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="local:RibbonButton">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="{StaticResource Radius}" Padding="{TemplateBinding Padding}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{TemplateBinding Glyph}" Style="{StaticResource Icon}" Foreground="{TemplateBinding GlyphBrush}" />
+                            <TextBlock x:Name="LabelText" Text="{TemplateBinding Label}" Foreground="{TemplateBinding Foreground}" FontSize="12"
+                                       VerticalAlignment="Center" Margin="7,0,0,0" />
+                            <TextBlock x:Name="Chevron" Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="8" Foreground="{TemplateBinding Foreground}"
+                                       Margin="5,1,0,0" Visibility="Collapsed" />
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="HasDropDown" Value="True">
+                            <Setter TargetName="Chevron" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="local:RibbonGroup.IsCompact" Value="True">
+                            <Setter TargetName="LabelText" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{Binding HoverBackground, RelativeSource={RelativeSource TemplatedParent}}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Muted2}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- ================================================================ Eingabefelder -->
     <Style TargetType="TextBox">
         <Setter Property="Background" Value="{StaticResource Card}" />
