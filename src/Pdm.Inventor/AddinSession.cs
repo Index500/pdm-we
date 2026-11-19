@@ -128,9 +128,11 @@ internal sealed class AddinSession(Inv.Application app, PdmClient client)
         progress?.Report("Lade ins PDM …");
         var summary = Wait(() => plan.Builder.ExecuteAsync(Client, comment));
         AddinLog.Info($"Eingecheckt: {path} -> {string.Join(", ", summary.Result.Files.Select(f => f.DocumentNumber + " V" + f.Version))}");
-        foreach (var w in plan.Warnings) AddinLog.Info("Hinweis: " + w);
+        // Hinweise des Arbeitsplatzes und des Servers zusammen zeigen (0.69.0)
+        var hints = plan.Warnings.Concat(summary.Result.Notes ?? []).ToList();
+        foreach (var w in hints) AddinLog.Info("Hinweis: " + w);
         _entries.TryRemove(location.OrderFolder, out _);
-        return new CheckInOutcome(summary, plan.Warnings, saved);
+        return new CheckInOutcome(summary, hints, saved);
     }
 
     // ------------------------------------------------------------------ Auschecken

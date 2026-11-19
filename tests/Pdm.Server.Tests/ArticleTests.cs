@@ -281,6 +281,41 @@ public sealed class ArticleTests
         Assert.Equal(own.Number, (await client.GetStructureAsync(asmId)).Single().Article!.Number);
     }
 
+    /// <summary>
+    /// 0.69.0: Dieselbe Datei mit EN-Nummer liegt an zwei Stellen auf der Platte (Kopie in einem anderen
+    /// Auftragsordner). Der Check-in macht daraus kein zweites Dokument, sondern verweist auf das bekannte - sonst
+    /// gäbe es die Bauteilnummer zweimal, und der ganze Check-in würde abgelehnt.
+    /// </summary>
+    [Fact]
+    public async Task Dieselbe_EN_Datei_an_zweiter_Stelle_wird_nicht_zum_zweiten_Dokument()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+
+        var original = ws.Write("25031/02_Bauteile/EN-10001.ipt", "PART v1");
+        await new CheckInBuilder(ws.Root)
+            .AddFile(original, CadSystem.Inventor, DocumentKind.Part, new Dictionary<string, string> { ["Part Number"] = "EN-10001", ["Description"] = "Knotenblech" })
+            .ExecuteAsync(client);
+        var known = (await client.SearchAsync("EN-10001.ipt")).Single();
+
+        // Kopie derselben Datei in einem anderen Auftragsordner, dazu eine Baugruppe, die sie verwendet
+        var copy = ws.Write("25032/EN-10001.ipt", "PART v1");
+        var asm = ws.Write("25032/Kran.iam", "ASM v1");
+        var result = (await new CheckInBuilder(ws.Root)
+            .AddFile(asm, CadSystem.Inventor, DocumentKind.Assembly, new Dictionary<string, string> { ["Part Number"] = "25032" })
+            .AddFile(copy, CadSystem.Inventor, DocumentKind.Part, new Dictionary<string, string> { ["Part Number"] = "EN-10001" })
+            .AddReference(asm, copy)
+            .ExecuteAsync(client)).Result;
+
+        // kein zweites Dokument, kein zweiter Artikel - und die Baugruppe verweist auf das bekannte Dokument
+        Assert.Equal(known.Id, result.Files.Single(f => f.ClientId == copy).DocumentId);
+        Assert.False(result.Files.Single(f => f.ClientId == copy).Created);
+        Assert.Single(await client.SearchAsync("EN-10001.ipt"));
+        Assert.Equal(2, (await client.SearchArticlesAsync()).Count);              // Bauteil und Baugruppe
+        Assert.Contains(result.Notes!, n => n.Contains("EN-10001.ipt") && n.Contains(known.Number));
+    }
+
     /// <summary>Auch von Hand laesst sich eine vergebene Bauteilnummer nicht ein zweites Mal eintragen.</summary>
     [Fact]
     public async Task Bauteilnummer_von_Hand_nicht_doppelt()

@@ -84,11 +84,29 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, Proje
         var sheetPreviews = new List<(Document Doc, DocumentVersion Version, int SheetCount)>();   // 0.50.0: Bild je Blatt
         var resolved = new Dictionary<string, (Document Doc, DocumentVersion Version, bool Created, bool NewVersion)>(StringComparer.Ordinal);
         var notEditable = new List<string>();
+        var notes = new List<string>();
         var projectCache = new Dictionary<string, Project?>(StringComparer.Ordinal);
         foreach (var file in request.Files)
         {
             var key = keyOf[file.ClientId];
             var created = false;
+            // 0.69.0: Dieselbe Datei mit EN-Nummer liegt an zwei Stellen auf der Platte (Kopie in einem anderen
+            // Auftragsordner). Die Nummer gehoert zu genau einem Dokument: Der Check-in nimmt die Kopie nicht als
+            // neues Dokument auf, sondern verweist auf das bekannte - sonst gaebe es die Bauteilnummer zweimal, und
+            // der ganze Check-in wuerde abgelehnt (Praxistest 25033, Kran_Schallschutzwand).
+            if (!documents.ContainsKey(key) && await KnownElsewhereAsync(file, ct) is { } known)
+            {
+                var latestKnown = await db.DocumentVersions
+                    .FirstOrDefaultAsync(v => v.DocumentId == known.Id && v.VersionNumber == known.LatestVersion, ct);
+                if (latestKnown is not null)
+                {
+                    notes.Add($"{file.FileName}: im PDM als {known.Number} unter „{known.FolderPath}“ geführt. Die Datei in "
+                              + $"„{Document.NormalizeFolder(file.FolderPath)}“ ist eine Kopie und wurde nicht eingecheckt"
+                              + (latestKnown.BlobHash == file.BlobHash ? "." : " – ihr Inhalt weicht vom eingecheckten Stand ab."));
+                    resolved[file.ClientId] = (known, latestKnown, false, false);
+                    continue;
+                }
+            }
             if (!documents.TryGetValue(key, out var doc))
             {
                 doc = new Document
@@ -242,7 +260,19 @@ public sealed class CheckInService(PdmDbContext db, NumberService numbers, Proje
                 var r = resolved[f.ClientId];
                 return new CheckInResultFile(f.ClientId, r.Doc.Id, r.Doc.Number, r.Version.VersionNumber, r.Created, r.NewVersion);
             })
-            .ToList());
+            .ToList(), notes.Count == 0 ? null : notes);
+    }
+
+    /// <summary>
+    /// Dokument, das diese Datei mit EN-Nummer im PDM schon ist - unter einem anderen Pfad (0.69.0). Eine Nummer aus
+    /// dem EN-Kreis gehoert zu genau einer Datei; taucht sie an zweiter Stelle auf, ist das eine Kopie auf der Platte.
+    /// Nur Bauteile, Baugruppen und Inventor-Zeichnungen tragen solche Nummern.
+    /// </summary>
+    private async Task<Document?> KnownElsewhereAsync(CheckInFile file, CancellationToken ct)
+    {
+        if (!PartNumbers.IsNumbered(file.FileName) || PartNumbers.FromDrawingFileName(file.FileName) is null) return null;
+        var name = file.FileName.Trim().ToUpperInvariant();
+        return await db.Documents.FirstOrDefaultAsync(d => d.FileName.ToUpper() == name, ct);
     }
 
     private void AddSheets(Guid versionId, IReadOnlyList<SheetInfo> sheets)

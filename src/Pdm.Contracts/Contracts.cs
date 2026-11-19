@@ -151,7 +151,11 @@ public sealed record CheckInRequest(IReadOnlyList<CheckInFile> Files, string? Co
 
 public sealed record CheckInResultFile(string ClientId, Guid DocumentId, string DocumentNumber, int Version, bool Created, bool NewVersion);
 
-public sealed record CheckInResult(Guid TransactionId, IReadOnlyList<CheckInResultFile> Files);
+/// <param name="Notes">
+/// Hinweise des Servers zum Check-in, z. B. eine Datei mit EN-Nummer, die es im PDM schon an anderer Stelle gibt
+/// (0.69.0). Die Clients zeigen sie zusammen mit ihren eigenen Hinweisen.
+/// </param>
+public sealed record CheckInResult(Guid TransactionId, IReadOnlyList<CheckInResultFile> Files, IReadOnlyList<string>? Notes = null);
 
 // ------------------------------------------------------------------ Tresor
 
