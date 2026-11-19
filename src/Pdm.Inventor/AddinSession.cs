@@ -391,7 +391,7 @@ internal sealed class AddinSession(Inv.Application app, PdmClient client)
             progress?.Report("Speichere " + fileName + " …");
             doc.SaveAs(target, false);
             AddinLog.Info("Neu mit PDM-Nummer gespeichert: " + target);
-            WriteNewFileProperties(doc, fileName, choice.Benennung, progress);
+            WriteNewFileProperties(doc, fileName, choice.Benennung, choice.Project, progress);
             var checkIn = CheckIn(progress, "Neu angelegt in Inventor");
             var number = SetNewFields(checkIn.Summary, target, choice.Benennung, progress);
             return $"Gespeichert als {fileName}" + (choice.SubFolder.Length > 0 ? " in " + choice.SubFolder : "") + $" ({number}).\n"
@@ -407,7 +407,7 @@ internal sealed class AddinSession(Inv.Application app, PdmClient client)
         var copy = RunningInventorEditing.Silent(app, () => app.Documents.Open(target, choice.Open));
         try
         {
-            WriteNewFileProperties(copy, fileName, choice.Benennung, progress);
+            WriteNewFileProperties(copy, fileName, choice.Benennung, choice.Project, progress);
             copy.Save2(true, Type.Missing);
         }
         finally
@@ -470,17 +470,20 @@ internal sealed class AddinSession(Inv.Application app, PdmClient client)
     /// Bauteilnummer (Part Number) = Dateiname, also die Nummer aus dem PDM, und die Benennung in ihr Feldziel. Geschrieben
     /// wird in das geoeffnete Dokument; gespeichert wird hier nicht (das erledigt der Check-in bzw. der Aufrufer).
     /// </summary>
-    private void WriteNewFileProperties(Inv.Document doc, string fileName, string benennung, IProgress<string>? progress)
+    private void WriteNewFileProperties(Inv.Document doc, string fileName, string benennung, ProjectInfo project, IProgress<string>? progress)
     {
         try
         {
-            progress?.Report("Schreibe Bauteilnummer und Benennung …");
-            var target = CadTemplates.InventorTarget(Wait(() => Client.GetFieldDefinitionsAsync()), "benennung");
+            progress?.Report("Schreibe Bauteilnummer, Benennung und Projekt …");
+            var definitions = Wait(() => Client.GetFieldDefinitionsAsync());
+            var target = CadTemplates.InventorTarget(definitions, FieldKeys.Benennung);
             dynamic sets = doc.PropertySets;
             string? description = null;
             try { description = Convert.ToString(sets.Item(CadTemplates.DesignTracking).Item("Description").Value); }
             catch (Exception) { /* Eigenschaft fehlt: dann wird sie geschrieben */ }
-            var values = CadTemplates.NewFileValues(fileName, benennung, target, description);
+            // Projektfelder gehoeren gleich mit hinein (0.64.0): Der Schriftkopf ist damit ab dem ersten Speichern vollstaendig
+            var values = CadTemplates.NewFileValues(fileName, benennung, target, description)
+                .Concat(CadTemplates.ProjectValues(definitions, project)).ToList();
             var written = InventorPropertyWriter.Apply(sets, values, fileName);
             AddinLog.Info($"Neu angelegt: {written} von {values.Count} iProperty/-ies geschrieben "
                           + $"({string.Join(", ", values.Select(v => v.Name + " = " + v.Value))}); gleiche Werte bleiben unberührt.");

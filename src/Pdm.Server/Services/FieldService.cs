@@ -193,6 +193,16 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
             if (string.IsNullOrWhiteSpace(value)) { if (fields.Remove(k)) changes.Add($"{label} gelöscht"); }
             else if (!fields.TryGetValue(k, out var old) || old != value.Trim()) { fields[k] = value.Trim(); changes.Add($"{label} = {value.Trim()}"); }
         }
+        // 0.64.0: Die Benennung gibt es nur einmal - der Artikel des Dokuments folgt dem Feld (siehe ArticleService.UpdateAsync
+        // fuer die Gegenrichtung). Nur das Hauptdokument fuehrt seinen Artikel, und eine geleerte Benennung loescht sie nicht.
+        if (req.Values.TryGetValue(FieldKeys.Benennung, out var benennung) && !string.IsNullOrWhiteSpace(benennung)
+            && doc.ArticleId is { } articleId
+            && await db.Articles.FirstOrDefaultAsync(a => a.Id == articleId && a.MainDocumentId == doc.Id, ct) is { } article
+            && article.Name != benennung.Trim())
+        {
+            changes.Add($"Benennung des Artikels {article.Number}: „{article.Name}“ → „{benennung.Trim()}“");
+            article.Name = benennung.Trim();
+        }
         if (changes.Count > 0)
         {
             doc.Fields = fields;

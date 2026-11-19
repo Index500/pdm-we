@@ -380,10 +380,18 @@ public sealed class ArticleService(PdmDbContext db, NumberService numbers, TimeP
         article.Name = request.Name.Trim();
         article.Kind = request.Kind;
         article.StandardDesignation = string.IsNullOrWhiteSpace(request.StandardDesignation) ? null : request.StandardDesignation.Trim();
+        // 0.64.0: Die Benennung gibt es nur einmal - das Hauptdokument fuehrt sie als Feld mit (Gegenrichtung in FieldService.SetAsync)
+        var alsoField = "";
+        if (article.MainDocumentId is { } mainId && await db.Documents.FirstOrDefaultAsync(d => d.Id == mainId, ct) is { } mainDoc
+            && mainDoc.Fields.GetValueOrDefault(FieldKeys.Benennung) != article.Name)
+        {
+            mainDoc.Fields = new Dictionary<string, string>(mainDoc.Fields) { [FieldKeys.Benennung] = article.Name };
+            alsoField = $"; Feld „Inhalt / Benennung“ von {mainDoc.Number} mitgezogen";
+        }
         db.AuditEntries.Add(new AuditEntry
         {
             TimestampUtc = time.GetUtcNow().UtcDateTime, User = user, Action = "ArticleChanged", DocumentId = article.MainDocumentId,
-            Details = $"Artikel {article.Number}: {before} → „{article.Name}“, {article.Kind}",
+            Details = $"Artikel {article.Number}: {before} → „{article.Name}“, {article.Kind}{alsoField}",
         });
         await db.SaveChangesAsync(ct);
         var main = article.MainDocumentId is { } m

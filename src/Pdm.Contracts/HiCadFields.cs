@@ -42,6 +42,16 @@ public static class FieldKeys
 {
     public const char SheetSeparator = '@';
 
+    /// <summary>Inhalt / Benennung des Dokuments; zugleich die Benennung seines Artikels (0.64.0).</summary>
+    public const string Benennung = "benennung";
+
+    /// <summary>Felder, die aus dem Projekt kommen - sie gehoeren in den Schriftkopf jeder neu angelegten Datei.</summary>
+    public const string Projektnummer = "projektnummer";
+
+    public const string Kunde = "kunde";
+
+    public const string Projektbezeichnung = "projektbezeichnung";
+
     public static string ForSheet(string key, string sheet) => key + SheetSeparator + sheet;
 
     /// <summary>Zerlegt einen Schluessel; <paramref name="sheet"/> ist null bei Dokumentfeldern.</summary>

@@ -198,6 +198,36 @@ public sealed class ArticleTests
     }
 
     /// <summary>
+    /// 0.64.0: Die Benennung gibt es nur einmal. Dokumentfeld und Artikel sind zwei Ansichten desselben Werts und ziehen
+    /// einander nach - vorher fror die Benennung am Artikel beim Anlegen ein und lief auseinander.
+    /// </summary>
+    [Fact]
+    public async Task Benennung_am_Feld_und_am_Artikel_bleiben_gleich()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        await Set(ws).ExecuteAsync(client);
+        var article = (await client.SearchArticlesAsync("Blech")).Single();
+        var doc = article.MainDocument!;
+        Assert.Equal("Blech 300x350x6", article.Name);
+
+        // Feld geaendert: der Artikel folgt
+        await client.SetFieldsAsync(doc.Id, new Dictionary<string, string?> { ["benennung"] = "Blech 300x350x8" });
+        Assert.Equal("Blech 300x350x8", (await client.GetArticleAsync(article.Id)).Article.Name);
+
+        // Artikel geaendert: das Feld folgt
+        await client.UpdateArticleAsync(article.Id, new ArticleSaveRequest("Konsole rechts", ArticleKind.Part));
+        var fields = await client.GetFieldsAsync(doc.Id);
+        Assert.Equal("Konsole rechts", fields.Single(f => f.Key == "benennung").Value);
+
+        // die Zeichnung des Projekts hat keinen Artikel - ihr Feld bleibt ihr eigenes
+        var drawing = (await client.SearchAsync("25031.idw")).Single(d => d.FileName == "25031.idw");
+        await client.SetFieldsAsync(drawing.Id, new Dictionary<string, string?> { ["benennung"] = "Übersicht" });
+        Assert.Equal("Konsole rechts", (await client.GetArticleAsync(article.Id)).Article.Name);
+    }
+
+    /// <summary>
     /// 0.63.0: Bestand aus der Zeit davor - ein Bibliotheksartikel hat eine EN-Nummer an sich gezogen. Der naechste
     /// Check-in des Bauteils haengt seine Positionen um und raeumt ihn weg, statt das Einchecken abzulehnen.
     /// </summary>

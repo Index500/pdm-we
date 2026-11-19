@@ -106,6 +106,27 @@ public static class CadTemplates
         return list;
     }
 
+    /// <summary>
+    /// Werte aus dem Projekt fuer eine neu angelegte Datei (0.64.0): Projektnummer, Kunde und Projektbezeichnung stehen
+    /// beim Anlegen schon fest, also gehoeren sie gleich in die Datei - sonst bleibt der Schriftkopf leer, bis jemand
+    /// „Felder übernehmen“ drueckt. Geschrieben wird dorthin, wo auch das PDM-Feld hinschreibt; Felder ohne Ziel in
+    /// Inventor und leere Werte (Projekt ohne Kunden) bleiben aussen vor.
+    /// </summary>
+    public static IReadOnlyList<(string Set, string Name, string Value)> ProjectValues(
+        IReadOnlyList<FieldDefinitionInfo> definitions, ProjectInfo project)
+    {
+        var list = new List<(string Set, string Name, string Value)>();
+        void Add(string key, string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value) || InventorTarget(definitions, key) is not { } t) return;
+            list.Add((t.Set, t.Name, value.Trim()));
+        }
+        Add(FieldKeys.Projektnummer, project.Number);
+        Add(FieldKeys.Kunde, project.Customer);
+        Add(FieldKeys.Projektbezeichnung, project.Name);
+        return list;
+    }
+
     /// <summary>Ziel eines PDM-Feldes in Inventor ("Satz|Name") aus den Felddefinitionen des Servers.</summary>
     public static (string Set, string Name)? InventorTarget(IEnumerable<FieldDefinitionInfo> definitions, string key) =>
         definitions.FirstOrDefault(d => d.Key == key)?.InventorTarget?.Split('|', 2) is [var set, var name] ? (set, name) : null;

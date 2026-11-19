@@ -150,6 +150,36 @@ public sealed class CadTemplateTests : IDisposable
 
     private static (string Set, string Name) Benennung => ("Inventor User Defined Properties", "BENENNUNG3");
 
+    private static FieldDefinitionInfo[] ProjectDefinitions =>
+    [
+        new("projektnummer", "Projektnummer", FieldLevel.Document, FieldSource.Project, "Number", "Design Tracking Properties|Project", null, 10),
+        new("kunde", "Kunde", FieldLevel.Document, FieldSource.Project, "Customer", "Inventor User Defined Properties|BENENNUNG1", null, 20),
+        new("projektbezeichnung", "Projektbezeichnung", FieldLevel.Document, FieldSource.Project, "Name", "Inventor User Defined Properties|BENENNUNG2", null, 30),
+    ];
+
+    /// <summary>0.64.0: Was beim Anlegen schon feststeht, kommt gleich in die Datei - sonst bleibt der Schriftkopf leer.</summary>
+    [Fact]
+    public void Projektfelder_gehen_in_die_neue_Datei()
+    {
+        var values = CadTemplates.ProjectValues(ProjectDefinitions, Project(drawingNumbers: false));
+
+        Assert.Equal(
+        [
+            ("Design Tracking Properties", "Project", "25033"),
+            ("Inventor User Defined Properties", "BENENNUNG1", "Günster"),
+            ("Inventor User Defined Properties", "BENENNUNG2", "Autohaus"),
+        ], values);
+    }
+
+    [Fact]
+    public void Projekt_ohne_Kunden_und_Felder_ohne_Ziel_bleiben_aussen_vor()
+    {
+        var ohneKunde = Project(drawingNumbers: false) with { Customer = null };
+
+        Assert.DoesNotContain(CadTemplates.ProjectValues(ProjectDefinitions, ohneKunde), v => v.Name == "BENENNUNG1");
+        Assert.Empty(CadTemplates.ProjectValues([ProjectDefinitions[0] with { InventorTarget = null }], ohneKunde));
+    }
+
     [Fact]
     public void Vorschlagsliste_zeigt_zwei_Ebenen()
     {
