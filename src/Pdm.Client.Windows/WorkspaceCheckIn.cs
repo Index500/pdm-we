@@ -143,6 +143,9 @@ public static partial class WorkspaceCheckIn
                 foreach (var r in info.References)
                 {
                     if (r.Missing) { warnings.Add($"{Path.GetFileName(path)}: Referenz fehlt: {r.Path}"); continue; }
+                    // Begleitdateien der Simulation (AIP\FEA) sind keine Konstruktion: nicht einchecken, nicht
+                    // verknuepfen, nicht bemaengeln - Inventor verwaltet sie selbst (0.68.0)
+                    if (DocumentCopy.IsSimulationFile(r.Path)) continue;
                     var child = Path.GetFullPath(r.Path);
                     if (!child.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                     {
