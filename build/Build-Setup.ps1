@@ -118,7 +118,7 @@ finally { $zip.Dispose() }
 Step 'Setup bauen'
 $setupOut = Join-Path $staging 'setup'
 Invoke-Dotnet publish (Join-Path $root 'src\Pdm.Setup\Pdm.Setup.csproj') @common -o $setupOut `
-    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+    '-p:PublishSingleFile=true' '-p:IncludeNativeLibrariesForSelfExtract=true' '-p:EnableCompressionInSingleFile=true' `
     "-p:SetupPayload=$payloadZip"
 
 $target = Join-Path $artifacts "PDM-WE-Setup-$Version.exe"

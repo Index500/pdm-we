@@ -62,9 +62,12 @@ ist nur ein HTTP-Aufruf.
 }
 ```
 
-Der Schlüssel gehört **nicht** in `appsettings.json`, sondern in die
-Benutzergeheimnisse (`dotnet user-secrets`) oder eine Umgebungsvariable
-(`Pdm__Erp__ApiKey`).
+Der Schlüssel gehört **nicht** in eine versionierte `appsettings.json`.
+Für die Entwicklung sind Benutzergeheimnisse (`dotnet user-secrets`) möglich.
+Beim installierten Windows-Dienst liegt er in der zugriffsgeschützten
+`C:\ProgramData\PDM W+E\server.json` (Administratoren, SYSTEM und Dienstkonto).
+Alternativ kann eine passend geschützte Dienstumgebung verwendet werden
+(`Pdm__Erp__ApiKey`). Schlüssel nie in Protokollen oder im Repository ablegen.
 
 Erzeugt wird er im ERP unter **Einstellungen → Benutzer → API-Schlüssel**, für
 ein Dienstkonto mit der Rolle „Mitarbeiter" und genau diesen Rechten:
@@ -117,6 +120,25 @@ POST /sales-articles  → 201
 Wiederfinden über die Liste → gefunden
 PUT ohne unitPrice    → 200, Preis danach: 42.5   (vorher gesetzt, bleibt erhalten)
 ```
+
+## Praxistest der installierten Verbindung (15.11.2026)
+
+- Installierter PDM-Server 0.34.0, PostgreSQL, ERP auf demselben Rechner
+  (`http://localhost:3001/api/v1`). Dienstkonto „PDM W+E“: Artikel und
+  Stücklisten bearbeiten, Projekte lesen; übrige Module ohne Zugriff.
+- Schlüssel mit einer lesenden ERP-Abfrage geprüft, Verbindung aktiviert,
+  PDM-Dienst neu gestartet. Serverprotokoll bestätigt den gestarteten
+  ERP-Ausgangskorb (30-Sekunden-Takt).
+- Freigegebenen Artikel **A000002 „Fassade Links“**, Index 001, aus
+  **26099 – PDM Probelauf** über den PDM-Endpunkt `erp-export` übertragen.
+  Erste Antwort: `created: true`. Im ERP sichtbar mit Nummer und Benennung,
+  Kategorie `PDM`, Einheit `Stk.`, Anfangspreis 0,00 Euro.
+- Zweite Übergabe: `created: false`, identische ERP-Artikel-ID; Aktualisierung
+  mit HTTP 200 bestätigt. Kein zweiter Artikel angelegt.
+- Die manuelle Direktübergabe erzeugt keinen Ausgangskorb-Eintrag.
+  Der Ausgangskorb war vor dem Test leer. Eine automatische Übertragung
+  nach einer neuen Freigabe ist damit noch nicht im Echtbetrieb nachgewiesen.
+  Stücklisten und Projektzuordnung wurden nicht übertragen.
 
 ## Offen
 
