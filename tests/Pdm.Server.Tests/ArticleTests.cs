@@ -162,6 +162,95 @@ public sealed class ArticleTests
         Assert.Equal("EN-10001", (await client.SearchArticlesAsync("Konsole")).Single().PartNumber);
     }
 
+    /// <summary>
+    /// 0.63.0: Steckt ein Bauteil mit EN-Nummer in einer Baugruppe aus einem anderen Arbeitsbereich, meldet der Check-in
+    /// es als Bibliotheksteil - seine Datei wird dort ja nicht mitgeschickt. Ein Bibliotheksteil ist es trotzdem nicht:
+    /// Die Position haengt am Artikel, dem die Nummer gehoert, und das Bauteil selbst bleibt einscheckbar.
+    /// </summary>
+    [Fact]
+    public async Task Bauteil_aus_einem_anderen_Arbeitsbereich_bleibt_bei_seinem_Artikel()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+
+        var part = ws.Write("25031/02_Bauteile/EN-10001.ipt", "PART v1");
+        await new CheckInBuilder(ws.Root)
+            .AddFile(part, CadSystem.Inventor, DocumentKind.Part, new Dictionary<string, string> { ["Part Number"] = "EN-10001", ["Description"] = "Knotenblech" })
+            .ExecuteAsync(client);
+        var own = (await client.SearchArticlesAsync("Knotenblech")).Single();
+
+        var asm = ws.Write("25032/01_Baugruppe/Kran.iam", "ASM v1");
+        var result = (await new CheckInBuilder(ws.Root)
+            .AddFile(asm, CadSystem.Inventor, DocumentKind.Assembly, new Dictionary<string, string> { ["Part Number"] = "25032" })
+            .AddLibraryPart(asm, new LibraryPart("EN-10001", ArticleKind.Other, "Knotenblech", null, "EN-10001"), 1, itemNumber: "9", quantity: 1)
+            .ExecuteAsync(client)).Result;
+
+        var tree = await client.GetStructureAsync(result.Files.Single(f => f.ClientId == asm).DocumentId);
+        Assert.Equal(own.Number, tree.Single().Article!.Number);           // kein Platzhalter mit derselben Nummer
+        Assert.Equal(2, (await client.SearchArticlesAsync()).Count);       // nur Bauteil und Baugruppe
+
+        ws.Write("25031/02_Bauteile/EN-10001.ipt", "PART v2");
+        await new CheckInBuilder(ws.Root)
+            .AddFile(part, CadSystem.Inventor, DocumentKind.Part, new Dictionary<string, string> { ["Part Number"] = "EN-10001", ["Description"] = "Knotenblech" })
+            .ExecuteAsync(client);
+        Assert.Equal("EN-10001", (await client.SearchArticlesAsync("Knotenblech")).Single().PartNumber);
+    }
+
+    /// <summary>
+    /// 0.63.0: Bestand aus der Zeit davor - ein Bibliotheksartikel hat eine EN-Nummer an sich gezogen. Der naechste
+    /// Check-in des Bauteils haengt seine Positionen um und raeumt ihn weg, statt das Einchecken abzulehnen.
+    /// </summary>
+    [Fact]
+    public async Task Platzhalter_mit_fremder_Bauteilnummer_wird_beim_Einchecken_aufgeraeumt()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+
+        var part = ws.Write("25031/02_Bauteile/EN-10001.ipt", "PART v1");
+        var asm = ws.Write("25032/01_Baugruppe/Kran.iam", "ASM v1");
+        await new CheckInBuilder(ws.Root)
+            .AddFile(part, CadSystem.Inventor, DocumentKind.Part, new Dictionary<string, string> { ["Part Number"] = "EN-10001", ["Description"] = "Knotenblech" })
+            .ExecuteAsync(client);
+        var asmId = (await new CheckInBuilder(ws.Root)
+            .AddFile(asm, CadSystem.Inventor, DocumentKind.Assembly, new Dictionary<string, string> { ["Part Number"] = "25032" })
+            .ExecuteAsync(client)).Result.Files.Single().DocumentId;
+
+        Guid strayId;
+        using (var scope = server.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PdmDbContext>();
+            var stray = new Article
+            {
+                Id = Guid.NewGuid(), Number = "A009999", Kind = ArticleKind.Other, Name = "Knotenblech",
+                PartNumber = "EN-10001", LibraryKey = "EN-10001", State = LifecycleState.Released, Revision = "-",
+                CreatedAtUtc = DateTime.UtcNow, CreatedBy = Alice,
+            };
+            db.Articles.Add(stray);
+            var version = db.DocumentVersions.Where(v => v.DocumentId == asmId).OrderByDescending(v => v.VersionNumber).First();
+            db.StructureItems.Add(new StructureItem
+            {
+                Id = Guid.NewGuid(), ParentVersionId = version.Id, Sort = 0, ChildArticleId = stray.Id,
+                Occurrences = 1, BomStructure = BomStructure.Purchased, ItemNumber = "9", Quantity = 1,
+            });
+            await db.SaveChangesAsync();
+            strayId = stray.Id;
+        }
+        Assert.Equal(3, (await client.SearchArticlesAsync()).Count);
+
+        ws.Write("25031/02_Bauteile/EN-10001.ipt", "PART v2");
+        await new CheckInBuilder(ws.Root)
+            .AddFile(part, CadSystem.Inventor, DocumentKind.Part, new Dictionary<string, string> { ["Part Number"] = "EN-10001", ["Description"] = "Knotenblech" })
+            .ExecuteAsync(client);
+
+        var articles = await client.SearchArticlesAsync();
+        Assert.Equal(2, articles.Count);
+        Assert.DoesNotContain(articles, a => a.Id == strayId);
+        var own = articles.Single(a => a.PartNumber == "EN-10001");
+        Assert.Equal(own.Number, (await client.GetStructureAsync(asmId)).Single().Article!.Number);
+    }
+
     /// <summary>Auch von Hand laesst sich eine vergebene Bauteilnummer nicht ein zweites Mal eintragen.</summary>
     [Fact]
     public async Task Bauteilnummer_von_Hand_nicht_doppelt()

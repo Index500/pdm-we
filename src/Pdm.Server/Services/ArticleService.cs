@@ -41,20 +41,22 @@ public sealed class ArticleService(PdmDbContext db, NumberService numbers, TimeP
             {
                 if (newVersion && PartNumber(version) is { } partNumber)
                 {
-                    await EnsurePartNumberFreeAsync(partNumber, article.Id, doc, ct);
+                    await ClaimPartNumberAsync(partNumber, article, doc, user, ct);
                     article.PartNumber = partNumber;
                 }
                 article.ProjectId ??= doc.ProjectId;
                 continue;
             }
-            if (LibraryParts.FromProperties(doc.FileName, version.Properties) is { } part)
+            // Eine Datei mit eigener Bauteilnummer aus dem EN-Kreis ist nie ein Bibliotheksteil, auch wenn die
+            // Stuecklistenstruktur "Kaufteil" sagt: Sie ist im PDM gefuehrt und hat ihren eigenen Artikel.
+            if (OwnPartNumber(doc, version) is null && LibraryParts.FromProperties(doc.FileName, version.Properties) is { } part)
             {
                 // Normteil/Kaufteil im Auftragsordner (z. B. 03_Normteile): gemeinsamer Bibliotheksartikel statt eigener Nummer je Datei
                 doc.ArticleId = (await LibraryArticleAsync(part, user, ct)).Id;
                 continue;
             }
-            await EnsurePartNumberFreeAsync(PartNumber(version), null, doc, ct);
-            Create(doc, version, await numbers.ReserveInTransactionAsync(NumberService.ArticleKey, ct), user, now);
+            var created = Create(doc, version, await numbers.ReserveInTransactionAsync(NumberService.ArticleKey, ct), user, now);
+            await ClaimPartNumberAsync(PartNumber(version), created, doc, user, ct);
         }
     }
 
@@ -67,6 +69,10 @@ public sealed class ArticleService(PdmDbContext db, NumberService numbers, TimeP
         var key = LibraryParts.NormalizeKey(part.Key);
         if (key.Length == 0) throw PdmException.BadRequest("Bibliotheksteil ohne Schlüssel.");
         if (_library.TryGetValue(key, out var article)) return article;
+        // Eine Datei mit Bauteilnummer aus dem EN-Kreis ist kein Bibliotheksteil: Liegt sie ausserhalb des
+        // Arbeitsbereichs (anderer Auftragsordner), meldet der Check-in sie als solches - gemeint ist aber der
+        // Artikel, dem diese Nummer gehoert. Die Position haengt damit am richtigen Artikel statt an einem Platzhalter.
+        if (await PdmArticleAsync(key, ct) is { } owner) return _library[key] = owner;
         article = db.Articles.Local.FirstOrDefault(a => a.LibraryKey == key)
                   ?? await db.Articles.FirstOrDefaultAsync(a => a.LibraryKey == key, ct);
         if (article is null)
@@ -144,21 +150,68 @@ public sealed class ArticleService(PdmDbContext db, NumberService numbers, TimeP
         return article;
     }
 
+    /// <summary>Bauteilnummer aus dem EN-Kreis, die zu dieser Datei selbst gehoert (Dateiname oder Sachnummer), sonst null.</summary>
+    private static string? OwnPartNumber(Document doc, DocumentVersion version) =>
+        PartNumbers.FromFileName(doc.FileName) ?? PartNumbers.FromFileName(PartNumber(version));
+
+    /// <summary>Artikel, dem eine Bauteilnummer aus dem EN-Kreis gehoert (nie ein Bibliotheksartikel); null = noch keiner.</summary>
+    private async Task<Article?> PdmArticleAsync(string? partNumber, CancellationToken ct)
+    {
+        if (PartNumbers.FromFileName(partNumber) is not { } number) return null;
+        var owner = db.Articles.Local.FirstOrDefault(a => a.PartNumber == number && a.LibraryKey == null)
+                    ?? await db.Articles.FirstOrDefaultAsync(a => a.PartNumber == number && a.LibraryKey == null, ct);
+        if (owner is not null) return owner;
+        // Sachnummer in der Datei verlorengegangen: ueber das Dokument gehen, das so heisst
+        var doc = await db.Documents.FirstOrDefaultAsync(d => d.ArticleId != null && d.FileName == number + ".ipt", ct)
+                  ?? await db.Documents.FirstOrDefaultAsync(d => d.ArticleId != null && d.FileName == number + ".iam", ct);
+        return doc is null ? null : await db.Articles.FirstOrDefaultAsync(a => a.Id == doc.ArticleId, ct);
+    }
+
     /// <summary>
     /// Eine Bauteilnummer aus dem EN-Kreis gehoert zu genau einem Artikel: Der Nummernkreis vergibt sie nur einmal, und
     /// hier wird abgelehnt, was sie ein zweites Mal ins PDM bringen wuerde (z. B. eine Kopie mit unveraenderter Nummer).
-    /// Nummern ausserhalb des Kreises (alte Klartextnamen, Normbezeichnungen) bleiben unberuehrt.
+    /// Einen Bibliotheksartikel, der die Nummer an sich gezogen hat, raeumt der Check-in dabei auf (siehe
+    /// <see cref="MergeStrayAsync"/>). Nummern ausserhalb des Kreises (alte Klartextnamen, Normbezeichnungen) bleiben unberuehrt.
     /// </summary>
-    private async Task EnsurePartNumberFreeAsync(string? partNumber, Guid? ownArticleId, Document doc, CancellationToken ct)
+    private async Task ClaimPartNumberAsync(string? partNumber, Article owner, Document doc, string user, CancellationToken ct)
     {
         if (PartNumbers.FromFileName(partNumber) is not { } number) return;
-        var own = ownArticleId ?? Guid.Empty;
-        var other = db.Articles.Local.FirstOrDefault(a => a.PartNumber == number && a.Id != own)
-                    ?? await db.Articles.FirstOrDefaultAsync(a => a.PartNumber == number && a.Id != own, ct);
-        if (other is null) return;
-        throw PdmException.BadRequest(
-            $"Die Bauteilnummer {number} ist schon vergeben (Artikel {other.Number} „{other.Name}“). " +
-            $"„{doc.FileName}“ braucht eine eigene Nummer – im Inventor-Add-in über „Neu mit PDM-Nummer“ bzw. „Kopieren …“.");
+        var others = db.Articles.Local.Where(a => (a.PartNumber == number || a.LibraryKey == number) && a.Id != owner.Id).ToList();
+        others.AddRange(await db.Articles.Where(a => (a.PartNumber == number || a.LibraryKey == number) && a.Id != owner.Id).ToListAsync(ct));
+        foreach (var other in others.DistinctBy(a => a.Id))
+        {
+            if (other.LibraryKey == number && await MergeStrayAsync(other, owner, doc, user, ct)) continue;
+            throw PdmException.BadRequest(
+                $"Die Bauteilnummer {number} ist schon vergeben (Artikel {other.Number} „{other.Name}“). " +
+                $"„{doc.FileName}“ braucht eine eigene Nummer – im Inventor-Add-in über „Neu mit PDM-Nummer“ bzw. „Kopieren …“.");
+        }
+    }
+
+    /// <summary>
+    /// Bibliotheksartikel, der eine PDM-Bauteilnummer an sich gezogen hat, auf den richtigen Artikel umhaengen: Seine
+    /// Positionen in Strukturen zeigen danach dorthin, der Platzhalter verschwindet. So etwas entstand, wenn eine Datei
+    /// mit EN-Nummer aus einem anderen Arbeitsbereich heraus referenziert wurde (vor Version 0.63.0). Haengt noch mehr
+    /// daran (Dokument, ERP-Uebergabe, Verknuepfung), bleibt der Artikel stehen und gibt nur die Nummer ab.
+    /// </summary>
+    private async Task<bool> MergeStrayAsync(Article stray, Article owner, Document doc, string user, CancellationToken ct)
+    {
+        if (stray.MainDocumentId is not null) return false;
+        var items = await db.StructureItems.Where(s => s.ChildArticleId == stray.Id).ToListAsync(ct);
+        foreach (var item in items) item.ChildArticleId = owner.Id;
+        var busy = await db.Documents.AnyAsync(d => d.ArticleId == stray.Id, ct)
+                   || await db.ErpOutbox.AnyAsync(e => e.ArticleId == stray.Id, ct)
+                   || await db.Relations.AnyAsync(r => r.SourceArticleId == stray.Id, ct);
+        var details = $"Artikel {stray.Number} „{stray.Name}“ (Bibliothek, Bauteilnummer {stray.PartNumber}) gehört zu "
+                      + $"{owner.Number} {doc.FileName}: {items.Count} Position(en) umgehängt, "
+                      + (busy ? "Artikel bleibt ohne Bauteilnummer stehen." : "Artikel entfernt.");
+        if (busy) stray.PartNumber = null;
+        else db.Articles.Remove(stray);
+        db.AuditEntries.Add(new AuditEntry
+        {
+            TimestampUtc = time.GetUtcNow().UtcDateTime, User = user, Action = "ArticleMerged", DocumentId = doc.Id, Details = details,
+        });
+        log.LogInformation("{Details}", details);
+        return true;
     }
 
     private static string Limit(string s, int max) => s.Length <= max ? s : s.Substring(0, max);
