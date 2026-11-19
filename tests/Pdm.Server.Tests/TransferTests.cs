@@ -152,6 +152,26 @@ public sealed class TransferTests
     }
 
     /// <summary>
+    /// 0.69.2: Konstrukteur und „Freigegeben von“ stehen mit dem Anzeigenamen aus der Benutzerverwaltung im
+    /// Schriftkopf („Wagner“), nicht mit dem Anmeldenamen. Ohne Anzeigenamen bleibt es beim Anmeldenamen ohne Domäne.
+    /// </summary>
+    [Fact]
+    public async Task Konstrukteur_steht_mit_dem_Anzeigenamen_im_Schriftkopf()
+    {
+        using var server = new PdmTestServer();
+        var client = server.ClientFor(Alice);
+        var (_, asm, ws) = await SetAsync(client);
+        using var _ = ws;
+
+        Assert.Equal("alice", (await client.GetFieldsAsync(asm)).Single(f => f.Key == "konstrukteur").Value);
+
+        var me = (await client.GetUsersAsync()).Single(u => string.Equals(u.Login, Alice, StringComparison.OrdinalIgnoreCase));
+        await client.SaveUserAsync(new UserSaveRequest(me.Login, "Wagner", me.Roles, me.Active));
+
+        Assert.Equal("Wagner", (await client.GetFieldsAsync(asm)).Single(f => f.Key == "konstrukteur").Value);
+    }
+
+    /// <summary>
     /// 0.65.0 (Entscheidung 19): Im Schriftkopf steht die Auftragsnummer, nicht der Projektschlüssel - das Projekt heißt
     /// künftig nach der Sache. Ohne eigenen Wert gilt das Projektattribut, sonst die Projektnummer; je Dokument änderbar.
     /// </summary>

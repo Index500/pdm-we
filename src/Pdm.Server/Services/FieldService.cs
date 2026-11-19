@@ -11,8 +11,20 @@ namespace Pdm.Server.Services;
 /// </summary>
 public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.Extensions.Options.IOptions<LifecycleOptions> lifecycle)
 {
+    private Dictionary<string, string>? _names;
+
     public Task<List<FieldDefinition>> DefinitionsAsync(CancellationToken ct) =>
         db.FieldDefinitions.AsNoTracking().OrderBy(f => f.SortOrder).ThenBy(f => f.Key).ToListAsync(ct);
+
+    /// <summary>
+    /// Anzeigenamen der Benutzer zur Anmeldung (0.69.2): Konstrukteur und „Freigegeben von“ stehen damit so im
+    /// Schriftkopf, wie der Benutzer im PDM heisst („Wagner“), nicht als Anmeldename („mwagn“). Ohne Eintrag bleibt
+    /// es beim Anmeldenamen ohne Domaene.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, string>> NamesAsync(CancellationToken ct) =>
+        _names ??= await db.Users.AsNoTracking()
+            .Where(u => u.DisplayName != "")
+            .ToDictionaryAsync(u => u.LoginKey, u => u.DisplayName, ct);
 
     public async Task<IReadOnlyList<DocumentFieldInfo>> GetAsync(Guid documentId, CancellationToken ct)
     {
@@ -26,6 +38,7 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
             : await db.DocumentSheets.AsNoTracking().Where(s => s.DocumentVersionId == latest.Id).OrderBy(s => s.SheetIndex).ToListAsync(ct);
 
         var result = new List<DocumentFieldInfo>();
+        var names = await NamesAsync(ct);
         // Maske (E11): allgemeine Felder plus die Felder der Klasse des Dokuments
         foreach (var def in (await DefinitionsAsync(ct)).Where(d => d.ClassId is null || d.ClassId == doc.ClassId))
         {
@@ -38,20 +51,20 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
                 if (Target(def, doc.CadSystem) is null) continue;
                 if (sheets.Count == 0)
                 {
-                    result.Add(Info(def, doc, null, null));
+                    result.Add(Info(def, doc, null, null, names));
                     continue;
                 }
-                foreach (var sheet in sheets) result.Add(Info(def, doc, sheet.Name, SheetFileValue(def, doc.CadSystem, sheet.Attributes, fileProps)));
+                foreach (var sheet in sheets) result.Add(Info(def, doc, sheet.Name, SheetFileValue(def, doc.CadSystem, sheet.Attributes, fileProps), names));
                 continue;
             }
-            result.Add(Info(def, doc, null, FileValue(def, doc.CadSystem, fileProps)));
+            result.Add(Info(def, doc, null, FileValue(def, doc.CadSystem, fileProps), names));
         }
         return result;
     }
 
-    private DocumentFieldInfo Info(FieldDefinition def, Document doc, string? sheet, string? fileValue)
+    private DocumentFieldInfo Info(FieldDefinition def, Document doc, string? sheet, string? fileValue, IReadOnlyDictionary<string, string>? names)
     {
-        var (value, origin) = Resolve(def, doc, NextRevision);
+        var (value, origin) = Resolve(def, doc, NextRevision, names);
         if (sheet is not null && def.Source == FieldSource.Manual)
         {
             // Blattwert, sonst der Wert des Dokuments als Vorgabe fuer alle Blaetter
@@ -92,13 +105,14 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
             foreach (var x in part) props[x.DocumentId] = x.Properties;
         }
         var defs = (await DefinitionsAsync(ct)).Where(d => d.Level != FieldLevel.Sheet).ToList();
+        var names = await NamesAsync(ct);
         foreach (var doc in docs)
         {
             var fileProps = props.GetValueOrDefault(doc.Id) ?? new Dictionary<string, string>();
             var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var def in defs.Where(d => d.ClassId is null || d.ClassId == doc.ClassId))
             {
-                var value = Resolve(def, doc, NextRevision).Value ?? FileValue(def, doc.CadSystem, fileProps);
+                var value = Resolve(def, doc, NextRevision, names).Value ?? FileValue(def, doc.CadSystem, fileProps);
                 if (!string.IsNullOrWhiteSpace(value)) values[def.Key] = value.Trim();
             }
             result[doc.Id] = values;
@@ -368,7 +382,8 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
         return new TransferValue(f.Key, f.Label, parts[0], parts.Length > 1 ? parts[1] : parts[0], value, f.FileValue);
     }
 
-    private static (string? Value, string Origin) Resolve(FieldDefinition def, Document doc, Func<string, string> nextRevision)
+    private static (string? Value, string Origin) Resolve(FieldDefinition def, Document doc, Func<string, string> nextRevision,
+        IReadOnlyDictionary<string, string>? names = null)
     {
         switch (def.Source)
         {
@@ -398,8 +413,8 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
                     "Revision" => doc.Revision == "-" ? null : doc.Revision,
                     "ReleasedAt" => doc.ReleasedAtUtc is { } r ? ProjectService.FormatDate(r) : null,
                     // Ohne Domaene wie in Inventor ("mwagn" statt "WAGNER\mwagn")
-                    "ReleasedBy" => WithoutDomain(doc.ReleasedBy),
-                    "CreatedBy" => WithoutDomain(doc.CreatedBy),
+                    "ReleasedBy" => Person(doc.ReleasedBy, names),
+                    "CreatedBy" => Person(doc.CreatedBy, names),
                     "DocumentNumber" => doc.Number,
                     // Zeichnungsnummer: alter Kreis ZNG-10001, seit 0.62.0 die Nummer des Modells (EN-10001, EN-10001_2)
                     "DrawingNumber" => DrawingNumbers.IsDrawingFile(doc.FileName)
@@ -463,6 +478,19 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
     }
 
     private static string Norm(string? s) => (s ?? "").Trim();
+
+    /// <summary>
+    /// Name einer Person im Schriftkopf (0.69.2): der Anzeigename aus der Benutzerverwaltung, sonst der Anmeldename
+    /// ohne Domaene wie in Inventor („mwagn“ statt „WAGNER\mwagn“).
+    /// </summary>
+    private static string? Person(string? user, IReadOnlyDictionary<string, string>? names)
+    {
+        if (string.IsNullOrWhiteSpace(user)) return null;
+        var login = user.Trim();
+        return names is not null && names.TryGetValue(login.ToUpperInvariant(), out var name) && name.Length > 0
+            ? name
+            : WithoutDomain(login);
+    }
 
     private static string? WithoutDomain(string? user) => user?[(user.LastIndexOf('\\') + 1)..];
 }
