@@ -316,6 +316,8 @@ Reihenfolge nach Nutzen und Risiko: zuerst sichtbarer Nutzen mit geringem Risiko
 
 | 18 | **Zeichnungsnummer = Bauteilnummer** | **Die Zeichnung heißt wie ihr Modell** (19.11.2026, 0.62.0) | Statt eines eigenen Kreises trägt die Zeichnung die Nummer des Modells, das sie zeigt: zu `EN-10001.ipt` gehört `EN-10001.idw`, eine zweite Zeichnung dazu heißt `EN-10001_2`. So ist die Zuordnung am Namen ablesbar. Das Add-in liest beim Anlegen das Modell aus den Ansichten der Zeichnung; ohne Ansicht (oder „Neu aus Vorlage“ im Explorer) bekommt sie eine eigene EN-Nummer. Beim Kopieren folgt die Zeichnung dem mitkopierten Modell. **ZNG wird nicht mehr vergeben**, bestehende Zeichnungen behalten ihre Nummer, und die Projekteinstellung „Zeichnungsnummern“ wirkt nicht mehr auf neue Dateien. HiCAD-Szenen bleiben beim Projektkreis (der Plankopf hat kein Feld für die Nummer). |
 
+| 19 | **Was ist ein „Projekt“?** | **Die Konstruktionseinheit, nicht der Auftrag** (20.11.2026, Modell in §10) | Ein Projekt heißt künftig nach der Sache („Schallschutzwand“) statt nach der Auftragsnummer. Dort liegen Bauteile, Änderungen und Erweiterungen beieinander, damit Zusammenhänge und Abhängigkeiten erhalten bleiben. Der **Auftrag** wird zur Eigenschaft: ein eigenes Feld „Auftragsnummer“, das in den Schriftkopf geht und je Dokument änderbar ist. Bauteile, die in mehreren Aufträgen stecken, behalten ihre eine EN-Nummer; die Verbindung zu den Aufträgen entsteht über Verwendung und Ausgabe. Einzelheiten, Reibungspunkte und Schritte in §10. |
+
 ### Noch offen (blockieren E4 nicht)
 
 2. **Woher kommen Projekte?** Im PDM anlegen (so umgesetzt), oder später aus eurem **ERP** übernehmen (läuft auf derselben PostgreSQL)?
@@ -499,3 +501,69 @@ Vorbereitet ab I1, damit der Umzug später ein Nachmittag ist und kein Projekt:
 3. **Umzug in vier Schritten:** im Explorer bzw. Startmenü „Sicherung erstellen“ (Datenbank-Dump + Tresor + Einstellungen, mit Prüfsummen) → auf dem neuen Server Setup „Nur Server“ mit „Aus Sicherung wiederherstellen“ → Servernamen umstellen → auf dem CAD-Rechner den Baustein Server abwählen (Arbeitsplatz und Worker bleiben).
 4. **Prüfung nach dem Umzug:** Der neue Server vergleicht alle Tresor-Prüfsummen mit der Datenbank und meldet Abweichungen, bevor er Check-ins annimmt.
 5. **Worker:** bleibt zunächst auf dem CAD-Rechner (Entscheidung 8), weil Inventor eine Benutzersitzung braucht. Ob er mit auf den Server zieht, hängt von der Lizenzfrage ab (Risiko R1).
+
+---
+
+## 10. Projekt als Konstruktionseinheit (Entscheidung 19)
+
+Aufgeschrieben am 20.11.2026, nach dem Praxistest im Auftrag 25033. Dieser Abschnitt beschreibt das Zielbild
+des Datenmanagements und was dafür fehlt – er ist die gemeinsame Beschreibung, an der die einzelnen Schritte
+geprüft werden.
+
+### 10.1 Das Modell in drei Sätzen
+
+1. **Ein Projekt ist eine Konstruktionseinheit**, benannt nach der Sache: „Schallschutzwand“, nicht „25033“.
+   Dort liegen alle Bauteile, Änderungen und Erweiterungen dieser Sache beieinander – über Aufträge hinweg, damit
+   Zusammenhänge und Abhängigkeiten erhalten bleiben und nicht bei jedem neuen Auftrag neu entstehen müssen.
+2. **Ein Auftrag ist eine Eigenschaft, kein Ordner.** Die Auftragsnummer (26033) steht im Schriftkopf und am
+   Dokument, nicht im Ordnernamen und nicht im Projektschlüssel.
+3. **Ein Bauteil hat eine Nummer, unabhängig vom Projekt.** EN-10001 bleibt EN-10001, auch wenn das Teil in drei
+   Einheiten verbaut wird. Wo es steckt, sagt die Verwendung; für wen es gebaut wurde, sagen Auftragsnummer und
+   Ausgabe.
+
+### 10.2 Was dafür schon trägt
+
+| Baustein | Stand |
+|---|---|
+| **Projektschlüssel als Name** | Trägt schon: 1–32 Zeichen, Buchstaben/Ziffern/`-`/`_`. `ProjectService.NumberFromFolder` liest den Schlüssel aus dem **ersten Wort** des Ordnernamens, `Konstruktion\Schallschutzwand - EWM Kranaufbau` wird also Projekt `SCHALLSCHUTZWAND`. Es braucht keinen Umbau, nur die Gewohnheit |
+| **Eine Nummer je Bauteil** | Trägt schon: Der EN-Kreis ist projektübergreifend (Entscheidung 17), die Nummer hängt nicht am Projekt |
+| **Teil in mehreren Baugruppen** | Trägt schon: Struktur und Verwendung (E9) sind n:m und kennen keine Projektgrenze – am Artikel steht jede Baugruppe, die ihn benutzt |
+| **Wer hat was bekommen** | Trägt schon: Ausgabe/Umlauf (E5) hält fest, wer wann welchen Stand erhalten hat – die natürliche Stelle für „für welchen Auftrag“ |
+
+### 10.3 Was fehlt
+
+1. **Feld „Auftragsnummer“.** Heute schreibt das PDM die *Projektnummer* nach `Design Tracking Properties|Project`
+   in den Schriftkopf. Heißt das Projekt „Schallschutzwand“, stünde das im Plankopf. Das neue Feld übernimmt diesen
+   Platz, wird aus dem Projekt vorbelegt und ist **je Dokument änderbar**; die Projektnummer bleibt als
+   Ordnungsbegriff im PDM, verlässt aber den Plankopf. Feldbestand wird per Migration gepflegt, also eine
+   Code-Änderung.
+2. **Ablage dort, wo gearbeitet wird.** „Neu mit PDM-Nummer“ legt die neue Datei heute in den Auftragsordner des
+   gewählten Projekts (`LocalWorkspace.FindOrderFolder`). Künftig gehört sie in den Ordner des **aktiven Dokuments**,
+   also dorthin, wo gerade konstruiert wird; der Dialog zeigt den Ordner und lässt umschalten.
+3. **Auftragsnummer ans ERP.** Das ERP führt Kunden- und Auftragsnummern (Entscheidung ERP-Anbindung). Übergeben
+   wird künftig das Feld, nicht der Projektschlüssel.
+
+### 10.4 Reibungspunkte, bewusst offen
+
+- **Nummernkreis je Projekt.** Dateien ohne EN-Nummer (HiCAD-Szenen, Listen) heißen heute `25031_01`. Mit einem
+  benannten Projekt würde daraus `SCHALLSCHUTZWAND_01`. Entweder kurze Schlüssel vergeben („SSW“) oder für diese
+  Dateien ein eigenes Muster festlegen.
+- **Ein Schriftfeld, mehrere Aufträge.** Ein Teil, das in drei Aufträgen steckt, kann nur **eine** Auftragsnummer
+  im Plankopf tragen. Vorschlag: der Auftrag, für den es entstand (oder leer) – die Verbindung zu den anderen
+  entsteht über Verwendung und Ausgabe, nicht über den Plankopf.
+- **Umziehen zwischen Auftragsordnern geht nicht.** `RenameService` erlaubt Verschieben nur innerhalb desselben
+  Auftragsordners, und der Arbeitsplatz baut das Ziel aus demselben Arbeitsbereich. Eine Datei, die im falschen
+  Ordner angelegt wurde, lässt sich also nicht nachträglich in eine andere Einheit holen; sie muss dort bleiben
+  oder (solange nichts freigegeben ist) gelöscht und neu eingecheckt werden. Ob das Umziehen über Auftragsordner
+  hinweg dazukommt, ist offen – es berührt Tresorpfade, Ableitungen und die Historie.
+- **Altbestand.** 25007 und 25033 bleiben, wie sie sind. Das Modell gilt für neue Einheiten; eine Migration ist
+  nicht nötig und nicht geplant.
+
+### 10.5 Schritte
+
+| Schritt | Inhalt |
+|---|---|
+| **1. Feld „Auftragsnummer“** | Felddefinition per Migration, Ziel `Design Tracking Properties\|Project`, Quelle manuell mit Vorbelegung aus dem Projekt; Projektnummer verliert ihr Inventor-Ziel |
+| **2. Ablageregel** | „Neu mit PDM-Nummer“ schlägt den Ordner des aktiven Dokuments vor; Dialog zeigt beide Möglichkeiten |
+| **3. Probelauf** | Erste benannte Einheit anlegen („Schallschutzwand“), ein Bauteil, eine Baugruppe, eine Zeichnung – Plankopf und ERP-Übergabe prüfen |
+| **4. Nachziehen** | Nummernkreis für Dateien ohne EN-Nummer, Drucklisten und ERP auf das neue Feld umstellen |
