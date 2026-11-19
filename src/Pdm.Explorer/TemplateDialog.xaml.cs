@@ -1,23 +1,27 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using Pdm.Contracts;
+using Pdm.Client.Windows;
 
 namespace Pdm.Explorer;
 
-public sealed record TemplateFile(string Name, string Path, string Source);
-
 /// <summary>
 /// "Neu aus Vorlage" (E13): Vorlagen aus der HiCAD-Installation (HeliosMusterdateien), den Inventor-Vorlagen und
-/// ProgramData\PDM W+E\Vorlagen (eigene Vorlagen, z. B. Zeichnungsliste).
+/// ProgramData\PDM W+E\Vorlagen (eigene Vorlagen, z. B. Zeichnungsliste). Liste und Vorschlag fuer den Unterordner
+/// kommen aus <see cref="CadTemplates"/> - das Inventor-Add-in zeigt dieselben Vorlagen.
 /// </summary>
 public partial class TemplateDialog : Window
 {
-    public TemplateDialog(string target)
+    private readonly string _orderFolder;
+    private string _suggested = "";
+
+    public TemplateDialog(string orderFolder)
     {
         InitializeComponent();
-        TargetText.Text = "Ziel: " + target;
-        List.ItemsSource = Find();
+        _orderFolder = orderFolder;
+        _suggested = SubFolderBox.Text.Trim();
+        TargetText.Text = "Ziel: " + orderFolder;
+        List.ItemsSource = CadTemplates.Find();
         Loaded += (_, _) => List.Focus();
     }
 
@@ -27,39 +31,18 @@ public partial class TemplateDialog : Window
 
     public bool OpenAfter => OpenBox.IsChecked == true;
 
-    /// <summary>Vorlagenordner in fester Reihenfolge; fehlende Ordner werden uebergangen.</summary>
-    public static IReadOnlyList<TemplateFile> Find()
+    /// <summary>
+    /// Unterordner zur gewaehlten Vorlage vorschlagen (Zeichnung nach 06_Zeichnungen, Bauteil und Baugruppe in dessen
+    /// Unterordner) - was der Anwender selbst eingetragen hat, bleibt stehen.
+    /// </summary>
+    private void List_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        var result = new List<TemplateFile>();
-        void Add(string folder, string source, string pattern = "*.*", SearchOption option = SearchOption.TopDirectoryOnly)
-        {
-            if (!Directory.Exists(folder)) return;
-            try
-            {
-                foreach (var f in Directory.GetFiles(folder, pattern, option).OrderBy(f => f, StringComparer.CurrentCultureIgnoreCase))
-                {
-                    if (Path.GetFileName(f).StartsWith("~$", StringComparison.Ordinal)) continue;
-                    result.Add(new TemplateFile(Path.GetFileNameWithoutExtension(f) + Path.GetExtension(f).ToLowerInvariant(), f, source));
-                }
-            }
-            catch (Exception) { /* Ordner nicht lesbar: auslassen */ }
-        }
-        Add(Path.Combine(PdmPaths.DataDirectory, "Vorlagen"), "PDM W+E Vorlagen");
-        Add(@"C:\HiCAD\HeliosMusterdateien", "HiCAD Musterdateien");
-        var inventor = Directory.Exists(@"C:\Users\Public\Documents\Autodesk")
-            ? Directory.GetDirectories(@"C:\Users\Public\Documents\Autodesk", "Inventor 20*").OrderByDescending(d => d).FirstOrDefault()
-            : null;
-        if (inventor is not null)
-        {
-            foreach (var pattern in new[] { "*.ipt", "*.iam", "*.idw" })
-            {
-                Add(Path.Combine(inventor, "Templates"), "Inventor-Vorlage (" + Path.GetFileName(inventor) + ")", pattern, SearchOption.AllDirectories);
-            }
-        }
-        return result;
+        OkButton.IsEnabled = Chosen is not null;
+        if (Chosen is not { } template) return;
+        if (_suggested.Length > 0 && SubFolderBox.Text.Trim() != _suggested) return;
+        _suggested = CadTemplates.SuggestSubFolder(_orderFolder, Path.GetExtension(template.Path));
+        SubFolderBox.Text = _suggested;
     }
-
-    private void List_SelectionChanged(object sender, SelectionChangedEventArgs e) => OkButton.IsEnabled = Chosen is not null;
 
     private void List_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {

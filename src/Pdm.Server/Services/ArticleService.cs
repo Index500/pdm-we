@@ -39,7 +39,11 @@ public sealed class ArticleService(PdmDbContext db, NumberService numbers, TimeP
         {
             if (doc.ArticleId is { } id && existing.TryGetValue(id, out var article))
             {
-                if (newVersion) article.PartNumber = PartNumber(version) ?? article.PartNumber;
+                if (newVersion && PartNumber(version) is { } partNumber)
+                {
+                    await EnsurePartNumberFreeAsync(partNumber, article.Id, doc, ct);
+                    article.PartNumber = partNumber;
+                }
                 article.ProjectId ??= doc.ProjectId;
                 continue;
             }
@@ -49,6 +53,7 @@ public sealed class ArticleService(PdmDbContext db, NumberService numbers, TimeP
                 doc.ArticleId = (await LibraryArticleAsync(part, user, ct)).Id;
                 continue;
             }
+            await EnsurePartNumberFreeAsync(PartNumber(version), null, doc, ct);
             Create(doc, version, await numbers.ReserveInTransactionAsync(NumberService.ArticleKey, ct), user, now);
         }
     }
@@ -137,6 +142,23 @@ public sealed class ArticleService(PdmDbContext db, NumberService numbers, TimeP
         article.ProjectId ??= scene.ProjectId;
         _library[cacheKey] = article;
         return article;
+    }
+
+    /// <summary>
+    /// Eine Bauteilnummer aus dem EN-Kreis gehoert zu genau einem Artikel: Der Nummernkreis vergibt sie nur einmal, und
+    /// hier wird abgelehnt, was sie ein zweites Mal ins PDM bringen wuerde (z. B. eine Kopie mit unveraenderter Nummer).
+    /// Nummern ausserhalb des Kreises (alte Klartextnamen, Normbezeichnungen) bleiben unberuehrt.
+    /// </summary>
+    private async Task EnsurePartNumberFreeAsync(string? partNumber, Guid? ownArticleId, Document doc, CancellationToken ct)
+    {
+        if (PartNumbers.FromFileName(partNumber) is not { } number) return;
+        var own = ownArticleId ?? Guid.Empty;
+        var other = db.Articles.Local.FirstOrDefault(a => a.PartNumber == number && a.Id != own)
+                    ?? await db.Articles.FirstOrDefaultAsync(a => a.PartNumber == number && a.Id != own, ct);
+        if (other is null) return;
+        throw PdmException.BadRequest(
+            $"Die Bauteilnummer {number} ist schon vergeben (Artikel {other.Number} „{other.Name}“). " +
+            $"„{doc.FileName}“ braucht eine eigene Nummer – im Inventor-Add-in über „Neu mit PDM-Nummer“ bzw. „Kopieren …“.");
     }
 
     private static string Limit(string s, int max) => s.Length <= max ? s : s.Substring(0, max);

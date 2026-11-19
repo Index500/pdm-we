@@ -1,0 +1,138 @@
+using System.IO;
+using Pdm.Client.Windows;
+using Pdm.Contracts;
+
+namespace Pdm.Client.Windows.Tests;
+
+/// <summary>
+/// „Neu mit PDM-Nummer“ (Explorer und Inventor-Add-in): aus welchem Nummernkreis der Dateiname kommt und in welchen
+/// Unterordner des Auftrags die neue Datei vorgeschlagen wird.
+/// </summary>
+public sealed class CadTemplateTests : IDisposable
+{
+    private readonly string _order = Path.Combine(Path.GetTempPath(), "pdm-vorlagen-" + Guid.NewGuid().ToString("N"), "25033 - Autohaus");
+
+    public CadTemplateTests() => Directory.CreateDirectory(_order);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(Path.GetDirectoryName(_order)!, recursive: true); } catch (IOException) { }
+    }
+
+    private static ProjectInfo Project(bool drawingNumbers) => new(
+        Guid.NewGuid(), "25033", "Autohaus", "Günster", ProjectStatus.Open,
+        drawingNumbers ? new Dictionary<string, string> { [ProjectSettings.DrawingNumbersKey] = "ja" } : new Dictionary<string, string>(),
+        0, DateTime.UtcNow, "mw");
+
+    [Theory]
+    [InlineData(true, "Wagner_Vorlage_ZNG.idw", "ZNG")]       // Zeichnung im nummerierten Projekt: fortlaufende Nummer
+    [InlineData(true, "Norm.ipt", "EN")]                      // Bauteile und Baugruppen immer aus dem EN-Kreis
+    [InlineData(true, "Rahmen.iam", "EN")]
+    [InlineData(false, "Norm.ipt", "EN")]                     // auch in Projekten ohne Zeichnungsnummern
+    [InlineData(false, "Wagner_Vorlage_ZNG.idw", "25033")]    // Projekt ohne Zeichnungsnummern: Zeichnung aus dem Projektkreis
+    [InlineData(false, "Halle.sza", "25033")]                 // HiCAD-Szene: Projektkreis
+    [InlineData(true, "Zeichnungsliste.xlsx", "25033")]
+    public void Nummernkreis_haengt_an_Projekt_und_Dateiart(bool drawingNumbers, string file, string expected) =>
+        Assert.Equal(expected, CadTemplates.NumberKey(Project(drawingNumbers), file));
+
+    [Fact]
+    public void Unterordner_folgt_der_Ablage_des_Auftrags()
+    {
+        Directory.CreateDirectory(Path.Combine(_order, "06_Zeichnungen", "01_Baugruppe"));
+        Directory.CreateDirectory(Path.Combine(_order, "06_Zeichnungen", "02_Bauteile"));
+
+        Assert.Equal("06_Zeichnungen", CadTemplates.SuggestSubFolder(_order, ".idw"));
+        Assert.Equal("06_Zeichnungen", CadTemplates.SuggestSubFolder(_order, ".dwg"));
+        Assert.Equal("06_Zeichnungen/01_Baugruppe", CadTemplates.SuggestSubFolder(_order, ".iam"));
+        Assert.Equal("06_Zeichnungen/02_Bauteile", CadTemplates.SuggestSubFolder(_order, ".IPT"));
+    }
+
+    [Fact]
+    public void Ohne_passende_Unterordner_bleibt_es_bei_06_Zeichnungen()
+    {
+        Assert.Equal("06_Zeichnungen", CadTemplates.SuggestSubFolder(_order, ".ipt"));
+
+        Directory.CreateDirectory(Path.Combine(_order, "06_Zeichnungen"));
+        Assert.Equal("06_Zeichnungen", CadTemplates.SuggestSubFolder(_order, ".iam"));
+    }
+
+    [Fact]
+    public void Bauteilnummer_ist_immer_der_Dateiname()
+    {
+        var values = CadTemplates.NewFileValues("EN-10001.ipt", benennung: "", benennungTarget: Benennung, currentDescription: null);
+
+        Assert.Equal([("Design Tracking Properties", "Part Number", "EN-10001")], values);
+    }
+
+    [Theory]
+    [InlineData(1, "EN-10001")]
+    [InlineData(2, "EN-10002")]
+    [InlineData(90000, "EN-100000")]
+    public void Bauteilnummern_laufen_ab_10001(long value, string expected) => Assert.Equal(expected, PartNumbers.Format(value));
+
+    [Theory]
+    [InlineData("EN-10001.ipt", "EN-10001")]
+    [InlineData("en-10002.iam", "EN-10002")]
+    [InlineData("EN-10001", "EN-10001")]          // auch die blosse Bauteilnummer aus den iProperties
+    [InlineData("EN-10001_Kopie.ipt", null)]
+    [InlineData("EN-123.ipt", null)]
+    [InlineData("25033_01.ipt", null)]
+    [InlineData("ZNG-10001.idw", null)]
+    public void Bauteilnummer_kommt_aus_dem_Namen(string file, string? expected) => Assert.Equal(expected, PartNumbers.FromFileName(file));
+
+    [Theory]
+    [InlineData("EN-10001.ipt", true)]
+    [InlineData("Blech.iam", true)]
+    [InlineData("ZNG-10001.idw", false)]
+    [InlineData("Halle.sza", false)]
+    public void Nur_Bauteile_und_Baugruppen_bekommen_eine_Bauteilnummer(string file, bool expected) =>
+        Assert.Equal(expected, PartNumbers.IsPartFile(file));
+
+    [Fact]
+    public void Benennung_geht_in_ihr_Feldziel_und_in_Description()
+    {
+        var values = CadTemplates.NewFileValues("25033_01.ipt", "  Konsole links  ", Benennung, currentDescription: "");
+
+        Assert.Equal(
+        [
+            ("Design Tracking Properties", "Part Number", "25033_01"),
+            ("Inventor User Defined Properties", "BENENNUNG3", "Konsole links"),
+            ("Design Tracking Properties", "Description", "Konsole links"),
+        ], values);
+    }
+
+    [Fact]
+    public void Vorhandene_Description_der_Vorlage_bleibt_stehen()
+    {
+        var values = CadTemplates.NewFileValues("ZNG-10001.idw", "Grundriss", Benennung, currentDescription: "Text aus der Vorlage");
+
+        Assert.DoesNotContain(values, v => v.Name == "Description");
+        Assert.Contains(values, v => v is { Name: "BENENNUNG3", Value: "Grundriss" });
+    }
+
+    [Fact]
+    public void Feldziel_kommt_aus_den_Definitionen_des_Servers()
+    {
+        var definitions = new[]
+        {
+            new FieldDefinitionInfo("index", "Index", FieldLevel.Document, FieldSource.Pdm, "Revision", "Inventor User Defined Properties|CAK_INDEX", null, 60),
+            new FieldDefinitionInfo("benennung", "Inhalt / Benennung", FieldLevel.Document, FieldSource.Manual, null, "Inventor User Defined Properties|BENENNUNG3", null, 40),
+            new FieldDefinitionInfo("planinhalt", "Planinhalt", FieldLevel.Sheet, FieldSource.Manual, null, null, "Blatt:_SZNATTRS04", 45),
+        };
+
+        Assert.Equal(Benennung, CadTemplates.InventorTarget(definitions, "benennung"));
+        Assert.Null(CadTemplates.InventorTarget(definitions, "planinhalt"));
+        Assert.Null(CadTemplates.InventorTarget(definitions, "gibtsnicht"));
+    }
+
+    private static (string Set, string Name) Benennung => ("Inventor User Defined Properties", "BENENNUNG3");
+
+    [Fact]
+    public void Vorschlagsliste_zeigt_zwei_Ebenen()
+    {
+        Directory.CreateDirectory(Path.Combine(_order, "06_Zeichnungen", "01_Baugruppe"));
+        Directory.CreateDirectory(Path.Combine(_order, "03_Angebot"));
+
+        Assert.Equal(["03_Angebot", "06_Zeichnungen", "06_Zeichnungen/01_Baugruppe"], CadTemplates.SubFolders(_order));
+    }
+}

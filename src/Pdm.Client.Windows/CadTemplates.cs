@@ -1,0 +1,132 @@
+using System.IO;
+using Pdm.Contracts;
+
+namespace Pdm.Client.Windows;
+
+/// <summary>Eine Vorlagendatei mit Herkunft (Anzeige im Dialog).</summary>
+public sealed record TemplateFile(string Name, string Path, string Source);
+
+/// <summary>
+/// „Neu aus Vorlage“ im Explorer und im Inventor-Add-in: wo die Vorlagen liegen, aus welchem Nummernkreis der Dateiname
+/// kommt und in welchen Unterordner des Auftrags die neue Datei gehoert.
+/// </summary>
+public static class CadTemplates
+{
+    /// <summary>Endungen, die Inventor oeffnen kann (Vorlagenliste im Add-in).</summary>
+    public static readonly string[] InventorExtensions = [".ipt", ".iam", ".idw", ".dwg", ".ipn"];
+
+    /// <summary>Unterordner der Auftraege, in dem die Zeichnungen liegen.</summary>
+    public const string DrawingFolder = "06_Zeichnungen";
+
+    /// <summary>
+    /// Vorlagenordner in fester Reihenfolge: eigene Vorlagen (ProgramData\PDM W+E\Vorlagen), HiCAD-Musterdateien und die
+    /// Vorlagen der neuesten Inventor-Installation. Fehlende Ordner werden uebergangen.
+    /// </summary>
+    /// <param name="extensions">Nur diese Endungen (klein, mit Punkt); null = alle.</param>
+    public static IReadOnlyList<TemplateFile> Find(IReadOnlyCollection<string>? extensions = null)
+    {
+        var result = new List<TemplateFile>();
+        void Add(string folder, string source, string pattern = "*.*", SearchOption option = SearchOption.TopDirectoryOnly)
+        {
+            if (!Directory.Exists(folder)) return;
+            try
+            {
+                foreach (var f in Directory.GetFiles(folder, pattern, option).OrderBy(f => f, StringComparer.CurrentCultureIgnoreCase))
+                {
+                    if (Path.GetFileName(f).StartsWith("~$", StringComparison.Ordinal)) continue;
+                    var extension = Path.GetExtension(f).ToLowerInvariant();
+                    if (extensions is not null && !extensions.Contains(extension)) continue;
+                    result.Add(new TemplateFile(Path.GetFileNameWithoutExtension(f) + extension, f, source));
+                }
+            }
+            catch (Exception) { /* Ordner nicht lesbar: auslassen */ }
+        }
+        Add(Path.Combine(PdmPaths.DataDirectory, "Vorlagen"), "PDM W+E Vorlagen");
+        Add(@"C:\HiCAD\HeliosMusterdateien", "HiCAD Musterdateien");
+        var inventor = Directory.Exists(@"C:\Users\Public\Documents\Autodesk")
+            ? Directory.GetDirectories(@"C:\Users\Public\Documents\Autodesk", "Inventor 20*").OrderByDescending(d => d).FirstOrDefault()
+            : null;
+        if (inventor is not null)
+        {
+            foreach (var pattern in new[] { "*.ipt", "*.iam", "*.idw" })
+            {
+                Add(Path.Combine(inventor, "Templates"), "Inventor-Vorlage (" + Path.GetFileName(inventor) + ")", pattern, SearchOption.AllDirectories);
+            }
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Nummernkreis fuer den Dateinamen der neuen Datei: fortlaufende Bauteilnummer (EN-10001) fuer Inventor-Bauteile und
+    /// Baugruppen, fortlaufende Zeichnungsnummer (ZNG-10001) fuer Zeichnungen in Projekten, die so nummerieren, sonst die
+    /// Projektnummer (25031_01).
+    /// </summary>
+    public static string NumberKey(ProjectInfo project, string fileNameOrPath) =>
+        PartNumbers.IsPartFile(fileNameOrPath) ? PartNumbers.Key
+        : ProjectSettings.UsesDrawingNumbers(project.Attributes) && DrawingNumbers.IsDrawingFile(fileNameOrPath) ? DrawingNumbers.Key
+        : project.Number;
+
+    /// <summary>
+    /// Vorschlag fuer den Unterordner im Auftragsordner, nach der Ablage der Auftraege: Zeichnungen nach „06_Zeichnungen“,
+    /// Baugruppen und Bauteile in dessen Unterordner („01_Baugruppe“, „02_Bauteile“), sofern es sie gibt.
+    /// </summary>
+    public static string SuggestSubFolder(string orderFolder, string extension)
+    {
+        extension = extension.ToLowerInvariant();
+        var wanted = extension switch { ".iam" => "baugruppe", ".ipt" => "bauteil", _ => null };
+        if (wanted is null || !Directory.Exists(Path.Combine(orderFolder, DrawingFolder))) return DrawingFolder;
+        var folder = SubFolders(orderFolder)
+            .FirstOrDefault(f => f.StartsWith(DrawingFolder + "/", StringComparison.OrdinalIgnoreCase)
+                                 && f[(DrawingFolder.Length + 1)..].Contains(wanted, StringComparison.OrdinalIgnoreCase));
+        return folder ?? DrawingFolder;
+    }
+
+    /// <summary>Eigenschaftssatz der Standard-iProperties (Bauteilnummer, Benennung).</summary>
+    public const string DesignTracking = "Design Tracking Properties";
+
+    /// <summary>
+    /// iProperties einer neu angelegten Datei: Die <b>Bauteilnummer</b> (Part Number) ist immer der Dateiname, also die
+    /// Nummer aus dem PDM - sie wird nicht von Hand vergeben. Die Benennung kommt dorthin, wo auch das PDM-Feld
+    /// „Inhalt / Benennung“ hinschreibt (<paramref name="benennungTarget"/>, Standard BENENNUNG3), und zusaetzlich nach
+    /// „Description“, solange dort nichts steht - daraus nimmt der Artikel beim Anlegen seine Benennung.
+    /// </summary>
+    public static IReadOnlyList<(string Set, string Name, string Value)> NewFileValues(
+        string fileName, string? benennung, (string Set, string Name)? benennungTarget, string? currentDescription)
+    {
+        var list = new List<(string Set, string Name, string Value)>
+        {
+            (DesignTracking, LibraryParts.PartNumberProperty, Path.GetFileNameWithoutExtension(fileName)),
+        };
+        var text = (benennung ?? "").Trim();
+        if (text.Length == 0) return list;
+        if (benennungTarget is { } target) list.Add((target.Set, target.Name, text));
+        if (string.IsNullOrWhiteSpace(currentDescription) && benennungTarget is not { Set: DesignTracking, Name: "Description" })
+        {
+            list.Add((DesignTracking, "Description", text));
+        }
+        return list;
+    }
+
+    /// <summary>Ziel eines PDM-Feldes in Inventor ("Satz|Name") aus den Felddefinitionen des Servers.</summary>
+    public static (string Set, string Name)? InventorTarget(IEnumerable<FieldDefinitionInfo> definitions, string key) =>
+        definitions.FirstOrDefault(d => d.Key == key)?.InventorTarget?.Split('|', 2) is [var set, var name] ? (set, name) : null;
+
+    /// <summary>Vorhandene Unterordner des Auftragsordners (zwei Ebenen tief, mit „/“) als Vorschlagsliste.</summary>
+    public static IReadOnlyList<string> SubFolders(string orderFolder)
+    {
+        var result = new List<string>();
+        try
+        {
+            foreach (var first in Directory.GetDirectories(orderFolder).OrderBy(d => d, StringComparer.CurrentCultureIgnoreCase))
+            {
+                result.Add(Path.GetFileName(first));
+                foreach (var second in Directory.GetDirectories(first).OrderBy(d => d, StringComparer.CurrentCultureIgnoreCase))
+                {
+                    result.Add(Path.GetFileName(first) + "/" + Path.GetFileName(second));
+                }
+            }
+        }
+        catch (Exception) { /* Ordner nicht lesbar: ohne Vorschlaege */ }
+        return result;
+    }
+}

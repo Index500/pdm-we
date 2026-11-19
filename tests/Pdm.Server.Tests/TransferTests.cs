@@ -149,4 +149,24 @@ public sealed class TransferTests
         Assert.Equal(2, plan.Version);
         Assert.All((await client.GetFieldsAsync(asm)).Where(f => f.Key is "projektnummer" or "projektbezeichnung"), f => Assert.True(f.InSync));
     }
+
+    /// <summary>
+    /// 0.60.0: Zeichnungsnummer und Sachnummer zielen beide auf "Part Number". An einem Modell stuende die Zeichnungsnummer
+    /// deshalb leer da und zeigte als Dateiwert die Bauteilnummer - dort gibt es das Feld gar nicht erst.
+    /// </summary>
+    [Fact]
+    public async Task Zeichnungsnummer_gibt_es_nur_an_Zeichnungen()
+    {
+        using var server = new PdmTestServer();
+        var client = server.ClientFor(Alice);
+        var (drawing, asm, ws) = await SetAsync(client);
+        using var _ = ws;
+
+        var atDrawing = await client.GetFieldsAsync(drawing);
+        var atModel = await client.GetFieldsAsync(asm);
+
+        Assert.Contains(atDrawing, f => f.Key == "zeichnungsnummer");
+        Assert.DoesNotContain(atModel, f => f.Key == "zeichnungsnummer");
+        Assert.Contains(atModel, f => f.Key == "sachnummer");                 // die Bauteilnummer bleibt
+    }
 }

@@ -21,6 +21,7 @@ internal sealed class StatusPanel : UserControl
     private readonly Label _state = new() { AutoSize = true, Font = new Font("Segoe UI", 9.5f) };
     private readonly Label _project = new() { AutoSize = true, Font = new Font("Segoe UI", 9f), ForeColor = Muted };
     private readonly Label _hint = new() { AutoSize = true, Font = new Font("Segoe UI", 9.5f), Margin = new Padding(0, 6, 0, 8) };
+    private readonly Button _new = new PanelButton() { Text = "Neu mit PDM-Nummer …", AutoSize = true, Padding = new Padding(6, 2, 6, 2) };
     private readonly Button _checkIn = new PanelButton() { Text = "Speichern und einchecken", AutoSize = true, Padding = new Padding(6, 2, 6, 2) };
     private readonly Button _lock = new PanelButton() { Text = "Auschecken", AutoSize = true, Padding = new Padding(6, 2, 6, 2), Enabled = false };
     private readonly Button _fields = new PanelButton() { Text = "Felder übernehmen", AutoSize = true, Padding = new Padding(6, 2, 6, 2), Enabled = false };
@@ -49,7 +50,7 @@ internal sealed class StatusPanel : UserControl
             AutoScroll = true,
         };
         var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0) };
-        buttons.Controls.AddRange([_checkIn, _lock, _fields, _submit, _rename, _copy, _derive, _refresh]);
+        buttons.Controls.AddRange([_new, _checkIn, _lock, _fields, _submit, _rename, _copy, _derive, _refresh]);
         flow.Controls.AddRange([_file, _state, _project, _hint, _fieldsHint, buttons, _derivTitle, _derivs, _server]);
         Controls.Add(flow);
         flow.SizeChanged += (_, _) =>
@@ -57,6 +58,7 @@ internal sealed class StatusPanel : UserControl
             var width = Math.Max(120, flow.ClientSize.Width - 8);
             foreach (var label in new[] { _file, _state, _project, _hint, _fieldsHint, _server }) label.MaximumSize = new Size(width, 0);
         };
+        _new.Click += (_, _) => _addin.NewWithNumberActive();
         _checkIn.Click += (_, _) => _addin.CheckInActive();
         _lock.Click += (_, _) => { if (_lockedByMe) _addin.UnlockActive(); else _addin.LockActive(); };
         _fields.Click += (_, _) => _addin.ApplyFieldsActive();

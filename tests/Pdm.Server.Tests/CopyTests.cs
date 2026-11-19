@@ -121,8 +121,39 @@ public sealed class CopyTests
     [InlineData("250311.ipt", "25031", "26012", "250311_Kopie.ipt")]        // andere Nummer, nur gleicher Anfang
     [InlineData("Winkel.ipt", "25031", "26012", "Winkel_Kopie.ipt")]
     [InlineData("25031_03.ipt", "25031", "25031", "25031_03_Kopie.ipt")]    // gleicher Auftrag
+    [InlineData("EN-10001.ipt", "25031", "26012", "(neue EN-Nummer).ipt")]  // Bauteil mit EN-Nummer: eigene Nummer
+    [InlineData("EN-10002.iam", "25031", "25031", "(neue EN-Nummer).iam")]
+    [InlineData("ZNG-10001.idw", "25031", "26012", "ZNG-10001_Kopie.idw")]  // Zeichnungen: noch wie bisher
     public void Namensvorschlag(string name, string from, string to, string expected) =>
         Assert.Equal(expected, DocumentCopy.SuggestName(name, from, to));
+
+    /// <summary>0.60.0: Die Kopie eines Bauteils mit EN-Nummer ist ein eigenes Teil und bekommt eine frische Nummer.</summary>
+    [Fact]
+    public async Task Kopie_eines_Bauteils_bekommt_eine_frische_EN_Nummer()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        var inventor = new TextInventor();
+        var part = ws.Write("25031 - Autohaus/02_Bauteile/EN-10001.ipt", "P1\nPROP:Part Number=EN-10001\nPROP:Description=Konsole links");
+        var checkedIn = (await WorkspaceCheckIn.Prepare(ws.Root, [part], source: inventor, previews: NoPreviews.Instance).Builder.ExecuteAsync(client)).Result.Files;
+        Assert.Equal("EN-10001", await client.NextNumberAsync(PartNumbers.Key));      // der Kreis steht auf 10002
+        var plan = await client.GetCopyPlanAsync(new CopyPlanRequest(checkedIn.Single().DocumentId));
+        var file = plan.Files.Single();
+
+        var items = new List<CopyItem> { new(file, file.FolderPath, DocumentCopy.SuggestName(file.FileName, "25031", "25031")) };
+        Assert.Equal("(neue EN-Nummer).ipt", items[0].FileName);                      // im Dialog sichtbar, noch keine Nummer geholt
+
+        var outcome = await DocumentCopy.RunAsync(client, plan, items, ws.Root, roots: [ws.Root], replacer: inventor, properties: inventor,
+            source: inventor, previews: NoPreviews.Instance);
+
+        var copy = Path.Combine(ws.Root, "25031 - Autohaus", "02_Bauteile", "EN-10002.ipt");
+        Assert.Equal(copy, outcome.Copies.Single().Path);
+        Assert.Equal("EN-10002", TextInventor.Properties(copy)["Part Number"]);       // Datei und Bauteilnummer dieselbe neue Nummer
+        Assert.Equal("EN-10001", TextInventor.Properties(part)["Part Number"]);       // Original unberührt
+        var articles = await client.SearchArticlesAsync();
+        Assert.Equal(["EN-10001", "EN-10002"], articles.Select(a => a.PartNumber).Order());
+    }
 
     [Fact]
     public void Ordnervorschlag_und_Projektnummer()

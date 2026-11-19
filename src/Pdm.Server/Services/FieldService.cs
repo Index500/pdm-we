@@ -29,6 +29,9 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
         // Maske (E11): allgemeine Felder plus die Felder der Klasse des Dokuments
         foreach (var def in (await DefinitionsAsync(ct)).Where(d => d.ClassId is null || d.ClassId == doc.ClassId))
         {
+            // Die Zeichnungsnummer gibt es nur an Zeichnungen. An einem Bauteil stuende sie leer da und zeigte als Dateiwert
+            // die Bauteilnummer, weil beide auf "Part Number" zielen (0.60.0).
+            if (def.SourceField == "DrawingNumber" && !DrawingNumbers.IsDrawingFile(doc.FileName)) continue;
             if (def.Level == FieldLevel.Sheet)
             {
                 // Blattfelder (E7) nur, wo das CAD-System ein Ziel dafuer hat (heute HiCAD: Planinhalt je Blatt)
@@ -166,6 +169,17 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
         // Typ und Auswahl pruefen (E11)
         errors.AddRange(req.Values.Where(v => Def(v.Key) is not null && !string.IsNullOrWhiteSpace(v.Value))
             .Select(v => ClassService.Validate(Def(v.Key)!, v.Value!.Trim())).Where(e => e is not null).Select(e => e!));
+        // Bauteilnummern aus dem EN-Kreis gehoeren zu genau einem Artikel - auch von Hand nicht doppelt (0.60.0)
+        var ownArticle = doc.ArticleId ?? Guid.Empty;
+        foreach (var (key, value) in req.Values)
+        {
+            if (Def(key) is not { InventorTarget: { } target } || !target.EndsWith('|' + LibraryParts.PartNumberProperty, StringComparison.OrdinalIgnoreCase)) continue;
+            if (PartNumbers.FromFileName(value) is not { } number) continue;
+            if (await db.Articles.FirstOrDefaultAsync(a => a.PartNumber == number && a.Id != ownArticle, ct) is { } other)
+            {
+                errors.Add($"Die Bauteilnummer {number} ist schon vergeben (Artikel {other.Number} „{other.Name}“).");
+            }
+        }
         if (errors.Count > 0) throw PdmException.BadRequest("Felder können nicht gesetzt werden.", errors);
 
         var fields = new Dictionary<string, string>(doc.Fields);

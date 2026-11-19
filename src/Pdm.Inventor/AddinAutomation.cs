@@ -48,6 +48,9 @@ public interface IAddinAutomation
 
     [DispId(12)]
     string Derivatives();
+
+    [DispId(13)]
+    string NewWithNumber(string projectNumber, string subFolder, string templatePath, string benennung);
 }
 
 /// <summary>Siehe <see cref="IAddinAutomation"/>.</summary>
@@ -117,6 +120,34 @@ public sealed class AddinAutomation : IAddinAutomation
             .Select(f => new Pdm.Client.Windows.CopyItem(f, Pdm.Client.Windows.DocumentCopy.SuggestFolder(f.FolderPath, System.IO.Path.GetFileName(order)),
                 Pdm.Client.Windows.DocumentCopy.SuggestName(f.FileName, Pdm.Client.Windows.DocumentCopy.ProjectNumberOf(sourceOrder), projectNumber))).ToList();
         return s.Copy(plan, items, System.IO.Path.GetDirectoryName(order)!, _addin.Thread!, new Progress<string>(_ => { }), open: true).Replace('\n', ' ');
+    });
+
+    /// <summary>
+    /// Neu mit PDM-Nummer ohne Dialog: leerer <paramref name="templatePath"/> = das aktive, noch nicht gespeicherte
+    /// Dokument speichern; sonst Vorlage (voller Pfad oder Name aus der Vorlagenliste). Leerer
+    /// <paramref name="subFolder"/> = Vorschlag nach Art der Datei.
+    /// </summary>
+    public string NewWithNumber(string projectNumber, string subFolder, string templatePath, string benennung) => Do(s =>
+    {
+        var number = (projectNumber ?? "").Trim();
+        var project = s.Projects().FirstOrDefault(p => p.Number.Equals(number, StringComparison.OrdinalIgnoreCase))
+                      ?? throw new InvalidOperationException("Projekt " + number + " gibt es nicht.");
+        var order = Pdm.Client.Windows.LocalWorkspace.FindOrderFolder(project.Number)
+                    ?? throw new InvalidOperationException("Auftragsordner " + number + " fehlt.");
+        Pdm.Client.Windows.TemplateFile? template = null;
+        var wanted = (templatePath ?? "").Trim();
+        if (wanted.Length > 0)
+        {
+            template = Pdm.Client.Windows.CadTemplates.Find(Pdm.Client.Windows.CadTemplates.InventorExtensions)
+                           .FirstOrDefault(t => t.Path.Equals(wanted, StringComparison.OrdinalIgnoreCase) || t.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase))
+                       ?? (System.IO.File.Exists(wanted)
+                           ? new Pdm.Client.Windows.TemplateFile(System.IO.Path.GetFileName(wanted), wanted, "Datei")
+                           : throw new InvalidOperationException("Vorlage nicht gefunden: " + wanted));
+        }
+        var extension = template is not null ? System.IO.Path.GetExtension(template.Path) : s.UnsavedActive()?.Extension ?? "";
+        var folder = string.IsNullOrWhiteSpace(subFolder) ? Pdm.Client.Windows.CadTemplates.SuggestSubFolder(order, extension) : subFolder.Trim();
+        return s.NewWithNumber(new NewFileChoice(project, order, folder.Replace('\\', '/').Trim('/'), template, (benennung ?? "").Trim(), Open: true),
+            new Progress<string>(_ => { })).Replace('\n', ' ');
     });
 
     public string Derive() => Do(s => s.RequestDerivatives());

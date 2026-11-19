@@ -129,6 +129,65 @@ public sealed class ArticleTests
         Assert.Contains(articles, a => a.PartNumber == "Blech_1000");
     }
 
+    /// <summary>0.60.0: Bauteilnummern EN-10001 … kommen aus einem eigenen Nummernkreis und gehoeren zu genau einem Artikel.</summary>
+    [Fact]
+    public async Task Bauteilnummer_aus_dem_EN_Kreis_gibt_es_nur_einmal()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+
+        Assert.Equal("EN-10001", await client.NextNumberAsync(PartNumbers.Key));
+        Assert.Equal("EN-10002", await client.NextNumberAsync(PartNumbers.Key));
+
+        var part = ws.Write("25031/02_Bauteile/EN-10001.ipt", "PART v1");
+        await new CheckInBuilder(ws.Root)
+            .AddFile(part, CadSystem.Inventor, DocumentKind.Part, new Dictionary<string, string> { ["Part Number"] = "EN-10001", ["Description"] = "Konsole links" })
+            .ExecuteAsync(client);
+        Assert.Equal("EN-10001", (await client.SearchArticlesAsync("Konsole")).Single().PartNumber);
+
+        // dieselbe Nummer in einer zweiten Datei (von Hand kopiert): abgelehnt, sonst gaebe es sie zweimal
+        var copy = ws.Write("25031/02_Bauteile/EN-10001_Kopie.ipt", "PART kopiert");
+        var ex = await Assert.ThrowsAsync<PdmClientException>(() => new CheckInBuilder(ws.Root)
+            .AddFile(copy, CadSystem.Inventor, DocumentKind.Part, new Dictionary<string, string> { ["Part Number"] = "EN-10001" })
+            .ExecuteAsync(client));
+        Assert.Contains("EN-10001", ex.Problem.Message);
+        Assert.Single(await client.SearchArticlesAsync());
+
+        // eine neue Version derselben Datei behaelt ihre Nummer
+        ws.Write("25031/02_Bauteile/EN-10001.ipt", "PART v2");
+        await new CheckInBuilder(ws.Root)
+            .AddFile(part, CadSystem.Inventor, DocumentKind.Part, new Dictionary<string, string> { ["Part Number"] = "EN-10001", ["Description"] = "Konsole links" })
+            .ExecuteAsync(client);
+        Assert.Equal("EN-10001", (await client.SearchArticlesAsync("Konsole")).Single().PartNumber);
+    }
+
+    /// <summary>Auch von Hand laesst sich eine vergebene Bauteilnummer nicht ein zweites Mal eintragen.</summary>
+    [Fact]
+    public async Task Bauteilnummer_von_Hand_nicht_doppelt()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+
+        var first = ws.Write("25031/02_Bauteile/EN-10001.ipt", "PART v1");
+        var second = ws.Write("25031/02_Bauteile/EN-10002.ipt", "PART2 v1");
+        await new CheckInBuilder(ws.Root)
+            .AddFile(first, CadSystem.Inventor, DocumentKind.Part, new Dictionary<string, string> { ["Part Number"] = "EN-10001" })
+            .AddFile(second, CadSystem.Inventor, DocumentKind.Part, new Dictionary<string, string> { ["Part Number"] = "EN-10002" })
+            .ExecuteAsync(client);
+        var doc = (await client.SearchAsync("EN-10002")).Single(d => d.FileName == "EN-10002.ipt");
+
+        var ex = await Assert.ThrowsAsync<PdmClientException>(
+            () => client.SetFieldsAsync(doc.Id, new Dictionary<string, string?> { ["sachnummer"] = "EN-10001" }));
+
+        Assert.Equal(PdmProblemCodes.InvalidRequest, ex.Problem.Code);
+        Assert.Contains(ex.Problem.Details!, d => d.Contains("EN-10001"));
+
+        // die eigene Nummer bleibt erlaubt
+        await client.SetFieldsAsync(doc.Id, new Dictionary<string, string?> { ["sachnummer"] = "EN-10002" });
+    }
+
     [Fact]
     public async Task Leere_Benennung_wird_abgelehnt()
     {

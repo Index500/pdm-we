@@ -24,6 +24,7 @@ public sealed class PdmInventorAddin : Inv.ApplicationAddInServer
     private const string Client = "{" + ClassId + "}";
 
     private Inv.Application? _app;
+    private Inv.ButtonDefinition? _newButton;
     private Inv.ButtonDefinition? _checkInButton;
     private Inv.ButtonDefinition? _statusButton;
     private Inv.ButtonDefinition? _explorerButton;
@@ -62,6 +63,8 @@ public sealed class PdmInventorAddin : Inv.ApplicationAddInServer
             _thread = new InventorThread(_app);
 
             var defs = _app.CommandManager.ControlDefinitions;
+            _newButton = Button(defs, "Neu mit\nPDM-Nummer", "PdmWE.New", "",
+                "Das aktive, noch nicht gespeicherte Dokument mit der nächsten PDM-Nummer im Auftragsordner speichern – oder eine neue Datei aus einer Vorlage anlegen.");
             _checkInButton = Button(defs, "Speichern und\neinchecken", "PdmWE.CheckIn", "",
                 "Aktives Dokument speichern und ins PDM einchecken – mit allen Teilen und Unterbaugruppen, bei Zeichnungen mit Modell.");
             _statusButton = Button(defs, "Status", "PdmWE.Status", "", "Statusfenster „PDM W+E“ ein- oder ausblenden.");
@@ -78,6 +81,7 @@ public sealed class PdmInventorAddin : Inv.ApplicationAddInServer
                 "Aktives Dokument mit Teilen und Zeichnungen unter neuen Namen kopieren (z. B. als Vorlage für einen neuen Auftrag) – die Kopien bekommen eigene Nummern.");
             _deriveButton = Button(defs, "Ableitungen", "PdmWE.Derive", "",
                 "PDF, DWG, STEP bzw. DXF der neuesten eingecheckten Version anfordern. Der Worker erzeugt sie, das Statusfenster zeigt sie.");
+            _newButton.OnExecute += _ => NewWithNumberActive();
             _renameButton.OnExecute += _ => RenameActive();
             _copyButton.OnExecute += _ => CopyActive();
             _deriveButton.OnExecute += _ => DeriveActive();
@@ -138,6 +142,29 @@ public sealed class PdmInventorAddin : Inv.ApplicationAddInServer
             ? "\n\nHinweise:\n• " + string.Join("\n• ", warnings.Take(15)) + (warnings.Count > 15 ? $"\n… und {warnings.Count - 15} weitere" : "")
             : "");
     });
+
+    /// <summary>
+    /// Neu mit PDM-Nummer: Dialog mit Projekt, Vorlage und Unterordner; danach legt die Sitzung die Datei an (bzw.
+    /// speichert das aktive, noch nicht gespeicherte Dokument) und checkt sie ein.
+    /// </summary>
+    internal void NewWithNumberActive()
+    {
+        if (Session is null) return;
+        NewFileChoice? choice;
+        try
+        {
+            var projects = Session.Projects();
+            var unsaved = Session.UnsavedActive();
+            choice = TemplateForm.Ask(Owner(), projects, Session.ActiveProject(projects), unsaved?.Name, unsaved?.Extension);
+        }
+        catch (Exception ex)
+        {
+            Fail("Neu mit PDM-Nummer", ex);
+            return;
+        }
+        if (choice is not { } c) return;
+        Run("Neu mit PDM-Nummer", progress => Session.NewWithNumber(c, progress));
+    }
 
     internal void LockActive() => Run("Auschecken", _ => Session!.Lock(), quietSuccess: true);
 
@@ -341,11 +368,11 @@ public sealed class PdmInventorAddin : Inv.ApplicationAddInServer
                 try { present.Add(c.ControlDefinition.InternalName); } catch (Exception) { }
             }
             Inv.ButtonDefinition[] buttons = ribbonName == "ZeroDoc"
-                ? [_statusButton!, _explorerButton!]
-                : [_checkInButton!, _lockButton!, _unlockButton!, _fieldsButton!, _submitButton!, _renameButton!, _copyButton!, _deriveButton!, _statusButton!, _explorerButton!];
+                ? [_newButton!, _statusButton!, _explorerButton!]
+                : [_newButton!, _checkInButton!, _lockButton!, _unlockButton!, _fieldsButton!, _submitButton!, _renameButton!, _copyButton!, _deriveButton!, _statusButton!, _explorerButton!];
             foreach (var b in buttons.Where(b => !present.Contains(b.InternalName)))
             {
-                var large = b == _checkInButton || b == _submitButton;
+                var large = b == _newButton || b == _checkInButton || b == _submitButton;
                 panel.CommandControls.AddButton(b, large, true, "", false);
             }
         }

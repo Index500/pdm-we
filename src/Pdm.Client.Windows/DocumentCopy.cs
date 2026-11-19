@@ -30,6 +30,17 @@ public static partial class DocumentCopy
 {
     public const string CopySuffix = "_Kopie";
 
+    /// <summary>
+    /// Platzhalter im Namensvorschlag fuer Bauteile mit EN-Nummer: Die Kopie bekommt eine eigene, frische Bauteilnummer.
+    /// Geholt wird sie erst beim Kopieren (<see cref="RunAsync"/>), damit das Blaettern im Dialog keine Nummern verbraucht.
+    /// Der Anwender kann den Platzhalter im Dialog durch einen eigenen Namen ersetzen.
+    /// </summary>
+    public const string NewPartNumber = "(neue EN-Nummer)";
+
+    /// <summary>Name, der noch eine Bauteilnummer bekommt (siehe <see cref="NewPartNumber"/>).</summary>
+    public static bool NeedsPartNumber(string fileName) =>
+        Path.GetFileNameWithoutExtension(fileName).Trim().Equals(NewPartNumber, StringComparison.OrdinalIgnoreCase);
+
     // ---------------------------------------------------------------- Vorschlaege fuer Ordner und Namen
 
     /// <summary>Projektnummer vorn im Auftragsordner ("25031 - Autohaus" -> "25031"), sonst null.</summary>
@@ -48,6 +59,8 @@ public static partial class DocumentCopy
     /// </summary>
     public static string SuggestName(string fileName, string? sourceNumber, string? targetNumber)
     {
+        // Bauteil mit EN-Nummer: Die Kopie ist ein eigenes Teil und bekommt eine eigene Nummer (0.60.0)
+        if (PartNumbers.FromFileName(fileName) is not null) return NewPartNumber + Path.GetExtension(fileName);
         if (sourceNumber is { Length: > 0 } s && targetNumber is { Length: > 0 } t && !string.Equals(s, t, StringComparison.OrdinalIgnoreCase)
             && fileName.StartsWith(s, StringComparison.OrdinalIgnoreCase) && (fileName.Length == s.Length || !char.IsDigit(fileName[s.Length])))
         {
@@ -64,6 +77,7 @@ public static partial class DocumentCopy
     {
         if (items.Count == 0) throw new InvalidOperationException("Nichts zu kopieren.");
         var root = Path.GetFullPath(workspaceRoot);
+        items = await WithPartNumbersAsync(client, items, progress, ct).ConfigureAwait(false);
 
         // ---- 1. Ziele pruefen
         var problems = new List<string>();
@@ -203,6 +217,22 @@ public static partial class DocumentCopy
     private static string OriginalPath(string root, IReadOnlyList<string>? roots, CopySource s) =>
         LocalWorkspace.FindFile(s.FolderPath, s.FileName, roots)?.Path ?? LocalPath(root, s.FolderPath, s.FileName);
 
+    /// <summary>Platzhalter durch frische Bauteilnummern ersetzen - eine je Kopie, erst jetzt vom Server geholt.</summary>
+    private static async Task<IReadOnlyList<CopyItem>> WithPartNumbersAsync(PdmClient client, IReadOnlyList<CopyItem> items,
+        IProgress<string>? progress, CancellationToken ct)
+    {
+        if (!items.Any(i => NeedsPartNumber(i.FileName))) return items;
+        progress?.Report("Hole Bauteilnummern …");
+        var result = new List<CopyItem>(items.Count);
+        foreach (var item in items)
+        {
+            if (!NeedsPartNumber(item.FileName)) { result.Add(item); continue; }
+            var number = await client.NextNumberAsync(PartNumbers.Key, ct).ConfigureAwait(false);
+            result.Add(item with { FileName = number + Path.GetExtension(item.FileName) });
+        }
+        return result;
+    }
+
     /// <summary>Bauteilnummer folgt dem neuen Namen (wenn sie dem alten entsprach); Index der Kopie leer.</summary>
     public static List<(string Set, string Name, string Value)> PropertyChanges(CopyItem item, (string Set, string Name)? index)
     {
@@ -210,7 +240,12 @@ public static partial class DocumentCopy
         var props = item.Source.Properties;
         var oldBase = Path.GetFileNameWithoutExtension(item.Source.FileName);
         var newBase = Path.GetFileNameWithoutExtension(item.FileName);
-        if (props.TryGetValue(LibraryParts.PartNumberProperty, out var pn) && string.Equals(pn.Trim(), oldBase, StringComparison.OrdinalIgnoreCase)
+        // Eine Datei mit EN-Nummer traegt immer ihre eigene Nummer, auch wenn im Original etwas anderes stand (0.60.0)
+        if (PartNumbers.FromFileName(newBase) is not null && !string.Equals(oldBase, newBase, StringComparison.Ordinal))
+        {
+            list.Add(("Design Tracking Properties", LibraryParts.PartNumberProperty, newBase));
+        }
+        else if (props.TryGetValue(LibraryParts.PartNumberProperty, out var pn) && string.Equals(pn.Trim(), oldBase, StringComparison.OrdinalIgnoreCase)
             && !string.Equals(oldBase, newBase, StringComparison.Ordinal))
         {
             list.Add(("Design Tracking Properties", LibraryParts.PartNumberProperty, newBase));

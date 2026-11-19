@@ -67,7 +67,11 @@ internal sealed class AddinSession(Inv.Application app, PdmClient client)
     public async Task<DocumentStatus> StatusAsync(string? path, bool dirty)
     {
         if (path is null) return new DocumentStatus(null, null, null, null, false, "Kein Dokument geöffnet.");
-        if (path.Length == 0) return new DocumentStatus(path, null, null, null, dirty, "Noch nicht gespeichert. Bitte im Auftragsordner speichern.");
+        if (path.Length == 0)
+        {
+            return new DocumentStatus(path, null, null, null, dirty,
+                "Noch nicht gespeichert. „Neu mit PDM-Nummer“ speichert es mit der nächsten Nummer im Auftragsordner.");
+        }
         if (WorkspaceCheckIn.Locate(path) is not { } location)
         {
             return new DocumentStatus(path, null, null, null, dirty, NotInOrderFolder);
@@ -302,6 +306,170 @@ internal sealed class AddinSession(Inv.Application app, PdmClient client)
         return $"{outcome.Copies.Count} Datei(en) kopiert" + (top is null ? "." : $", {top.Source.Number} → {top.Number} {System.IO.Path.GetFileName(top.Path)}.") + resaved
                + "\n\n" + string.Join("\n", outcome.Copies.Take(20).Select(c => $"{c.Source.Number} {c.Source.FileName}  →  {c.Number} {System.IO.Path.GetFileName(c.Path)}"))
                + (outcome.Notes.Count > 0 ? "\n\nHinweise:\n• " + string.Join("\n• ", outcome.Notes.Distinct().Take(10)) : "");
+    }
+
+    // ------------------------------------------------------------------ Neu mit PDM-Nummer
+
+    /// <summary>Aktives Dokument, solange es noch nicht gespeichert ist: Anzeigename und Endung; sonst null.</summary>
+    public (string Name, string Extension)? UnsavedActive()
+    {
+        var doc = app.ActiveDocument;
+        if (doc is null || !string.IsNullOrWhiteSpace(doc.FullFileName)) return null;
+        string? extension = doc.DocumentType switch
+        {
+            Inv.DocumentTypeEnum.kPartDocumentObject => ".ipt",
+            Inv.DocumentTypeEnum.kAssemblyDocumentObject => ".iam",
+            Inv.DocumentTypeEnum.kDrawingDocumentObject => ".idw",
+            Inv.DocumentTypeEnum.kPresentationDocumentObject => ".ipn",
+            _ => null,
+        };
+        return extension is null ? null : (doc.DisplayName, extension);
+    }
+
+    /// <summary>Projekt des aktiven Dokuments (am Auftragsordner im Pfad erkannt) als Vorauswahl im Dialog, sonst null.</summary>
+    public ProjectInfo? ActiveProject(IReadOnlyList<ProjectInfo> projects)
+    {
+        var (path, _) = ReadActive();
+        if (string.IsNullOrEmpty(path) || WorkspaceCheckIn.Locate(path) is not { } location) return null;
+        return projects.FirstOrDefault(p => location.OrderFolder.StartsWith(p.Number, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Neu mit PDM-Nummer: Der Dateiname ist die naechste Nummer des Projekts (25031_01), bei Zeichnungen nummerierter
+    /// Projekte die fortlaufende Zeichnungsnummer (ZNG-10001). Entweder wird das aktive, noch nicht gespeicherte Dokument
+    /// so im Auftragsordner gespeichert, oder eine Vorlage dorthin kopiert und geoeffnet. Danach wird eingecheckt.
+    /// </summary>
+    public string NewWithNumber(NewFileChoice choice, IProgress<string>? progress = null)
+    {
+        var orderFolder = System.IO.Path.GetFullPath(choice.OrderFolder);
+        var targetFolder = choice.SubFolder.Length == 0
+            ? orderFolder
+            : System.IO.Path.GetFullPath(System.IO.Path.Combine(orderFolder, choice.SubFolder.Replace('/', System.IO.Path.DirectorySeparatorChar)));
+        if (!targetFolder.StartsWith(orderFolder, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Der Unterordner muss im Auftragsordner liegen: " + choice.SubFolder);
+        }
+
+        Inv.Document? doc = null;
+        string extension;
+        if (choice.Template is null)
+        {
+            doc = app.ActiveDocument ?? throw new InvalidOperationException("Kein Dokument geöffnet.");
+            if (!string.IsNullOrWhiteSpace(doc.FullFileName))
+            {
+                throw new InvalidOperationException("Das aktive Dokument ist schon gespeichert. Einen anderen Namen gibt „Umbenennen …“.");
+            }
+            extension = UnsavedActive()?.Extension
+                ?? throw new InvalidOperationException("Diese Art von Dokument kann das PDM nicht mit einer Nummer anlegen.");
+        }
+        else
+        {
+            extension = System.IO.Path.GetExtension(choice.Template.Path).ToLowerInvariant();
+        }
+
+        Directory.CreateDirectory(targetFolder);
+        var key = CadTemplates.NumberKey(choice.Project, "neu" + extension);
+        string target;
+        do
+        {
+            var number = Wait(() => Client.NextNumberAsync(key));
+            target = System.IO.Path.Combine(targetFolder, number + extension);
+        } while (File.Exists(target));
+
+        var fileName = System.IO.Path.GetFileName(target);
+        if (doc is not null)
+        {
+            progress?.Report("Speichere " + fileName + " …");
+            doc.SaveAs(target, false);
+            AddinLog.Info("Neu mit PDM-Nummer gespeichert: " + target);
+            WriteNewFileProperties(doc, fileName, choice.Benennung, progress);
+            var checkIn = CheckIn(progress, "Neu angelegt in Inventor");
+            var number = SetNewFields(checkIn.Summary, target, choice.Benennung, progress);
+            return $"Gespeichert als {fileName}" + (choice.SubFolder.Length > 0 ? " in " + choice.SubFolder : "") + $" ({number}).\n"
+                   + $"Bauteilnummer {System.IO.Path.GetFileNameWithoutExtension(target)}"
+                   + (choice.Benennung.Length > 0 ? $", Benennung „{choice.Benennung}“" : "") + ".\n" + checkIn.Text;
+        }
+
+        var template = choice.Template!;
+        progress?.Report("Lege " + fileName + " an …");
+        File.Copy(template.Path, target);
+        File.SetAttributes(target, File.GetAttributes(target) & ~FileAttributes.ReadOnly);
+        // Nummer und Benennung gehoeren vor dem ersten Check-in in die Datei: dafuer die Kopie kurz in Inventor oeffnen
+        var copy = RunningInventorEditing.Silent(app, () => app.Documents.Open(target, choice.Open));
+        try
+        {
+            WriteNewFileProperties(copy, fileName, choice.Benennung, progress);
+            copy.Save2(true, Type.Missing);
+        }
+        finally
+        {
+            if (!choice.Open)
+            {
+                try { copy.Close(true); } catch (Exception ex) { AddinLog.Error("Vorlage schließen", ex); }
+            }
+        }
+        var plan = WorkspaceCheckIn.Prepare(System.IO.Path.GetDirectoryName(orderFolder)!, [target], progress, new RunningInventorSource(app));
+        progress?.Report("Lade ins PDM …");
+        var summary = Wait(() => plan.Builder.ExecuteAsync(Client, $"Neu aus Vorlage „{template.Name}“"));
+        _entries.TryRemove(System.IO.Path.GetFileName(orderFolder), out _);
+        AddinLog.Info($"Neu aus Vorlage „{template.Name}“: {target} -> {summary.Result.Files.First().DocumentNumber}");
+        var created = SetNewFields(summary, target, choice.Benennung, progress);
+        return $"{fileName} aus „{template.Name}“ angelegt und als {created} eingecheckt.\n"
+               + $"Bauteilnummer {System.IO.Path.GetFileNameWithoutExtension(target)}"
+               + (choice.Benennung.Length > 0 ? $", Benennung „{choice.Benennung}“" : "") + ".";
+    }
+
+    /// <summary>
+    /// Bauteilnummer (Part Number) = Dateiname, also die Nummer aus dem PDM, und die Benennung in ihr Feldziel. Geschrieben
+    /// wird in das geoeffnete Dokument; gespeichert wird hier nicht (das erledigt der Check-in bzw. der Aufrufer).
+    /// </summary>
+    private void WriteNewFileProperties(Inv.Document doc, string fileName, string benennung, IProgress<string>? progress)
+    {
+        try
+        {
+            progress?.Report("Schreibe Bauteilnummer und Benennung …");
+            var target = CadTemplates.InventorTarget(Wait(() => Client.GetFieldDefinitionsAsync()), "benennung");
+            dynamic sets = doc.PropertySets;
+            string? description = null;
+            try { description = Convert.ToString(sets.Item(CadTemplates.DesignTracking).Item("Description").Value); }
+            catch (Exception) { /* Eigenschaft fehlt: dann wird sie geschrieben */ }
+            var values = CadTemplates.NewFileValues(fileName, benennung, target, description);
+            var written = InventorPropertyWriter.Apply(sets, values, fileName);
+            AddinLog.Info($"Neu angelegt: {written} von {values.Count} iProperty/-ies geschrieben "
+                          + $"({string.Join(", ", values.Select(v => v.Name + " = " + v.Value))}); gleiche Werte bleiben unberührt.");
+        }
+        catch (Exception ex)
+        {
+            // Die Datei ist schon gespeichert - lieber ohne Nummer im Schriftkopf weiterlaufen als den Vorgang abbrechen
+            AddinLog.Error("Bauteilnummer und Benennung schreiben", ex);
+        }
+    }
+
+    /// <summary>
+    /// Nach dem Check-in dasselbe im PDM: Benennung als Feld, und bei Modellen die Sachnummer = Bauteilnummer. Zeichnungen
+    /// tragen in der Part Number die Zeichnungsnummer, die das PDM schon aus dem Dateinamen kennt.
+    /// </summary>
+    /// <returns>Dokumentnummer der neuen Datei (D000123).</returns>
+    private string SetNewFields(CheckInSummary summary, string target, string benennung, IProgress<string>? progress)
+    {
+        var created = summary.Result.Files.FirstOrDefault(f => string.Equals(System.IO.Path.GetFullPath(f.ClientId), target, StringComparison.OrdinalIgnoreCase))
+                      ?? summary.Result.Files.First();
+        var values = new Dictionary<string, string?>();
+        if (benennung.Length > 0) values["benennung"] = benennung;
+        if (!DrawingNumbers.IsDrawingFile(target)) values["sachnummer"] = System.IO.Path.GetFileNameWithoutExtension(target);
+        if (values.Count > 0)
+        {
+            try
+            {
+                progress?.Report("Setze die Felder im PDM …");
+                Wait(() => Client.SetFieldsAsync(created.DocumentId, values));
+            }
+            catch (Exception ex)
+            {
+                AddinLog.Error("Felder im PDM setzen", ex);
+            }
+        }
+        return created.DocumentNumber;
     }
 
     private List<Inv.Document> OpenDocuments()

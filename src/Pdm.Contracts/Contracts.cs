@@ -873,6 +873,39 @@ public static class DrawingNumbers
         format is DerivativeFormat.Pdf or DerivativeFormat.Dwg && FromFileName(fileName) is not null;
 }
 
+/// <summary>
+/// Fortlaufende Bauteilnummern (0.60.0): projektuebergreifend EN-10001, EN-10002 … fuer Inventor-Bauteile und
+/// Baugruppen. Die Nummer ist zugleich Dateiname und Bauteilnummer (iProperty "Part Number") - wie ZNG bei den
+/// Zeichnungen. Sie wird nur einmal vergeben (Nummernkreis auf dem Server) und nie neu benutzt; bestehende Dateien
+/// behalten ihren Namen.
+/// </summary>
+public static class PartNumbers
+{
+    /// <summary>Nummernkreis auf dem Server.</summary>
+    public const string Key = "EN";
+
+    public const string Prefix = "EN-";
+
+    /// <summary>Erste vergebene Nummer.</summary>
+    public const long First = 10001;
+
+    public static string Format(long sequenceValue) =>
+        Prefix + (First - 1 + sequenceValue).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Nummer aus Dateiname oder Bauteilnummer ("EN-10001.ipt" oder "EN-10001" -> "EN-10001"), sonst null.</summary>
+    public static string? FromFileName(string? fileName)
+    {
+        var stem = System.IO.Path.GetFileNameWithoutExtension(fileName ?? "");
+        if (!stem.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)) return null;
+        var digits = stem.Substring(Prefix.Length);
+        return digits.Length >= 5 && digits.All(c => c is >= '0' and <= '9') ? Prefix + digits : null;
+    }
+
+    /// <summary>Dateien, die eine Bauteilnummer als Namen bekommen: Inventor-Bauteile und -Baugruppen.</summary>
+    public static bool IsPartFile(string? fileName) =>
+        System.IO.Path.GetExtension(fileName ?? "").ToLowerInvariant() is ".ipt" or ".iam";
+}
+
 /// <summary>Projekteinstellungen im Attribut-Woerterbuch des Projekts (ohne eigene Datenbankspalte).</summary>
 public static class ProjectSettings
 {

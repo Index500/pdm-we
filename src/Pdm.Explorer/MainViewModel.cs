@@ -1905,9 +1905,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (!Path.GetFullPath(targetFolder).StartsWith(folder, StringComparison.OrdinalIgnoreCase)) { Status = "Unterordner muss im Auftragsordner liegen."; return; }
         Directory.CreateDirectory(targetFolder);
         // 0.57.0: Zeichnungen neuer Projekte heissen wie ihre fortlaufende Zeichnungsnummer (ZNG-10001.idw)
-        var numberKey = ProjectSettings.UsesDrawingNumbers(project.Attributes) && DrawingNumbers.IsDrawingFile(template.Path)
-            ? DrawingNumbers.Key
-            : project.Number;
+        var numberKey = CadTemplates.NumberKey(project, template.Path);
         string target;
         do
         {
