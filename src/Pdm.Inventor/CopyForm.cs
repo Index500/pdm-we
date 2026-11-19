@@ -107,7 +107,7 @@ internal sealed class CopyForm : Form
             var inOrder = f.FolderPath.Split('/', 2)[0].Equals(_sourceOrder, StringComparison.OrdinalIgnoreCase);
             _grid.Rows[i].Cells[0].Value = f.IsRoot || (inOrder && (!f.IsDrawing || _drawings.Checked));
             _grid.Rows[i].Cells[3].Value = targetOrder is null ? "" : DocumentCopy.SuggestFolder(f.FolderPath, targetOrder);
-            _grid.Rows[i].Cells[4].Value = DocumentCopy.SuggestName(f.FileName, sourceNumber, project.Number, ProjectSettings.UsesDrawingNumbers(project.Attributes));
+            _grid.Rows[i].Cells[4].Value = DocumentCopy.SuggestName(f.FileName, sourceNumber, project.Number);
         }
     }
 

@@ -368,13 +368,22 @@ internal sealed class AddinSession(Inv.Application app, PdmClient client)
         }
 
         Directory.CreateDirectory(targetFolder);
-        var key = CadTemplates.NumberKey(choice.Project, "neu" + extension);
         string target;
-        do
+        // Eine Zeichnung heisst wie das Modell, das sie darstellt (0.62.0); nur ohne Modell bekommt sie eine eigene Nummer
+        if (doc is not null && DrawingNumbers.IsDrawingFile("neu" + extension) && DrawingModel(doc) is { } model)
         {
-            var number = Wait(() => Client.NextNumberAsync(key));
-            target = System.IO.Path.Combine(targetFolder, number + extension);
-        } while (File.Exists(target));
+            target = FreeDrawingPath(targetFolder, orderFolder, model, extension);
+            AddinLog.Info($"Zeichnung zu Modell {model}: {System.IO.Path.GetFileName(target)}");
+        }
+        else
+        {
+            var key = CadTemplates.NumberKey(choice.Project, "neu" + extension);
+            do
+            {
+                var number = Wait(() => Client.NextNumberAsync(key));
+                target = System.IO.Path.Combine(targetFolder, number + extension);
+            } while (File.Exists(target));
+        }
 
         var fileName = System.IO.Path.GetFileName(target);
         if (doc is not null)
@@ -417,6 +426,44 @@ internal sealed class AddinSession(Inv.Application app, PdmClient client)
         return $"{fileName} aus „{template.Name}“ angelegt und als {created} eingecheckt.\n"
                + $"Bauteilnummer {System.IO.Path.GetFileNameWithoutExtension(target)}"
                + (choice.Benennung.Length > 0 ? $", Benennung „{choice.Benennung}“" : "") + ".";
+    }
+
+    /// <summary>
+    /// Nummer des Modells, das eine (noch nicht gespeicherte) Zeichnung darstellt: die erste Referenz mit EN-Nummer.
+    /// null, wenn die Zeichnung noch keine Ansicht hat oder das Modell keine EN-Nummer traegt.
+    /// </summary>
+    private static string? DrawingModel(Inv.Document doc)
+    {
+        try
+        {
+            foreach (Inv.Document r in doc.ReferencedDocuments)
+            {
+                if (PartNumbers.FromFileName(System.IO.Path.GetFileName(r.FullFileName)) is { } number) return number;
+            }
+        }
+        catch (Exception ex) { AddinLog.Error("Modell der Zeichnung lesen", ex); }
+        return null;
+    }
+
+    /// <summary>
+    /// Freier Name fuer die Zeichnung zu einem Modell: EN-10001.idw, sonst EN-10001_2, _3 … Geprueft werden der
+    /// Auftragsordner auf der Platte und alle Dateien dieses Auftrags im PDM (die zweite Zeichnung kann woanders liegen).
+    /// </summary>
+    private string FreeDrawingPath(string targetFolder, string orderFolder, string model, string extension)
+    {
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach (var e in Wait(() => EntriesAsync(System.IO.Path.GetFileName(orderFolder), refresh: true))) taken.Add(e.FileName);
+        }
+        catch (Exception ex) { AddinLog.Info("Vorhandene Zeichnungen nicht geprüft: " + ex.Message); }
+        for (var i = 1; i <= 99; i++)
+        {
+            var name = PartNumbers.ForDrawing(model, i) + extension;
+            var path = System.IO.Path.Combine(targetFolder, name);
+            if (!File.Exists(path) && !taken.Contains(name)) return path;
+        }
+        throw new InvalidOperationException($"Zu {model} gibt es schon 99 Zeichnungen.");
     }
 
     /// <summary>

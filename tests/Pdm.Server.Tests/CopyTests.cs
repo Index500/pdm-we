@@ -123,44 +123,57 @@ public sealed class CopyTests
     [InlineData("25031_03.ipt", "25031", "25031", "25031_03_Kopie.ipt")]    // gleicher Auftrag
     [InlineData("EN-10001.ipt", "25031", "26012", "(neue EN-Nummer).ipt")]  // Bauteil mit EN-Nummer: eigene Nummer
     [InlineData("EN-10002.iam", "25031", "25031", "(neue EN-Nummer).iam")]
-    [InlineData("ZNG-10001.idw", "25031", "26012", "ZNG-10001_Kopie.idw")]  // Ziel ohne Zeichnungsnummern
+    [InlineData("ZNG-10001.idw", "25031", "26012", "(neue Zeichnungsnummer).idw")]       // Zeichnung mit Nummer
+    [InlineData("EN-10001.idw", "25031", "26012", "(neue Zeichnungsnummer).idw")]
+    [InlineData("EN-10001_2.idw", "25031", "26012", "(neue Zeichnungsnummer).idw")]      // zweite Zeichnung zum Modell
+    [InlineData("25031.idw", "25031", "26012", "26012.idw")]                             // Zeichnung ohne Nummer: wie bisher
+    [InlineData("EN-10001_2.ipt", "25031", "26012", "EN-10001_2_Kopie.ipt")]             // Modell: nur die reine Nummer zaehlt
     public void Namensvorschlag(string name, string from, string to, string expected) =>
         Assert.Equal(expected, DocumentCopy.SuggestName(name, from, to));
 
-    /// <summary>0.61.0: Auch die Kopie einer nummerierten Zeichnung ist eine eigene Zeichnung und bekommt eine frische Nummer.</summary>
+    /// <summary>
+    /// 0.62.0: Die mitkopierte Zeichnung heisst wie das kopierte Modell. Eine Zeichnung ohne mitkopiertes Modell
+    /// (hier die alte ZNG-Zeichnung) bekommt eine eigene Nummer aus dem EN-Kreis.
+    /// </summary>
     [Fact]
-    public async Task Kopie_einer_Zeichnung_bekommt_eine_frische_ZNG_Nummer()
+    public async Task Kopierte_Zeichnung_heisst_wie_das_kopierte_Modell()
     {
         using var server = new PdmTestServer();
         using var ws = new TestWorkspace();
         var client = server.ClientFor(Alice);
         var inventor = new TextInventor();
-        var drawing = ws.Write("25031 - Autohaus/06_Zeichnungen/ZNG-10001.idw", "DRW\nPROP:Part Number=ZNG-10001");
-        var checkedIn = (await WorkspaceCheckIn.Prepare(ws.Root, [drawing], source: inventor, previews: NoPreviews.Instance).Builder.ExecuteAsync(client)).Result.Files;
-        Assert.Equal("ZNG-10001", await client.NextNumberAsync(DrawingNumbers.Key));      // der Kreis steht auf 10002
-        var plan = await client.GetCopyPlanAsync(new CopyPlanRequest(checkedIn.Single().DocumentId));
-        var file = plan.Files.Single();
+        var model = ws.Write("25031 - Autohaus/02_Bauteile/EN-10001.ipt", "P1\nPROP:Part Number=EN-10001");
+        var drawing = ws.Write("25031 - Autohaus/06_Zeichnungen/EN-10001.idw", "DRW\nPROP:Part Number=EN-10001");
+        var alone = ws.Write("25031 - Autohaus/06_Zeichnungen/ZNG-10001.idw", "DRW2\nPROP:Part Number=ZNG-10001");
+        TextInventor.SetReferences(drawing, model);
+        var checkedIn = (await WorkspaceCheckIn.Prepare(ws.Root, [drawing, alone], source: inventor, previews: NoPreviews.Instance)
+            .Builder.ExecuteAsync(client)).Result.Files;
+        Guid Id(string path) => checkedIn.Single(f => string.Equals(Path.GetFullPath(f.ClientId), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)).DocumentId;
+        Assert.Equal("EN-10001", await client.NextNumberAsync(PartNumbers.Key));         // der Kreis steht auf 10002
 
-        var items = new List<CopyItem> { new(file, file.FolderPath, DocumentCopy.SuggestName(file.FileName, "25031", "25031", drawingNumbers: true)) };
-        Assert.Equal("(neue ZNG-Nummer).idw", items[0].FileName);
+        // Modell mit seiner Zeichnung kopieren
+        var plan = await client.GetCopyPlanAsync(new CopyPlanRequest(Id(model)));
+        var items = plan.Files.Select(f => new CopyItem(f, f.FolderPath, DocumentCopy.SuggestName(f.FileName, "25031", "25031"))).ToList();
+        Assert.Equal(["(neue EN-Nummer).ipt", "(neue Zeichnungsnummer).idw"], items.Select(i => i.FileName));
 
         var outcome = await DocumentCopy.RunAsync(client, plan, items, ws.Root, roots: [ws.Root], replacer: inventor, properties: inventor,
             source: inventor, previews: NoPreviews.Instance);
 
-        var copy = Path.Combine(ws.Root, "25031 - Autohaus", "06_Zeichnungen", "ZNG-10002.idw");
-        Assert.Equal(copy, outcome.Copies.Single().Path);
-        Assert.Equal("ZNG-10002", TextInventor.Properties(copy)["Part Number"]);          // Zeichnungsnummer im Schriftkopf
-        Assert.Equal("ZNG-10001", TextInventor.Properties(drawing)["Part Number"]);       // Original unberührt
-    }
+        var modelCopy = Path.Combine(ws.Root, "25031 - Autohaus", "02_Bauteile", "EN-10002.ipt");
+        var drawingCopy = Path.Combine(ws.Root, "25031 - Autohaus", "06_Zeichnungen", "EN-10002.idw");
+        Assert.Equal([modelCopy, drawingCopy], outcome.Copies.Select(c => c.Path).Order());
+        Assert.Equal("EN-10002", TextInventor.Properties(modelCopy)["Part Number"]);
+        Assert.Equal("EN-10002", TextInventor.Properties(drawingCopy)["Part Number"]);   // Zeichnungsnummer = Bauteilnummer
+        Assert.Equal([modelCopy], TextInventor.References(drawingCopy));                 // Kopie zeigt auf die Kopie
 
-    /// <summary>0.61.0: Nummeriert das Ziel-Projekt seine Zeichnungen, bekommt auch die Kopie einer Zeichnung eine eigene Nummer.</summary>
-    [Theory]
-    [InlineData("ZNG-10001.idw", "(neue ZNG-Nummer).idw")]
-    [InlineData("ZNG-10002.sza", "(neue ZNG-Nummer).sza")]
-    [InlineData("25031.idw", "26012.idw")]                                  // Zeichnung ohne ZNG-Nummer: wie bisher
-    [InlineData("EN-10001.ipt", "(neue EN-Nummer).ipt")]                    // Bauteile unabhaengig von der Einstellung
-    public void Namensvorschlag_mit_Zeichnungsnummern(string name, string expected) =>
-        Assert.Equal(expected, DocumentCopy.SuggestName(name, "25031", "26012", drawingNumbers: true));
+        // Zeichnung ohne mitkopiertes Modell: eigene Nummer aus dem EN-Kreis
+        var lonePlan = await client.GetCopyPlanAsync(new CopyPlanRequest(Id(alone)));
+        var loneItems = lonePlan.Files.Select(f => new CopyItem(f, f.FolderPath, DocumentCopy.SuggestName(f.FileName, "25031", "25031"))).ToList();
+        var loneOutcome = await DocumentCopy.RunAsync(client, lonePlan, loneItems, ws.Root, roots: [ws.Root], replacer: inventor,
+            properties: inventor, source: inventor, previews: NoPreviews.Instance);
+
+        Assert.Equal(Path.Combine(ws.Root, "25031 - Autohaus", "06_Zeichnungen", "EN-10003.idw"), loneOutcome.Copies.Single().Path);
+    }
 
     /// <summary>0.60.0: Die Kopie eines Bauteils mit EN-Nummer ist ein eigenes Teil und bekommt eine frische Nummer.</summary>
     [Fact]

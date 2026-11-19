@@ -25,15 +25,38 @@ public sealed class CadTemplateTests : IDisposable
         0, DateTime.UtcNow, "mw");
 
     [Theory]
-    [InlineData(true, "Wagner_Vorlage_ZNG.idw", "ZNG")]       // Zeichnung im nummerierten Projekt: fortlaufende Nummer
-    [InlineData(true, "Norm.ipt", "EN")]                      // Bauteile und Baugruppen immer aus dem EN-Kreis
+    [InlineData(true, "Norm.ipt", "EN")]                      // Bauteile, Baugruppen und Inventor-Zeichnungen: EN-Kreis
     [InlineData(true, "Rahmen.iam", "EN")]
-    [InlineData(false, "Norm.ipt", "EN")]                     // auch in Projekten ohne Zeichnungsnummern
-    [InlineData(false, "Wagner_Vorlage_ZNG.idw", "25033")]    // Projekt ohne Zeichnungsnummern: Zeichnung aus dem Projektkreis
-    [InlineData(false, "Halle.sza", "25033")]                 // HiCAD-Szene: Projektkreis
+    [InlineData(false, "Norm.ipt", "EN")]                     // unabhaengig von der alten Projekteinstellung
+    [InlineData(true, "Wagner_Vorlage_ZNG.idw", "EN")]        // 0.62.0: auch Zeichnungen, ZNG wird nicht mehr vergeben
+    [InlineData(false, "Wagner_Vorlage_ZNG.idw", "EN")]
+    [InlineData(false, "Halle.sza", "25033")]                 // HiCAD-Szene: Projektkreis (Plankopf hat kein Feld dafuer)
     [InlineData(true, "Zeichnungsliste.xlsx", "25033")]
     public void Nummernkreis_haengt_an_Projekt_und_Dateiart(bool drawingNumbers, string file, string expected) =>
         Assert.Equal(expected, CadTemplates.NumberKey(Project(drawingNumbers), file));
+
+    [Theory]
+    [InlineData("EN-10001.idw", "EN-10001")]                  // Zeichnung heisst wie ihr Modell
+    [InlineData("EN-10001_2.idw", "EN-10001_2")]              // zweite Zeichnung zum selben Modell
+    [InlineData("EN-10001_12.idw", "EN-10001_12")]
+    [InlineData("EN-10001_2a.idw", null)]
+    [InlineData("EN-10001_.idw", null)]
+    [InlineData("ZNG-10001.idw", null)]
+    public void Zeichnungsnummer_kommt_aus_dem_Namen(string file, string? expected) =>
+        Assert.Equal(expected, PartNumbers.FromDrawingFileName(file));
+
+    [Theory]
+    [InlineData("EN-10001", 1, "EN-10001")]
+    [InlineData("EN-10001", 2, "EN-10001_2")]
+    [InlineData("EN-10001", 3, "EN-10001_3")]
+    public void Weitere_Zeichnungen_zaehlen_hoch(string model, int index, string expected) =>
+        Assert.Equal(expected, PartNumbers.ForDrawing(model, index));
+
+    [Theory]
+    [InlineData("EN-10001_2.idw", "EN-10001")]
+    [InlineData("EN-10001.idw", "EN-10001")]
+    [InlineData("25033_01.ipt", null)]
+    public void Modell_zur_Zeichnungsnummer(string file, string? expected) => Assert.Equal(expected, PartNumbers.ModelOf(file));
 
     [Fact]
     public void Unterordner_folgt_der_Ablage_des_Auftrags()

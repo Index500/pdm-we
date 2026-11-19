@@ -36,6 +36,11 @@ public sealed class DrawingNumberTests : IDisposable
     [InlineData("ZNG-10001.idw", DerivativeFormat.Step, false)]
     [InlineData("ZNG-10001.idw", DerivativeFormat.Dxf, false)]
     [InlineData("Pfosten_HEB.idw", DerivativeFormat.Pdf, false)]
+    // 0.62.0: Zeichnungen heissen wie ihr Modell; ihre PDF und DWG liegen genauso zentral
+    [InlineData("EN-10001.idw", DerivativeFormat.Pdf, true)]
+    [InlineData("EN-10001_2.idw", DerivativeFormat.Dwg, true)]
+    [InlineData("EN-10001.ipt", DerivativeFormat.Pdf, false)]      // das Modell selbst nicht
+    [InlineData("EN-10001.idw", DerivativeFormat.Step, false)]
     public void Nur_PDF_und_DWG_mit_Nummer_liegen_zentral(string file, DerivativeFormat format, bool central) =>
         Assert.Equal(central, DrawingNumbers.IsCentral(file, format));
 

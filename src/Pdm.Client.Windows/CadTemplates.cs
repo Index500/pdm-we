@@ -57,14 +57,13 @@ public static class CadTemplates
     }
 
     /// <summary>
-    /// Nummernkreis fuer den Dateinamen der neuen Datei: fortlaufende Bauteilnummer (EN-10001) fuer Inventor-Bauteile und
-    /// Baugruppen, fortlaufende Zeichnungsnummer (ZNG-10001) fuer Zeichnungen in Projekten, die so nummerieren, sonst die
-    /// Projektnummer (25031_01).
+    /// Nummernkreis fuer den Dateinamen der neuen Datei: fortlaufende Nummer EN-10001 fuer Inventor-Bauteile, Baugruppen
+    /// und Zeichnungen, sonst die Projektnummer (25031_01). Eine Zeichnung zu einem bekannten Modell bekommt statt einer
+    /// eigenen Nummer die des Modells (0.62.0, siehe <see cref="PartNumbers.ForDrawing"/>); der alte Kreis ZNG wird nicht
+    /// mehr vergeben, bestehende Zeichnungen behalten ihre Nummer.
     /// </summary>
     public static string NumberKey(ProjectInfo project, string fileNameOrPath) =>
-        PartNumbers.IsPartFile(fileNameOrPath) ? PartNumbers.Key
-        : ProjectSettings.UsesDrawingNumbers(project.Attributes) && DrawingNumbers.IsDrawingFile(fileNameOrPath) ? DrawingNumbers.Key
-        : project.Number;
+        PartNumbers.IsNumbered(fileNameOrPath) ? PartNumbers.Key : project.Number;
 
     /// <summary>
     /// Vorschlag fuer den Unterordner im Auftragsordner, nach der Ablage der Auftraege: Zeichnungen nach „06_Zeichnungen“,

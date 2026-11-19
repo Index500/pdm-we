@@ -868,9 +868,14 @@ public static class DrawingNumbers
     public static bool IsDrawingFile(string? fileName) =>
         System.IO.Path.GetExtension(fileName ?? "").ToLowerInvariant() is ".idw" or ".dwg" or ".sza";
 
-    /// <summary>Freigegebene PDF und DWG dieser Zeichnung gehoeren in den zentralen Zeichnungsordner.</summary>
+    /// <summary>
+    /// Freigegebene PDF und DWG einer nummerierten Zeichnung gehoeren in den zentralen Zeichnungsordner - mit der alten
+    /// ZNG-Nummer wie mit der Nummer des Modells (EN-10001.idw, EN-10001_2.idw; 0.62.0).
+    /// </summary>
     public static bool IsCentral(string? fileName, DerivativeFormat format) =>
-        format is DerivativeFormat.Pdf or DerivativeFormat.Dwg && FromFileName(fileName) is not null;
+        format is DerivativeFormat.Pdf or DerivativeFormat.Dwg
+        && IsDrawingFile(fileName)
+        && (FromFileName(fileName) is not null || PartNumbers.FromDrawingFileName(fileName) is not null);
 }
 
 /// <summary>
@@ -904,6 +909,37 @@ public static class PartNumbers
     /// <summary>Dateien, die eine Bauteilnummer als Namen bekommen: Inventor-Bauteile und -Baugruppen.</summary>
     public static bool IsPartFile(string? fileName) =>
         System.IO.Path.GetExtension(fileName ?? "").ToLowerInvariant() is ".ipt" or ".iam";
+
+    /// <summary>
+    /// Dateien aus dem EN-Kreis: Bauteile, Baugruppen und Inventor-Zeichnungen (0.62.0). HiCAD-Szenen bleiben aussen vor -
+    /// der Plankopf hat kein Feld fuer die Nummer.
+    /// </summary>
+    public static bool IsNumbered(string? fileName) =>
+        System.IO.Path.GetExtension(fileName ?? "").ToLowerInvariant() is ".ipt" or ".iam" or ".idw" or ".dwg";
+
+    /// <summary>
+    /// Zeichnungen heissen wie ihr Modell (0.62.0): die Zeichnung zu EN-10001 heisst EN-10001.idw, eine zweite Zeichnung
+    /// zum selben Modell EN-10001_2, eine dritte EN-10001_3 …
+    /// </summary>
+    public static string ForDrawing(string modelNumber, int index) =>
+        index <= 1 ? modelNumber : modelNumber + "_" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Zeichnungsnummer aus dem Dateinamen ("EN-10001.idw" -> "EN-10001", "EN-10001_2.idw" -> "EN-10001_2"), sonst null.
+    /// </summary>
+    public static string? FromDrawingFileName(string? fileName)
+    {
+        var stem = System.IO.Path.GetFileNameWithoutExtension(fileName ?? "");
+        var cut = stem.IndexOf('_');
+        if (FromFileName(cut < 0 ? stem : stem.Substring(0, cut)) is not { } number) return null;
+        if (cut < 0) return number;
+        var index = stem.Substring(cut + 1);
+        return index.Length > 0 && index.All(c => c is >= '0' and <= '9') ? number + "_" + index : null;
+    }
+
+    /// <summary>Modell zu einer Zeichnungsnummer ("EN-10001_2" -> "EN-10001"), sonst null.</summary>
+    public static string? ModelOf(string? drawingNumber) =>
+        FromDrawingFileName(drawingNumber) is { } number ? (number.IndexOf('_') is var i && i < 0 ? number : number.Substring(0, i)) : null;
 }
 
 /// <summary>Projekteinstellungen im Attribut-Woerterbuch des Projekts (ohne eigene Datenbankspalte).</summary>

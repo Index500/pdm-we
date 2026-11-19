@@ -80,9 +80,10 @@ internal sealed class TemplateForm : Form
             MaximumSize = new Size(620, 0),
             ForeColor = Color.DimGray,
             Margin = new Padding(0, 10, 0, 0),
-            Text = "Bauteile und Baugruppen bekommen die nächste Bauteilnummer (EN-10001), Zeichnungen nummerierter "
-                   + "Projekte die Zeichnungsnummer (ZNG-10001), alles andere die nächste Nummer des Projekts (25031_01). "
-                   + "Die Nummer ist Dateiname und Bauteilnummer zugleich und wird nur einmal vergeben. Von Hand kommt nur "
+            Text = "Bauteile und Baugruppen bekommen die nächste Bauteilnummer (EN-10001) als Dateinamen und als "
+                   + "Bauteilnummer; jede Nummer wird nur einmal vergeben. Eine Zeichnung heißt wie das Modell, das sie "
+                   + "zeigt (EN-10001.idw, eine zweite dazu EN-10001_2) – hat sie noch keine Ansicht, bekommt sie eine "
+                   + "eigene Nummer. Alles andere bekommt die nächste Nummer des Projekts (25031_01). Von Hand kommt nur "
                    + "die Benennung – sie steht danach in den iProperties und im PDM. Die Datei wird im Auftragsordner "
                    + "angelegt und gleich eingecheckt; umbenennen geht später über „Umbenennen …“.",
         };

@@ -391,7 +391,10 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
                     "ReleasedBy" => WithoutDomain(doc.ReleasedBy),
                     "CreatedBy" => WithoutDomain(doc.CreatedBy),
                     "DocumentNumber" => doc.Number,
-                    "DrawingNumber" => DrawingNumbers.FromFileName(doc.FileName),
+                    // Zeichnungsnummer: alter Kreis ZNG-10001, seit 0.62.0 die Nummer des Modells (EN-10001, EN-10001_2)
+                    "DrawingNumber" => DrawingNumbers.IsDrawingFile(doc.FileName)
+                        ? DrawingNumbers.FromFileName(doc.FileName) ?? PartNumbers.FromDrawingFileName(doc.FileName)
+                        : null,
                     _ => null,
                 };
                 return (pdm, "PDM");

@@ -37,8 +37,11 @@ public static partial class DocumentCopy
     /// </summary>
     public const string NewPartNumber = "(neue EN-Nummer)";
 
-    /// <summary>Dasselbe fuer Zeichnungen in Projekten mit fortlaufenden Zeichnungsnummern (0.61.0).</summary>
-    public const string NewDrawingNumber = "(neue ZNG-Nummer)";
+    /// <summary>
+    /// Dasselbe fuer Zeichnungen mit Nummer (0.61.0). Die Kopie heisst wie das mitkopierte Modell (0.62.0); gibt es keins
+    /// im Kopiersatz, bekommt sie eine eigene Nummer.
+    /// </summary>
+    public const string NewDrawingNumber = "(neue Zeichnungsnummer)";
 
     /// <summary>Name, der noch eine Bauteilnummer bekommt (siehe <see cref="NewPartNumber"/>).</summary>
     public static bool NeedsPartNumber(string fileName) =>
@@ -65,13 +68,16 @@ public static partial class DocumentCopy
     /// Sonst "_Kopie" anhaengen. Dateien, die nach ihrer Nummer heissen, bekommen stattdessen einen Platzhalter fuer eine
     /// frische Nummer (<see cref="NewPartNumber"/>, <see cref="NewDrawingNumber"/>).
     /// </summary>
-    /// <param name="drawingNumbers">Das Ziel-Projekt nummeriert seine Zeichnungen fortlaufend (ZNG).</param>
-    public static string SuggestName(string fileName, string? sourceNumber, string? targetNumber, bool drawingNumbers = false)
+    public static string SuggestName(string fileName, string? sourceNumber, string? targetNumber)
     {
         // Bauteil mit EN-Nummer: Die Kopie ist ein eigenes Teil und bekommt eine eigene Nummer (0.60.0)
-        if (PartNumbers.FromFileName(fileName) is not null) return NewPartNumber + Path.GetExtension(fileName);
-        // Zeichnung mit ZNG-Nummer in einem Projekt, das so nummeriert: eigene Zeichnungsnummer (0.61.0)
-        if (drawingNumbers && DrawingNumbers.FromFileName(fileName) is not null) return NewDrawingNumber + Path.GetExtension(fileName);
+        if (PartNumbers.IsPartFile(fileName) && PartNumbers.FromFileName(fileName) is not null) return NewPartNumber + Path.GetExtension(fileName);
+        // Zeichnung, die nach ihrer Nummer heisst (ZNG oder Modellnummer): Nummer des kopierten Modells bzw. eigene (0.62.0)
+        if (DrawingNumbers.IsDrawingFile(fileName)
+            && (DrawingNumbers.FromFileName(fileName) is not null || PartNumbers.FromDrawingFileName(fileName) is not null))
+        {
+            return NewDrawingNumber + Path.GetExtension(fileName);
+        }
         if (sourceNumber is { Length: > 0 } s && targetNumber is { Length: > 0 } t && !string.Equals(s, t, StringComparison.OrdinalIgnoreCase)
             && fileName.StartsWith(s, StringComparison.OrdinalIgnoreCase) && (fileName.Length == s.Length || !char.IsDigit(fileName[s.Length])))
         {
@@ -228,21 +234,33 @@ public static partial class DocumentCopy
     private static string OriginalPath(string root, IReadOnlyList<string>? roots, CopySource s) =>
         LocalWorkspace.FindFile(s.FolderPath, s.FileName, roots)?.Path ?? LocalPath(root, s.FolderPath, s.FileName);
 
-    /// <summary>Platzhalter durch frische Nummern ersetzen - eine je Kopie, erst jetzt vom Server geholt.</summary>
+    /// <summary>
+    /// Platzhalter durch frische Nummern ersetzen - erst jetzt vom Server geholt. Zuerst die Modelle, denn eine
+    /// mitkopierte Zeichnung heisst wie ihr Modell (EN-10001.idw, die zweite zum selben Modell EN-10001_2); nur eine
+    /// Zeichnung ohne mitkopiertes Modell bekommt eine eigene Nummer.
+    /// </summary>
     private static async Task<IReadOnlyList<CopyItem>> WithPartNumbersAsync(PdmClient client, IReadOnlyList<CopyItem> items,
         IProgress<string>? progress, CancellationToken ct)
     {
         if (!items.Any(i => NeedsPartNumber(i.FileName) || NeedsDrawingNumber(i.FileName))) return items;
         progress?.Report("Hole Nummern …");
-        var result = new List<CopyItem>(items.Count);
-        foreach (var item in items)
+        var names = new Dictionary<Guid, string>();             // Quelldokument -> neuer Dateiname
+        var models = new Dictionary<Guid, string>();            // kopiertes Modell -> seine neue Nummer
+        foreach (var item in items.Where(i => NeedsPartNumber(i.FileName)))
         {
-            var key = NeedsPartNumber(item.FileName) ? PartNumbers.Key : NeedsDrawingNumber(item.FileName) ? DrawingNumbers.Key : null;
-            if (key is null) { result.Add(item); continue; }
-            var number = await client.NextNumberAsync(key, ct).ConfigureAwait(false);
-            result.Add(item with { FileName = number + Path.GetExtension(item.FileName) });
+            var number = await client.NextNumberAsync(PartNumbers.Key, ct).ConfigureAwait(false);
+            models[item.Source.DocumentId] = number;
+            names[item.Source.DocumentId] = number + Path.GetExtension(item.FileName);
         }
-        return result;
+        var perModel = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in items.Where(i => NeedsDrawingNumber(i.FileName)))
+        {
+            var model = item.Source.Children.Select(c => models.GetValueOrDefault(c)).FirstOrDefault(n => n is not null)
+                        ?? await client.NextNumberAsync(PartNumbers.Key, ct).ConfigureAwait(false);
+            perModel[model] = perModel.GetValueOrDefault(model) + 1;
+            names[item.Source.DocumentId] = PartNumbers.ForDrawing(model, perModel[model]) + Path.GetExtension(item.FileName);
+        }
+        return items.Select(i => names.TryGetValue(i.Source.DocumentId, out var name) ? i with { FileName = name } : i).ToList();
     }
 
     /// <summary>Bauteilnummer folgt dem neuen Namen (wenn sie dem alten entsprach); Index der Kopie leer.</summary>
@@ -254,7 +272,7 @@ public static partial class DocumentCopy
         var newBase = Path.GetFileNameWithoutExtension(item.FileName);
         // Eine Datei mit EN- oder ZNG-Nummer traegt immer ihre eigene Nummer, auch wenn im Original etwas anderes stand
         // (0.60.0; Zeichnungen tragen die Zeichnungsnummer in der Part Number, Entscheidung 16)
-        if ((PartNumbers.FromFileName(newBase) is not null || DrawingNumbers.FromFileName(newBase) is not null)
+        if ((PartNumbers.FromDrawingFileName(newBase) is not null || DrawingNumbers.FromFileName(newBase) is not null)
             && !string.Equals(oldBase, newBase, StringComparison.Ordinal))
         {
             list.Add(("Design Tracking Properties", LibraryParts.PartNumberProperty, newBase));
