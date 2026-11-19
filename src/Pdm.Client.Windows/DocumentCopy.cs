@@ -61,6 +61,19 @@ public static partial class DocumentCopy
     public static bool IsSimulationFile(string fileName) =>
         Path.GetExtension(fileName).ToLowerInvariant() is ".fmsh" or ".fres" or ".fwiz" or ".fins" or ".fsat" or ".ftes";
 
+    /// <summary>
+    /// Hauptmodell einer Zeichnung unter den mitkopierten Modellen (0.68.1): Die Zeichnung einer Baugruppe verweist auch
+    /// auf deren Teile - massgeblich ist das kopierte Wurzelelement, sonst eine Baugruppe, sonst das erste Modell.
+    /// Vorher entschied die Reihenfolge der Referenzen, und die Zeichnung bekam die Nummer eines beliebigen Teils.
+    /// </summary>
+    public static CopySource? MainModel(IEnumerable<CopySource> models)
+    {
+        var list = models as IReadOnlyList<CopySource> ?? models.ToList();
+        return list.FirstOrDefault(m => m.IsRoot)
+               ?? list.FirstOrDefault(m => m.Kind == DocumentKind.Assembly)
+               ?? list.FirstOrDefault();
+    }
+
     /// <summary>Projektnummer vorn im Auftragsordner ("25031 - Autohaus" -> "25031"), sonst null.</summary>
     public static string? ProjectNumberOf(string orderFolder) => LeadingNumber().Match(orderFolder) is { Success: true } m ? m.Value : null;
 
@@ -259,10 +272,21 @@ public static partial class DocumentCopy
             names[item.Source.DocumentId] = number + Path.GetExtension(item.FileName);
         }
         var perModel = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var bySource = items.ToDictionary(i => i.Source.DocumentId, i => i.Source);
         foreach (var item in items.Where(i => NeedsDrawingNumber(i.FileName)))
         {
-            var model = item.Source.Children.Select(c => models.GetValueOrDefault(c)).FirstOrDefault(n => n is not null)
-                        ?? await client.NextNumberAsync(PartNumbers.Key, ct).ConfigureAwait(false);
+            // Die Zeichnung einer Baugruppe verweist auch auf deren Teile. Massgeblich ist ihr Hauptmodell: das
+            // kopierte Wurzelelement, sonst eine Baugruppe, sonst das erste mitkopierte Modell (0.68.1). Vorher zaehlte
+            // die Reihenfolge der Referenzen - so bekam die Zeichnung der Baugruppe die Nummer eines ihrer Bleche.
+            var children = item.Source.Children
+                .Select(c => bySource.GetValueOrDefault(c))
+                .Where(c => c is not null && models.ContainsKey(c.DocumentId))
+                .Select(c => c!)
+                .ToList();
+            var main = MainModel(children);
+            var model = main is null
+                ? await client.NextNumberAsync(PartNumbers.Key, ct).ConfigureAwait(false)
+                : models[main.DocumentId];
             perModel[model] = perModel.GetValueOrDefault(model) + 1;
             names[item.Source.DocumentId] = PartNumbers.ForDrawing(model, perModel[model]) + Path.GetExtension(item.FileName);
         }

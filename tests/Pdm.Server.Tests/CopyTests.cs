@@ -161,6 +161,29 @@ public sealed class CopyTests
         Assert.Equal(expected, DocumentCopy.IsSimulationFile(file));
 
     /// <summary>
+    /// 0.68.1: Die Zeichnung einer Baugruppe verweist auch auf deren Teile - in beliebiger Reihenfolge. Ihre Nummer
+    /// kommt vom Hauptmodell: dem kopierten Wurzelelement, sonst einer Baugruppe, sonst dem ersten Modell. Vorher
+    /// entschied die Reihenfolge, und die Zeichnung der Baugruppe bekam die Nummer eines ihrer Bleche.
+    /// </summary>
+    [Fact]
+    public void Zeichnung_folgt_dem_Hauptmodell_nicht_der_Reihenfolge()
+    {
+        var blech = Source("Blech.ipt", DocumentKind.Part, isRoot: false);
+        var winkel = Source("Winkel.ipt", DocumentKind.Part, isRoot: false);
+        var baugruppe = Source("Kranaufhängung.iam", DocumentKind.Assembly, isRoot: true);
+        var unterbau = Source("Unterbau.iam", DocumentKind.Assembly, isRoot: false);
+
+        Assert.Equal(baugruppe, DocumentCopy.MainModel([blech, winkel, baugruppe]));      // Wurzel zaehlt, egal wo sie steht
+        Assert.Equal(unterbau, DocumentCopy.MainModel([blech, unterbau, winkel]));        // ohne Wurzel: die Baugruppe
+        Assert.Equal(blech, DocumentCopy.MainModel([blech, winkel]));                     // nur Teile: das erste
+        Assert.Null(DocumentCopy.MainModel([]));                                          // kein Modell mitkopiert
+    }
+
+    private static CopySource Source(string fileName, DocumentKind kind, bool isRoot) => new(
+        Guid.NewGuid(), "D000001", "25031 - Autohaus/01_Baugruppe", fileName, CadSystem.Inventor, kind, 1, "hash", 0,
+        [], isRoot, IsDrawing: false, new Dictionary<string, string>());
+
+    /// <summary>
     /// 0.62.0: Die mitkopierte Zeichnung heisst wie das kopierte Modell. Eine Zeichnung ohne mitkopiertes Modell
     /// (hier die alte ZNG-Zeichnung) bekommt eine eigene Nummer aus dem EN-Kreis.
     /// </summary>

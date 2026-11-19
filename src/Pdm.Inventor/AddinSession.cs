@@ -472,10 +472,16 @@ internal sealed class AddinSession(Inv.Application app, PdmClient client)
     {
         try
         {
+            // Die Zeichnung einer Baugruppe verweist auch auf deren Teile: Die Baugruppe zaehlt, sonst das erste Modell
+            // mit Nummer (0.68.1) - vorher entschied die Reihenfolge der Referenzen.
+            string? first = null;
             foreach (Inv.Document r in doc.ReferencedDocuments)
             {
-                if (PartNumbers.FromFileName(System.IO.Path.GetFileName(r.FullFileName)) is { } number) return number;
+                if (PartNumbers.FromFileName(System.IO.Path.GetFileName(r.FullFileName)) is not { } number) continue;
+                if (r.DocumentType == Inv.DocumentTypeEnum.kAssemblyDocumentObject) return number;
+                first ??= number;
             }
+            return first;
         }
         catch (Exception ex) { AddinLog.Error("Modell der Zeichnung lesen", ex); }
         return null;
