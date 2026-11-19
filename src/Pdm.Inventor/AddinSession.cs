@@ -169,7 +169,10 @@ internal sealed class AddinSession(Inv.Application app, PdmClient client)
         var plan = Wait(() => Client.GetTransferPlanAsync([entry.DocumentId], forSubmit: forSubmit, writer: CadSystem.Inventor, changeNote: changeNote)).Single();
         if (!plan.Allowed) throw new InvalidOperationException(plan.Reason ?? "Felder übernehmen ist nicht möglich.");
         int changed = InventorPropertyWriter.Apply(doc.PropertySets, InventorPropertyWriter.FromPlan(plan), entry.FileName);
-        if (changed > 0)
+        // Nur Zeichnungen brauchen danach ein Update, damit der Schriftkopf die neuen Werte zeigt. Bei Bauteilen und
+        // Baugruppen aendert ein Update nichts an den iProperties - es laesst Inventor aber ueber eine gesperrte
+        // Konstruktionsansichtsdarstellung meckern (0.69.1).
+        if (changed > 0 && doc.DocumentType == Inv.DocumentTypeEnum.kDrawingDocumentObject)
         {
             try { doc.Update(); } catch (Exception ex) { AddinLog.Error("Aktualisieren nach Feldern", ex); }
         }
