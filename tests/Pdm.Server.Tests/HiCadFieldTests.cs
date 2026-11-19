@@ -36,7 +36,7 @@ public sealed class HiCadFieldTests
         var p1001 = fields.Single(f => f.Key == "planinhalt@1001");
         Assert.Equal(("1000", "Ansicht", "Planinhalt · Blatt 1000"), (p1000.Sheet, p1000.FileValue, p1000.Label));
         Assert.Equal("Layout", p1001.FileValue);                                   // ohne Blattattribut: Szenenwert
-        Assert.True(fields.Single(f => f.Key == "projektnummer").InSync);           // _SZNATTRS05 = 26001
+        Assert.True(fields.Single(f => f.Key == "auftragsnummer").InSync);          // _SZNATTRS05 = 26001 (0.65.0: Auftragsnummer)
         Assert.False(fields.Single(f => f.Key == "kunde").InSync);                  // Auftraggeber fehlt in der Szene
 
         await client.SetFieldsAsync(id, new Dictionary<string, string?> { ["planinhalt"] = "Übersicht", ["planinhalt@1001"] = "Detail A" });
@@ -65,7 +65,7 @@ public sealed class HiCadFieldTests
         var plan = Assert.Single(await client.GetTransferPlanAsync([id], forSubmit: true, writer: CadSystem.HiCad));
         Assert.True(plan.Allowed);
         string Set(string key) => plan.Values.Single(v => v.Key == key) is var v ? $"{v.PropertySet}|{v.Name}|{v.Value}" : "";
-        Assert.Equal("Szene|_SZNATTRS05|26001", Set("projektnummer"));              // auch wenn schon gleich: das Plugin vergleicht selbst
+        Assert.Equal("Szene|_SZNATTRS05|26001", Set("auftragsnummer"));              // auch wenn schon gleich: das Plugin vergleicht selbst
         Assert.Equal("Szene|_SZNATTRS29|Autohaus Günster", Set("kunde"));
         Assert.Equal("Blatt:1001|_SZNATTRS04|Detail A", Set("planinhalt@1001"));
         Assert.DoesNotContain(plan.Values, v => v.Key == "planinhalt@1000");          // kein Wert im PDM: nichts zu schreiben

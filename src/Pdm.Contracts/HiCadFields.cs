@@ -45,6 +45,12 @@ public static class FieldKeys
     /// <summary>Inhalt / Benennung des Dokuments; zugleich die Benennung seines Artikels (0.64.0).</summary>
     public const string Benennung = "benennung";
 
+    /// <summary>
+    /// Auftragsnummer (Entscheidung 19): steht im Schriftkopf, wird je Dokument gepflegt und aus dem Projekt vorbelegt.
+    /// Das Projekt selbst heisst kuenftig nach der Sache („Schallschutzwand“), nicht nach dem Auftrag.
+    /// </summary>
+    public const string Auftragsnummer = "auftragsnummer";
+
     /// <summary>Felder, die aus dem Projekt kommen - sie gehoeren in den Schriftkopf jeder neu angelegten Datei.</summary>
     public const string Projektnummer = "projektnummer";
 

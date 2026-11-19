@@ -55,7 +55,12 @@ public sealed class PdmDbContext(DbContextOptions<PdmDbContext> options) : DbCon
     /// </summary>
     public static readonly FieldDefinition[] DefaultFields =
     [
-        new() { Key = "projektnummer", Label = "Projektnummer", Level = FieldLevel.Project, Source = FieldSource.Project, SourceField = "Number", InventorTarget = "Design Tracking Properties|Project", HiCadTarget = "Szene:_SZNATTRS05", SortOrder = 10 },
+        // 0.65.0 (Entscheidung 19): Die Projektnummer ordnet im PDM, steht aber nicht mehr im Schriftkopf - dort steht die
+        // Auftragsnummer. Sie hat deshalb kein Ziel mehr im CAD.
+        new() { Key = "projektnummer", Label = "Projektnummer", Level = FieldLevel.Project, Source = FieldSource.Project, SourceField = "Number", SortOrder = 10 },
+        // Auftragsnummer (Entscheidung 19): von Hand je Dokument, vorbelegt aus dem Projekt - erst dessen Attribut
+        // "PDM:auftragsnummer", sonst seine Nummer (so steht in Altprojekten wie 25033 weiter dieselbe Nummer im Plankopf).
+        new() { Key = "auftragsnummer", Label = "Auftragsnummer", Level = FieldLevel.Document, Source = FieldSource.Manual, SourceField = "Number", InventorTarget = "Design Tracking Properties|Project", HiCadTarget = "Szene:_SZNATTRS05", SortOrder = 11 },
         new() { Key = "kunde", Label = "Kunde", Level = FieldLevel.Project, Source = FieldSource.Project, SourceField = "Customer", InventorTarget = "Inventor User Defined Properties|BENENNUNG1", HiCadTarget = "Szene:_SZNATTRS29", SortOrder = 20 },
         new() { Key = "projektbezeichnung", Label = "Projektbezeichnung", Level = FieldLevel.Project, Source = FieldSource.Project, SourceField = "Name", InventorTarget = "Inventor User Defined Properties|BENENNUNG2", SortOrder = 30 },
         new() { Key = "benennung", Label = "Inhalt / Benennung", Level = FieldLevel.Document, Source = FieldSource.Manual, InventorTarget = "Inventor User Defined Properties|BENENNUNG3", HiCadTarget = "Teil:$BB", SortOrder = 40 },

@@ -121,7 +121,10 @@ public static class CadTemplates
             if (string.IsNullOrWhiteSpace(value) || InventorTarget(definitions, key) is not { } t) return;
             list.Add((t.Set, t.Name, value.Trim()));
         }
-        Add(FieldKeys.Projektnummer, project.Number);
+        // Auftragsnummer (Entscheidung 19): aus dem Projekt vorbelegt - sein Attribut, sonst seine Nummer
+        var order = project.Attributes?.GetValueOrDefault(ProjectSettings.OrderNumberKey);
+        Add(FieldKeys.Auftragsnummer, string.IsNullOrWhiteSpace(order) ? project.Number : order);
+        Add(FieldKeys.Projektnummer, project.Number);       // seit 0.65.0 ohne Ziel im CAD: faellt von selbst weg
         Add(FieldKeys.Kunde, project.Customer);
         Add(FieldKeys.Projektbezeichnung, project.Name);
         return list;

@@ -87,7 +87,8 @@ public sealed class ProjectAndPreviewTests
 
         Assert.Equal("25031", fields["projektnummer"].Value);
         Assert.Equal("Projekt 25031", fields["projektnummer"].Origin);
-        Assert.True(fields["projektnummer"].InSync);                       // Datei hat dieselbe Projektnummer
+        Assert.Null(fields["projektnummer"].InventorTarget);               // 0.65.0: ordnet im PDM, steht nicht in der Datei
+        Assert.True(fields["auftragsnummer"].InSync);                      // Datei hat dieselbe Nummer im Schriftkopf
         Assert.Equal("Autohaus Günster", fields["kunde"].Value);
         Assert.Equal("Autohaus Guenster (alt)", fields["kunde"].FileValue);
         Assert.False(fields["kunde"].InSync);                              // Datei weicht ab -> muss uebertragen werden

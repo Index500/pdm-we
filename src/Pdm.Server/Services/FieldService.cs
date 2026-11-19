@@ -409,7 +409,18 @@ public sealed class FieldService(PdmDbContext db, TimeProvider time, Microsoft.E
                 };
                 return (pdm, "PDM");
             default:
-                return (doc.Fields.GetValueOrDefault(def.Key), "im PDM eingegeben");
+                var own = doc.Fields.GetValueOrDefault(def.Key);
+                if (!string.IsNullOrWhiteSpace(own)) return (own, "im PDM eingegeben");
+                // 0.65.0 (Entscheidung 19): Ein Feld von Hand darf eine Vorbelegung aus dem Projekt haben - erst dessen
+                // Attribut zum Feld ("PDM:auftragsnummer"), sonst die Eigenschaft aus SourceField. Felder ohne SourceField
+                // (Benennung, Sachnummer, Planinhalt) bleiben leer wie bisher.
+                if (def.SourceField is null || doc.Project is not { } project) return (null, "im PDM eingegeben");
+                var preset = project.Attributes.GetValueOrDefault(ProjectSettings.FieldPresetKey(def.Key));
+                if (string.IsNullOrWhiteSpace(preset))
+                {
+                    preset = def.SourceField switch { "Number" => project.Number, "Name" => project.Name, "Customer" => project.Customer, _ => null };
+                }
+                return string.IsNullOrWhiteSpace(preset) ? (null, "im PDM eingegeben") : (preset, $"Projekt {project.Number}");
         }
     }
 

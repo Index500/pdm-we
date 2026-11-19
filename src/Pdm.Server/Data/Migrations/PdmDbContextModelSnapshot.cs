@@ -604,13 +604,24 @@ namespace Pdm.Server.Data.Migrations
                         new
                         {
                             Key = "projektnummer",
-                            HiCadTarget = "Szene:_SZNATTRS05",
-                            InventorTarget = "Design Tracking Properties|Project",
                             Label = "Projektnummer",
                             Level = "Project",
                             Required = false,
                             SortOrder = 10,
                             Source = "Project",
+                            SourceField = "Number",
+                            Type = "Text"
+                        },
+                        new
+                        {
+                            Key = "auftragsnummer",
+                            HiCadTarget = "Szene:_SZNATTRS05",
+                            InventorTarget = "Design Tracking Properties|Project",
+                            Label = "Auftragsnummer",
+                            Level = "Document",
+                            Required = false,
+                            SortOrder = 11,
+                            Source = "Manual",
                             SourceField = "Number",
                             Type = "Text"
                         },

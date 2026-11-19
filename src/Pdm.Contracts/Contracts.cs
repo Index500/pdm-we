@@ -951,6 +951,15 @@ public static class ProjectSettings
     public static bool UsesDrawingNumbers(IReadOnlyDictionary<string, string>? attributes) =>
         attributes is not null && attributes.TryGetValue(DrawingNumbersKey, out var v) && string.Equals(v, "ja", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Vorbelegung eines Feldes von Hand aus dem Projekt (Entscheidung 19): Attributschluessel zum Feldschluessel.
+    /// So traegt das Projekt „Schallschutzwand“ die laufende Auftragsnummer, ohne dass sie im Projektschluessel steckt.
+    /// </summary>
+    public static string FieldPresetKey(string fieldKey) => "PDM:" + fieldKey;
+
+    /// <summary>Auftragsnummer des Projekts - Vorbelegung des gleichnamigen Feldes, das in den Schriftkopf geht.</summary>
+    public static readonly string OrderNumberKey = FieldPresetKey(FieldKeys.Auftragsnummer);
+
     /// <summary>PDFs farbig statt schwarz-weiss (HiCAD: Plotstil "Farben wie gezeichnet", Inventor: All_Color_AS_Black = 0).</summary>
     public const string ColorPdf = "PDM:PdfFarbig";
 

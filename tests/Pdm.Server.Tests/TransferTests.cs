@@ -40,12 +40,13 @@ public sealed class TransferTests
         Assert.Equal(1, plan.Version);
         Assert.Equal((await client.GetDocumentAsync(asm)).Versions[0].BlobHash, plan.BlobHash);
         var keys = plan.Values.Select(v => v.Key).Order().ToList();
-        Assert.Equal(["projektbezeichnung", "projektnummer"], keys);          // Kunde und Konstrukteur stimmen schon
+        // 0.65.0: Im Schriftkopf steht die Auftragsnummer; ohne eigenen Wert ist das die Projektnummer
+        Assert.Equal(["auftragsnummer", "projektbezeichnung"], keys);         // Kunde und Konstrukteur stimmen schon
         var name = plan.Values.Single(v => v.Key == "projektbezeichnung");
         Assert.Equal(("Inventor User Defined Properties", "BENENNUNG2", "Diagonale Abstützung", "Alte Bezeichnung"),
             (name.PropertySet, name.Name, name.Value, name.FileValue));
         Assert.Equal(("Design Tracking Properties", "Project", "25031"),
-            plan.Values.Single(v => v.Key == "projektnummer") is var p ? (p.PropertySet, p.Name, p.Value) : default);
+            plan.Values.Single(v => v.Key == "auftragsnummer") is var p ? (p.PropertySet, p.Name, p.Value) : default);
     }
 
     [Fact]
@@ -147,7 +148,39 @@ public sealed class TransferTests
         var plan = (await client.GetTransferPlanAsync([asm])).Single();
         Assert.Empty(plan.Values);
         Assert.Equal(2, plan.Version);
-        Assert.All((await client.GetFieldsAsync(asm)).Where(f => f.Key is "projektnummer" or "projektbezeichnung"), f => Assert.True(f.InSync));
+        Assert.All((await client.GetFieldsAsync(asm)).Where(f => f.Key is "auftragsnummer" or "projektbezeichnung"), f => Assert.True(f.InSync));
+    }
+
+    /// <summary>
+    /// 0.65.0 (Entscheidung 19): Im Schriftkopf steht die Auftragsnummer, nicht der Projektschlüssel - das Projekt heißt
+    /// künftig nach der Sache. Ohne eigenen Wert gilt das Projektattribut, sonst die Projektnummer; je Dokument änderbar.
+    /// </summary>
+    [Fact]
+    public async Task Auftragsnummer_steht_im_Schriftkopf_und_ist_je_Dokument_aenderbar()
+    {
+        using var server = new PdmTestServer();
+        var client = server.ClientFor(Alice);
+        var (drawing, asm, ws) = await SetAsync(client);
+        using var _ = ws;
+
+        // Altprojekt ohne Attribut: die Projektnummer steht im Plankopf, wie vor 0.65.0
+        var fields = await client.GetFieldsAsync(asm);
+        var order = fields.Single(f => f.Key == "auftragsnummer");
+        Assert.Equal(("25031", "Projekt 25031", "Design Tracking Properties|Project", true), (order.Value, order.Origin, order.InventorTarget, order.Editable));
+        var number = fields.Single(f => f.Key == "projektnummer");
+        Assert.Null(number.InventorTarget);                                   // ordnet im PDM, steht nicht mehr in der Datei
+        Assert.Null(number.InSync);
+
+        // Benanntes Projekt: die laufende Auftragsnummer kommt aus dem Projektattribut
+        var project = (await client.GetProjectsAsync("25031")).Single();
+        await client.UpdateProjectAsync(project.Id, new ProjectSaveRequest("25031", "Schallschutzwand", "Autohaus Günster",
+            Attributes: new Dictionary<string, string> { [ProjectSettings.OrderNumberKey] = "26033" }));
+        Assert.Equal("26033", (await client.GetFieldsAsync(asm)).Single(f => f.Key == "auftragsnummer").Value);
+
+        // Ein Teil, das zu einem anderen Auftrag gehoert, bekommt seinen eigenen Wert
+        await client.SetFieldsAsync(drawing, new Dictionary<string, string?> { ["auftragsnummer"] = "26040" });
+        Assert.Equal("26040", (await client.GetFieldsAsync(drawing)).Single(f => f.Key == "auftragsnummer").Value);
+        Assert.Equal("26033", (await client.GetFieldsAsync(asm)).Single(f => f.Key == "auftragsnummer").Value);
     }
 
     /// <summary>

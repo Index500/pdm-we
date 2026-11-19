@@ -17,6 +17,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <TextBlock Text="Projektnummer *" VerticalAlignment="Center" />
             <TextBox x:Name="NumberBox" Grid.Column="1" Margin="0,4"
@@ -25,13 +26,16 @@
             <TextBox x:Name="NameBox" Grid.Row="1" Grid.Column="1" Margin="0,4" ToolTip="→ Inventor BENENNUNG2" />
             <TextBlock Grid.Row="2" Text="Kunde" VerticalAlignment="Center" />
             <TextBox x:Name="CustomerBox" Grid.Row="2" Grid.Column="1" Margin="0,4" ToolTip="→ Inventor BENENNUNG1" />
-            <TextBlock Grid.Row="3" Text="Status" VerticalAlignment="Center" />
-            <ComboBox x:Name="StatusBox" Grid.Row="3" Grid.Column="1" Margin="0,4">
+            <TextBlock Grid.Row="3" Text="Auftragsnummer" VerticalAlignment="Center" />
+            <TextBox x:Name="OrderNumberBox" Grid.Row="3" Grid.Column="1" Margin="0,4"
+                     ToolTip="Steht im Schriftkopf (→ Inventor Project). Leer = die Projektnummer. Am einzelnen Dokument änderbar, wenn ein Teil zu einem anderen Auftrag gehört." />
+            <TextBlock Grid.Row="4" Text="Status" VerticalAlignment="Center" />
+            <ComboBox x:Name="StatusBox" Grid.Row="4" Grid.Column="1" Margin="0,4">
                 <ComboBoxItem Content="Offen" />
                 <ComboBoxItem Content="Abgeschlossen" />
             </ComboBox>
-            <TextBlock Grid.Row="4" Text="Ableitungen" VerticalAlignment="Top" Margin="0,8,0,0" />
-            <StackPanel Grid.Row="4" Grid.Column="1" Margin="0,6,0,4">
+            <TextBlock Grid.Row="5" Text="Ableitungen" VerticalAlignment="Top" Margin="0,8,0,0" />
+            <StackPanel Grid.Row="5" Grid.Column="1" Margin="0,6,0,4">
                 <TextBlock Text="Bei Freigabe automatisch erzeugen:" Margin="0,0,0,2" />
                 <WrapPanel Margin="0,0,0,4" ToolTip="Gilt bei Freigabe und für „Ableiten ▾ Standard“. Ein Format gezielt anfordern geht immer.">
                     <CheckBox x:Name="FormatPdf" Content="PDF" Margin="0,2,14,2" />
@@ -54,8 +58,8 @@
                 <CheckBox x:Name="DrawingNumbersBox" Margin="0,6,0,3" Content="Neue Zeichnungen fortlaufend nummerieren (ZNG-10001 …)"
                           ToolTip="„Neu aus Vorlage“ benennt Zeichnungen mit der nächsten Zeichnungsnummer. Freigegebene PDF und DWG dieser Zeichnungen liegen zentral im Ordner „Zeichnungen“. Vorhandene Dateien behalten ihren Namen." />
             </StackPanel>
-            <TextBlock Grid.Row="5" Text="Team" VerticalAlignment="Top" Margin="0,8,0,0" />
-            <StackPanel Grid.Row="5" Grid.Column="1" Margin="0,6,0,0">
+            <TextBlock Grid.Row="6" Text="Team" VerticalAlignment="Top" Margin="0,8,0,0" />
+            <StackPanel Grid.Row="6" Grid.Column="1" Margin="0,6,0,0">
                 <Border BorderBrush="{StaticResource Border}" BorderThickness="1" CornerRadius="4" Padding="6,4">
                     <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto">
                         <ItemsControl x:Name="TeamList">
