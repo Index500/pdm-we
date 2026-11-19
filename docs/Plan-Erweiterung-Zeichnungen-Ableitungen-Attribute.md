@@ -564,6 +564,6 @@ geprüft werden.
 | Schritt | Inhalt |
 |---|---|
 | **1. Feld „Auftragsnummer“** ✔ 0.65.0 | Felddefinition per Migration (`20261119214142_Auftragsnummer`), Ziele `Design Tracking Properties\|Project` und `Szene:_SZNATTRS05`, Quelle manuell mit Vorbelegung: erst das Projektattribut `PDM:auftragsnummer` (im Projektdialog pflegbar), sonst die Projektnummer – so bleibt der Plankopf in Altprojekten unverändert. Projektnummer hat kein Ziel mehr im CAD |
-| **2. Ablageregel** | „Neu mit PDM-Nummer“ schlägt den Ordner des aktiven Dokuments vor; Dialog zeigt beide Möglichkeiten |
+| **2. Ablageregel** ✔ 0.66.0 | „Neu mit PDM-Nummer“ stellt den Auftragsordner zur Wahl: zuerst der, in dem gerade gearbeitet wird (aus dem aktiven bzw. ersten geöffneten Dokument), dann der des Projekts. Im Arbeitsordner ohne „06_Zeichnungen“ liegt die Datei direkt darin, statt eine Ablage zu erfinden |
 | **3. Probelauf** | Erste benannte Einheit anlegen („Schallschutzwand“), ein Bauteil, eine Baugruppe, eine Zeichnung – Plankopf und ERP-Übergabe prüfen |
 | **4. Nachziehen** | Nummernkreis für Dateien ohne EN-Nummer, Drucklisten und ERP auf das neue Feld umstellen |

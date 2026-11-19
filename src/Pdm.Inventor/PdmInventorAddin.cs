@@ -155,7 +155,7 @@ public sealed class PdmInventorAddin : Inv.ApplicationAddInServer
         {
             var projects = Session.Projects();
             var unsaved = Session.UnsavedActive();
-            choice = TemplateForm.Ask(Owner(), projects, Session.ActiveProject(projects), unsaved?.Name, unsaved?.Extension);
+            choice = TemplateForm.Ask(Owner(), projects, Session.ActiveProject(projects), unsaved?.Name, unsaved?.Extension, Session.WorkingOrderFolder());
         }
         catch (Exception ex)
         {

@@ -157,6 +157,36 @@ public sealed class CadTemplateTests : IDisposable
         new("projektbezeichnung", "Projektbezeichnung", FieldLevel.Document, FieldSource.Project, "Name", "Inventor User Defined Properties|BENENNUNG2", null, 30),
     ];
 
+    /// <summary>
+    /// 0.66.0 (Entscheidung 19): Die neue Datei gehört dorthin, wo gerade gearbeitet wird - auch wenn der Ordner anders
+    /// heißt als das Projekt (Konstruktion im Altprojekt, Auftragsnummer am Dokument). Der Auftragsordner des Projekts
+    /// steht daneben zur Wahl; ist beides dasselbe, bleibt ein Eintrag.
+    /// </summary>
+    [Fact]
+    public void Neue_Datei_geht_dorthin_wo_gearbeitet_wird()
+    {
+        var project = Project(drawingNumbers: false);
+        var roots = new[] { Path.GetDirectoryName(_order)! };
+        var konstruktion = Path.Combine(Path.GetDirectoryName(_order)!, "Konstruktion 25033");
+        Directory.CreateDirectory(konstruktion);
+
+        Assert.Equal([konstruktion, _order], CadTemplates.TargetFolders(project, konstruktion, roots));
+        Assert.Equal([_order], CadTemplates.TargetFolders(project, _order + Path.DirectorySeparatorChar, roots));
+        Assert.Equal([_order], CadTemplates.TargetFolders(project, null, roots));
+        Assert.Equal([konstruktion], CadTemplates.TargetFolders(project, konstruktion, [Path.Combine(konstruktion, "leer")]));
+    }
+
+    /// <summary>Im Ordner, in dem gearbeitet wird, erfindet das PDM keine Ablage: ohne „06_Zeichnungen“ liegt die Datei darin.</summary>
+    [Fact]
+    public void Ohne_Zeichnungsordner_bleibt_die_Datei_im_Arbeitsordner()
+    {
+        Assert.Equal("", CadTemplates.SuggestSubFolder(_order, ".ipt", flatIfMissing: true));
+        Assert.Equal("06_Zeichnungen", CadTemplates.SuggestSubFolder(_order, ".ipt"));
+
+        Directory.CreateDirectory(Path.Combine(_order, "06_Zeichnungen", "02_Bauteile"));
+        Assert.Equal("06_Zeichnungen/02_Bauteile", CadTemplates.SuggestSubFolder(_order, ".ipt", flatIfMissing: true));
+    }
+
     /// <summary>0.64.0: Was beim Anlegen schon feststeht, kommt gleich in die Datei - sonst bleibt der Schriftkopf leer.</summary>
     [Fact]
     public void Projektfelder_gehen_in_die_neue_Datei()

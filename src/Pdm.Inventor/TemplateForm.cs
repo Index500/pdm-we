@@ -23,7 +23,9 @@ internal sealed record NewFileChoice(ProjectInfo Project, string OrderFolder, st
 internal sealed class TemplateForm : Form
 {
     private readonly ComboBox _project = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 420 };
-    private readonly Label _target = new() { AutoSize = true, ForeColor = Color.DimGray, MaximumSize = new Size(620, 0), Margin = new Padding(0, 6, 0, 0) };
+    private readonly ComboBox _folder = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 620, Margin = new Padding(0, 6, 0, 0), DisplayMember = nameof(FolderChoice.Text) };
+    private readonly Label _target = new() { AutoSize = true, ForeColor = Color.DimGray, MaximumSize = new Size(620, 0), Margin = new Padding(0, 4, 0, 0) };
+    private readonly string? _workingFolder;
     private readonly RadioButton _active;
     private readonly RadioButton _fromTemplate = new() { Text = "Neu aus Vorlage:", AutoSize = true, Margin = new Padding(0, 10, 0, 2) };
     private readonly TextBox _filter = new() { Width = 620, Margin = new Padding(18, 0, 0, 4) };
@@ -45,9 +47,16 @@ internal sealed class TemplateForm : Form
         public string Text => $"{Project.Number}  {Project.Name}" + (Project.Customer is { } c ? $" ({c})" : "");
     }
 
-    private TemplateForm(IReadOnlyList<ProjectInfo> projects, ProjectInfo? preselect, string? activeName, string? activeExtension)
+    /// <summary>Auftragsordner zur Auswahl: der, in dem gearbeitet wird, oder der des Projekts.</summary>
+    private sealed record FolderChoice(string Path, bool Working)
+    {
+        public string Text => (Working ? "Hier wird gearbeitet:  " : "Auftragsordner des Projekts:  ") + Path;
+    }
+
+    private TemplateForm(IReadOnlyList<ProjectInfo> projects, ProjectInfo? preselect, string? activeName, string? activeExtension, string? workingFolder)
     {
         _activeExtension = activeExtension;
+        _workingFolder = workingFolder;
         _active = new RadioButton
         {
             Text = activeName is null ? "Aktives Dokument speichern" : $"Aktives Dokument „{activeName}“ speichern",
@@ -91,7 +100,7 @@ internal sealed class TemplateForm : Form
         var cancel = new Button { Text = "Abbrechen", DialogResult = DialogResult.Cancel, AutoSize = true };
         var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = false, Width = 620, Height = 36, Margin = new Padding(0, 12, 0, 0) };
         buttons.Controls.AddRange([cancel, ok]);
-        layout.Controls.AddRange([projectRow, _target, _active, _fromTemplate, _filter, _list, nameRow, subRow, _open, hint, buttons]);
+        layout.Controls.AddRange([projectRow, _folder, _target, _active, _fromTemplate, _filter, _list, nameRow, subRow, _open, hint, buttons]);
         Controls.Add(layout);
         AcceptButton = ok;
         CancelButton = cancel;
@@ -99,7 +108,8 @@ internal sealed class TemplateForm : Form
         _project.DisplayMember = nameof(ProjectChoice.Text);
         var choices = projects.Where(p => p.Status == ProjectStatus.Open).OrderByDescending(p => p.Number).Select(p => new ProjectChoice(p)).ToList();
         _project.Items.AddRange(choices.ToArray<object>());
-        _project.SelectedIndexChanged += (_, _) => { ShowTarget(); Suggest(); };
+        _project.SelectedIndexChanged += (_, _) => ShowTarget();
+        _folder.SelectedIndexChanged += (_, _) => FillSubFolders();
         _filter.TextChanged += (_, _) => FillList();
         _list.SelectedIndexChanged += (_, _) => { _fromTemplate.Checked = true; Suggest(); };
         _list.DoubleClick += (_, _) => { if (Chosen() is not null) ok.PerformClick(); };
@@ -112,7 +122,10 @@ internal sealed class TemplateForm : Form
         if (_project.SelectedItem is null) ShowTarget();     // kein offenes Projekt: Hinweis statt leerem Ziel
     }
 
-    public string? OrderFolder { get; private set; }
+    public string? OrderFolder => (_folder.SelectedItem as FolderChoice)?.Path;
+
+    /// <summary>Ist der gewaehlte Ordner der, in dem gerade gearbeitet wird?</summary>
+    private bool AtWork => (_folder.SelectedItem as FolderChoice)?.Working == true;
 
     private ProjectInfo? Project => (_project.SelectedItem as ProjectChoice)?.Project;
 
@@ -141,17 +154,41 @@ internal sealed class TemplateForm : Form
         _list.EndUpdate();
     }
 
+    /// <summary>
+    /// Auftragsordner zur Wahl stellen (0.66.0, Entscheidung 19): zuerst der, in dem gerade gearbeitet wird, dann der
+    /// des Projekts. Gibt es nur einen, bleibt die Liste stehen und zeigt ihn.
+    /// </summary>
     private void ShowTarget()
     {
-        OrderFolder = Project is { } p ? LocalWorkspace.FindOrderFolder(p.Number) : null;
+        var working = _workingFolder is null ? null : Path.GetFullPath(_workingFolder);
+        _folder.Items.Clear();
+        if (Project is { } p)
+        {
+            foreach (var path in CadTemplates.TargetFolders(p, working))
+            {
+                _folder.Items.Add(new FolderChoice(path, string.Equals(path, working, StringComparison.OrdinalIgnoreCase)));
+            }
+            if (_folder.Items.Count > 0) _folder.SelectedIndex = 0;
+        }
+        _folder.Enabled = _folder.Items.Count > 1;
         _target.Text = Project is not { } project
             ? "Es gibt kein offenes Projekt – bitte zuerst im Explorer eins anlegen."
             : OrderFolder is null
                 ? $"Den Auftragsordner zu {project.Number} gibt es auf diesem Rechner nicht – bitte zuerst anlegen."
-                : "Ziel: " + OrderFolder;
+                : _folder.Items.Count > 1
+                    ? "Die neue Datei gehört dorthin, wo gerade gearbeitet wird – oben umstellbar."
+                    : "";
         _target.ForeColor = OrderFolder is null ? Color.Firebrick : Color.DimGray;
+        FillSubFolders();
+    }
+
+    private void FillSubFolders()
+    {
         _subFolder.Items.Clear();
-        if (OrderFolder is not null) _subFolder.Items.AddRange(CadTemplates.SubFolders(OrderFolder).ToArray<object>());
+        if (OrderFolder is { } folder) _subFolder.Items.AddRange(CadTemplates.SubFolders(folder).ToArray<object>());
+        _suggested = "";                                    // anderer Ordner, anderer Vorschlag
+        _subFolder.Text = "";
+        Suggest();
     }
 
     /// <summary>Unterordner zur Art der Datei vorschlagen; was der Anwender selbst eingetragen hat, bleibt stehen.</summary>
@@ -159,7 +196,7 @@ internal sealed class TemplateForm : Form
     {
         if (OrderFolder is null || Extension().Length == 0) return;
         if (_suggested.Length > 0 && _subFolder.Text.Trim() != _suggested) return;
-        _suggested = CadTemplates.SuggestSubFolder(OrderFolder, Extension());
+        _suggested = CadTemplates.SuggestSubFolder(OrderFolder, Extension(), flatIfMissing: AtWork);
         _subFolder.Text = _suggested;
     }
 
@@ -180,9 +217,11 @@ internal sealed class TemplateForm : Form
 
     /// <param name="activeName">Dateiname-Vorschlag des aktiven, noch nicht gespeicherten Dokuments; null = es gibt keins.</param>
     /// <returns>null = abgebrochen.</returns>
-    public static NewFileChoice? Ask(IWin32Window? owner, IReadOnlyList<ProjectInfo> projects, ProjectInfo? preselect, string? activeName, string? activeExtension)
+    /// <param name="workingFolder">Auftragsordner, in dem gerade gearbeitet wird (0.66.0); null = nur der des Projekts.</param>
+    public static NewFileChoice? Ask(IWin32Window? owner, IReadOnlyList<ProjectInfo> projects, ProjectInfo? preselect, string? activeName,
+        string? activeExtension, string? workingFolder)
     {
-        using var form = new TemplateForm(projects, preselect, activeName, activeExtension)
+        using var form = new TemplateForm(projects, preselect, activeName, activeExtension, workingFolder)
         {
             StartPosition = owner is null ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent,
         };

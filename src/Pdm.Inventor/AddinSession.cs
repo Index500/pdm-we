@@ -326,6 +326,39 @@ internal sealed class AddinSession(Inv.Application app, PdmClient client)
         return extension is null ? null : (doc.DisplayName, extension);
     }
 
+    /// <summary>
+    /// Auftragsordner, in dem gerade gearbeitet wird (0.66.0, Entscheidung 19): der des aktiven Dokuments; ist das noch
+    /// nicht gespeichert, der des ersten geoeffneten Dokuments mit Pfad - meist die Baugruppe, zu der das neue Teil
+    /// gehoert. Eine neue Datei gehoert dorthin, auch wenn der Ordner anders heisst als das gewaehlte Projekt
+    /// (Konstruktion im Altprojekt, Auftragsnummer am Dokument). null, wenn nichts davon im Arbeitsbereich liegt.
+    /// </summary>
+    public string? WorkingOrderFolder()
+    {
+        foreach (var path in OpenPaths())
+        {
+            if (WorkspaceCheckIn.Locate(path) is { } location) return System.IO.Path.Combine(location.Root, location.OrderFolder);
+        }
+        return null;
+    }
+
+    /// <summary>Pfade der geoeffneten Dokumente, das aktive zuerst; ungespeicherte bleiben aussen vor.</summary>
+    private IEnumerable<string> OpenPaths()
+    {
+        var (active, _) = ReadActive();
+        if (!string.IsNullOrEmpty(active)) yield return active!;
+        var paths = new List<string>();
+        try
+        {
+            foreach (Inv.Document d in app.Documents)
+            {
+                var path = d.FullFileName;
+                if (!string.IsNullOrWhiteSpace(path) && !string.Equals(path, active, StringComparison.OrdinalIgnoreCase)) paths.Add(path);
+            }
+        }
+        catch (Exception ex) { AddinLog.Error("Geöffnete Dokumente lesen", ex); }
+        foreach (var path in paths) yield return path;
+    }
+
     /// <summary>Projekt des aktiven Dokuments (am Auftragsordner im Pfad erkannt) als Vorauswahl im Dialog, sonst null.</summary>
     public ProjectInfo? ActiveProject(IReadOnlyList<ProjectInfo> projects)
     {
@@ -357,7 +390,10 @@ internal sealed class AddinSession(Inv.Application app, PdmClient client)
             doc = app.ActiveDocument ?? throw new InvalidOperationException("Kein Dokument geöffnet.");
             if (!string.IsNullOrWhiteSpace(doc.FullFileName))
             {
-                throw new InvalidOperationException("Das aktive Dokument ist schon gespeichert. Einen anderen Namen gibt „Umbenennen …“.");
+                throw new InvalidOperationException(
+                    "Das aktive Dokument ist schon gespeichert und im PDM geführt.\n"
+                    + "Eine geänderte Fassung als eigenes Teil (mit eigener Nummer, das Original bleibt) gibt „Kopieren …“.\n"
+                    + "Nur einen anderen Namen oder Ordner gibt „Umbenennen …“.");
             }
             extension = UnsavedActive()?.Extension
                 ?? throw new InvalidOperationException("Diese Art von Dokument kann das PDM nicht mit einer Nummer anlegen.");

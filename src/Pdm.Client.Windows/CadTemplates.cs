@@ -69,10 +69,15 @@ public static class CadTemplates
     /// Vorschlag fuer den Unterordner im Auftragsordner, nach der Ablage der Auftraege: Zeichnungen nach „06_Zeichnungen“,
     /// Baugruppen und Bauteile in dessen Unterordner („01_Baugruppe“, „02_Bauteile“), sofern es sie gibt.
     /// </summary>
-    public static string SuggestSubFolder(string orderFolder, string extension)
+    /// <param name="flatIfMissing">
+    /// 0.66.0: Im Ordner, in dem gerade gearbeitet wird, keine Ablage erfinden - hat er kein „06_Zeichnungen“, liegt die
+    /// neue Datei direkt darin. Im Auftragsordner des Projekts bleibt es beim Vorschlag nach der Ablage der Auftraege.
+    /// </param>
+    public static string SuggestSubFolder(string orderFolder, string extension, bool flatIfMissing = false)
     {
         extension = extension.ToLowerInvariant();
         var wanted = extension switch { ".iam" => "baugruppe", ".ipt" => "bauteil", _ => null };
+        if (!Directory.Exists(Path.Combine(orderFolder, DrawingFolder)) && flatIfMissing) return "";
         if (wanted is null || !Directory.Exists(Path.Combine(orderFolder, DrawingFolder))) return DrawingFolder;
         var folder = SubFolders(orderFolder)
             .FirstOrDefault(f => f.StartsWith(DrawingFolder + "/", StringComparison.OrdinalIgnoreCase)
@@ -103,6 +108,26 @@ public static class CadTemplates
         {
             list.Add((DesignTracking, "Description", text));
         }
+        return list;
+    }
+
+    /// <summary>
+    /// Auftragsordner, die fuer eine neue Datei in Frage kommen (0.66.0, Entscheidung 19): zuerst der, in dem gerade
+    /// gearbeitet wird, dann der Auftragsordner des gewaehlten Projekts. Beides darf derselbe sein oder fehlen - und es
+    /// darf auseinanderfallen: Wer im Altprojekt konstruiert, legt die neue Datei dort ab und traegt am Dokument die
+    /// Auftragsnummer des laufenden Auftrags ein.
+    /// </summary>
+    public static IReadOnlyList<string> TargetFolders(ProjectInfo project, string? workingFolder, IReadOnlyList<string>? roots = null)
+    {
+        var list = new List<string>();
+        void Add(string? folder)
+        {
+            if (string.IsNullOrWhiteSpace(folder)) return;
+            var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+            if (!list.Any(f => string.Equals(f, full, StringComparison.OrdinalIgnoreCase))) list.Add(full);
+        }
+        Add(workingFolder);
+        Add(LocalWorkspace.FindOrderFolder(project.Number, roots));
         return list;
     }
 
