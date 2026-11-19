@@ -47,12 +47,23 @@ public static class ConfigFiles
         return JsonNode.Parse(File.ReadAllText(clientJsonPath))?["Workspaces"]?.AsArray().FirstOrDefault()?.GetValue<string>();
     }
 
-    /// <summary>Ordner „Aufträge“ in einer vorhandenen client.json setzen, alles andere bleibt.</summary>
+    /// <summary>
+    /// Ordner „Aufträge“ in einer vorhandenen client.json sicherstellen - er steht vorn, <b>weitere Arbeitsbereiche
+    /// bleiben erhalten</b> (0.69.3). Bis dahin warf jedes Update zusätzlich eingetragene Arbeitsbereiche weg, etwa
+    /// den Konstruktionsordner (Praxistest 25033: nach dem Update fand der Explorer dessen Dateien nicht mehr).
+    /// </summary>
     public static void WriteWorkspace(string clientJsonPath, string orderFolder)
     {
         var json = (File.Exists(clientJsonPath) ? JsonNode.Parse(File.ReadAllText(clientJsonPath)) as JsonObject : null) ?? new JsonObject();
-        json["Workspaces"] = new JsonArray(orderFolder.Trim());
-        json["CopyToOrderFolder"] = true;
+        var folders = new List<string> { orderFolder.Trim() };
+        foreach (var node in json["Workspaces"]?.AsArray() ?? [])
+        {
+            var value = node?.GetValue<string>()?.Trim();
+            if (string.IsNullOrEmpty(value)) continue;
+            if (!folders.Any(f => string.Equals(f.TrimEnd('\\', '/'), value.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))) folders.Add(value);
+        }
+        json["Workspaces"] = new JsonArray(folders.Select(f => (JsonNode)JsonValue.Create(f)).ToArray());
+        json["CopyToOrderFolder"] ??= JsonValue.Create(true);
         File.WriteAllText(clientJsonPath, json.ToJsonString(Indented));
     }
 

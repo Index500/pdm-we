@@ -341,6 +341,37 @@ public sealed class SetupTests : IDisposable
         Assert.True(a.All(char.IsAsciiLetterOrDigit));
     }
 
+    /// <summary>
+    /// 0.69.3: Ein Update stellt den Auftragsordner sicher, wirft aber keine weiteren Arbeitsbereiche weg. Vorher war
+    /// der zusätzlich eingetragene Konstruktionsordner nach jedem Setup verschwunden, und der Explorer fand die
+    /// Dateien dort nicht mehr („Datei nicht im Arbeitsbereich gefunden“).
+    /// </summary>
+    [Fact]
+    public void Update_behaelt_zusaetzliche_Arbeitsbereiche()
+    {
+        Directory.CreateDirectory(_root);
+        var file = Path.Combine(_root, "client.json");
+        File.WriteAllText(file, """
+            {
+              "Server": "http://localhost:5189/",
+              "Workspaces": [ "D:\\Aufträge", "D:\\Konstruktion" ],
+              "CopyToOrderFolder": false
+            }
+            """);
+
+        ConfigFiles.WriteWorkspace(file, "D:\\Aufträge");
+
+        var json = JsonDocument.Parse(File.ReadAllText(file)).RootElement;
+        Assert.Equal(["D:\\Aufträge", "D:\\Konstruktion"], json.GetProperty("Workspaces").EnumerateArray().Select(e => e.GetString()));
+        Assert.False(json.GetProperty("CopyToOrderFolder").GetBoolean());      // eigene Einstellung bleibt
+        Assert.Equal("http://localhost:5189/", json.GetProperty("Server").GetString());
+
+        // Ein neuer Auftragsordner kommt nach vorn, die anderen bleiben dahinter
+        ConfigFiles.WriteWorkspace(file, "E:\\Aufträge 2027");
+        Assert.Equal(["E:\\Aufträge 2027", "D:\\Aufträge", "D:\\Konstruktion"],
+            JsonDocument.Parse(File.ReadAllText(file)).RootElement.GetProperty("Workspaces").EnumerateArray().Select(e => e.GetString()));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
