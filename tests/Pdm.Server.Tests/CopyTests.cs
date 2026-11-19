@@ -69,16 +69,19 @@ public sealed class CopyTests
             .ToList();
         var outcome = await DocumentCopy.RunAsync(client, plan, items, ws.Root, roots: [ws.Root], replacer: inventor, properties: inventor, source: inventor, previews: NoPreviews.Instance);
 
-        var asm2 = Path.Combine(ws.Root, "26012 - Neubau", "01_Baugruppe", "26012.iam");
-        var p12 = Path.Combine(ws.Root, "26012 - Neubau", "02_Bauteile", "26012_01.ipt");
-        var drw2 = Path.Combine(ws.Root, "26012 - Neubau", "06_Zeichnungen", "26012.idw");
+        // 0.67.0: Die Kopien bekommen Nummern aus dem PDM, auch wenn die Originale nach dem Auftrag hiessen.
+        // Reihenfolge: erst die Modelle (Baugruppe, dann Bauteil), danach die Zeichnung zu ihrem Modell.
+        var asm2 = Path.Combine(ws.Root, "26012 - Neubau", "01_Baugruppe", "EN-10001.iam");
+        var p12 = Path.Combine(ws.Root, "26012 - Neubau", "02_Bauteile", "EN-10002.ipt");
+        var drw2 = Path.Combine(ws.Root, "26012 - Neubau", "06_Zeichnungen", "EN-10001.idw");
         Assert.Equal(3, outcome.Copies.Count);
         Assert.All(outcome.Copies, c => Assert.NotEqual(c.Source.Number, c.Number));
         Assert.Equal([p12, s.Part2, s.Screw], TextInventor.References(asm2));        // Kopie + Originale
         Assert.Equal([asm2], TextInventor.References(drw2));
         Assert.Equal([s.Asm], TextInventor.References(s.Drawing));                  // Original unberuehrt
-        Assert.Equal("26012", TextInventor.Properties(asm2)["Part Number"]);
-        Assert.Equal("26012_01", TextInventor.Properties(p12)["Part Number"]);
+        Assert.Equal("EN-10001", TextInventor.Properties(asm2)["Part Number"]);
+        Assert.Equal("EN-10002", TextInventor.Properties(p12)["Part Number"]);
+        Assert.Equal("EN-10001", TextInventor.Properties(drw2)["Part Number"]);     // Zeichnung traegt die Nummer ihres Modells
         Assert.Equal("", TextInventor.Properties(p12)["CAK_INDEX"]);
         Assert.Equal("W-4711", TextInventor.Properties(s.Part2)["Part Number"]);
         Assert.Empty(outcome.Notes);
@@ -116,18 +119,26 @@ public sealed class CopyTests
     }
 
     [Theory]
-    [InlineData("25031_03.ipt", "25031", "26012", "26012_03.ipt")]
-    [InlineData("25031.iam", "25031", "26012", "26012.iam")]
-    [InlineData("250311.ipt", "25031", "26012", "250311_Kopie.ipt")]        // andere Nummer, nur gleicher Anfang
-    [InlineData("Winkel.ipt", "25031", "26012", "Winkel_Kopie.ipt")]
-    [InlineData("25031_03.ipt", "25031", "25031", "25031_03_Kopie.ipt")]    // gleicher Auftrag
-    [InlineData("EN-10001.ipt", "25031", "26012", "(neue EN-Nummer).ipt")]  // Bauteil mit EN-Nummer: eigene Nummer
+    // 0.67.0: Jede Kopie eines Inventor-Bauteils ist ein eigenes Teil und bekommt eine Nummer aus dem PDM - auch wenn
+    // das Original noch einen Klartextnamen traegt. Sonst muesste man sie hinterher von Hand nachholen und raten.
+    [InlineData("EN-10001.ipt", "25031", "26012", "(neue EN-Nummer).ipt")]
     [InlineData("EN-10002.iam", "25031", "25031", "(neue EN-Nummer).iam")]
-    [InlineData("ZNG-10001.idw", "25031", "26012", "(neue Zeichnungsnummer).idw")]       // Zeichnung mit Nummer
+    [InlineData("EN-10001_2.ipt", "25031", "26012", "(neue EN-Nummer).ipt")]
+    [InlineData("Winkel.ipt", "25031", "26012", "(neue EN-Nummer).ipt")]
+    [InlineData("25031_03.ipt", "25031", "26012", "(neue EN-Nummer).ipt")]
+    [InlineData("25031_03.ipt", "25031", "25031", "(neue EN-Nummer).ipt")]               // gleicher Auftrag
+    [InlineData("Kranaufhängung.iam", "25031", "25031", "(neue EN-Nummer).iam")]
+    // Inventor-Zeichnungen heissen wie ihr Modell
+    [InlineData("ZNG-10001.idw", "25031", "26012", "(neue Zeichnungsnummer).idw")]
     [InlineData("EN-10001.idw", "25031", "26012", "(neue Zeichnungsnummer).idw")]
     [InlineData("EN-10001_2.idw", "25031", "26012", "(neue Zeichnungsnummer).idw")]      // zweite Zeichnung zum Modell
-    [InlineData("25031.idw", "25031", "26012", "26012.idw")]                             // Zeichnung ohne Nummer: wie bisher
-    [InlineData("EN-10001_2.ipt", "25031", "26012", "EN-10001_2_Kopie.ipt")]             // Modell: nur die reine Nummer zaehlt
+    [InlineData("25031.idw", "25031", "26012", "(neue Zeichnungsnummer).idw")]
+    [InlineData("Kranaufhängung.idw", "25031", "25031", "(neue Zeichnungsnummer).idw")]
+    // HiCAD-Szenen und alles andere: Projektnummer tauschen, sonst "_Kopie"
+    [InlineData("25031_03.sza", "25031", "26012", "26012_03.sza")]
+    [InlineData("250311.sza", "25031", "26012", "250311_Kopie.sza")]                     // andere Nummer, nur gleicher Anfang
+    [InlineData("Halle.sza", "25031", "26012", "Halle_Kopie.sza")]
+    [InlineData("25031_Stückliste.xlsx", "25031", "26012", "26012_Stückliste.xlsx")]
     public void Namensvorschlag(string name, string from, string to, string expected) =>
         Assert.Equal(expected, DocumentCopy.SuggestName(name, from, to));
 

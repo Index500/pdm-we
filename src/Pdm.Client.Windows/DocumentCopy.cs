@@ -70,14 +70,12 @@ public static partial class DocumentCopy
     /// </summary>
     public static string SuggestName(string fileName, string? sourceNumber, string? targetNumber)
     {
-        // Bauteil mit EN-Nummer: Die Kopie ist ein eigenes Teil und bekommt eine eigene Nummer (0.60.0)
-        if (PartNumbers.IsPartFile(fileName) && PartNumbers.FromFileName(fileName) is not null) return NewPartNumber + Path.GetExtension(fileName);
-        // Zeichnung, die nach ihrer Nummer heisst (ZNG oder Modellnummer): Nummer des kopierten Modells bzw. eigene (0.62.0)
-        if (DrawingNumbers.IsDrawingFile(fileName)
-            && (DrawingNumbers.FromFileName(fileName) is not null || PartNumbers.FromDrawingFileName(fileName) is not null))
-        {
-            return NewDrawingNumber + Path.GetExtension(fileName);
-        }
+        // Die Kopie eines Bauteils ist ein eigenes Teil und bekommt eine eigene Nummer aus dem PDM (0.60.0). Seit 0.67.0
+        // auch dann, wenn das Original noch einen Klartextnamen aus der Zeit davor traegt - sonst muesste man die Nummer
+        // hinterher von Hand nachholen und dabei raten, welche frei ist.
+        if (PartNumbers.IsPartFile(fileName)) return NewPartNumber + Path.GetExtension(fileName);
+        // Inventor-Zeichnung: Nummer des mitkopierten Modells, sonst eine eigene (0.62.0). HiCAD-Szenen bleiben aussen vor.
+        if (PartNumbers.IsNumbered(fileName)) return NewDrawingNumber + Path.GetExtension(fileName);
         if (sourceNumber is { Length: > 0 } s && targetNumber is { Length: > 0 } t && !string.Equals(s, t, StringComparison.OrdinalIgnoreCase)
             && fileName.StartsWith(s, StringComparison.OrdinalIgnoreCase) && (fileName.Length == s.Length || !char.IsDigit(fileName[s.Length])))
         {
