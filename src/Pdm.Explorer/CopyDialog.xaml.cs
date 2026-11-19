@@ -62,7 +62,9 @@ public partial class CopyDialog : Window
         foreach (var r in _rows)
         {
             var inOrder = r.Source.FolderPath.Split('/', 2)[0].Equals(_sourceOrder, StringComparison.OrdinalIgnoreCase);
-            r.Copy = r.Source.IsRoot || (inOrder && (!r.Source.IsDrawing || DrawingsBox.IsChecked == true));
+            // Simulationsdateien (AIP\FEA) rechnet die Kopie neu - sie sind nicht vorgewaehlt (0.68.0)
+            r.Copy = r.Source.IsRoot
+                || (inOrder && !DocumentCopy.IsSimulationFile(r.Source.FileName) && (!r.Source.IsDrawing || DrawingsBox.IsChecked == true));
             r.Folder = targetOrder is null ? "" : DocumentCopy.SuggestFolder(r.Source.FolderPath, targetOrder);
             r.Name = DocumentCopy.SuggestName(r.Source.FileName, sourceNumber, project.Number);
         }

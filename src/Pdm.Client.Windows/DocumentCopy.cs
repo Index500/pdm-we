@@ -53,6 +53,14 @@ public static partial class DocumentCopy
 
     // ---------------------------------------------------------------- Vorschlaege fuer Ordner und Namen
 
+    /// <summary>
+    /// Begleitdateien, die Inventor selbst erzeugt und verwaltet (Simulation im Ordner „AIP\FEA“: Netz, Ergebnisse,
+    /// Zwischenstaende). Sie sind keine Konstruktion, bekommen keine Nummer und werden beim Kopieren nicht
+    /// vorgeschlagen - die Kopie rechnet ihre Simulation neu. Ankreuzen kann man sie weiterhin (0.68.0).
+    /// </summary>
+    public static bool IsSimulationFile(string fileName) =>
+        Path.GetExtension(fileName).ToLowerInvariant() is ".fmsh" or ".fres" or ".fwiz" or ".fins" or ".fsat" or ".ftes";
+
     /// <summary>Projektnummer vorn im Auftragsordner ("25031 - Autohaus" -> "25031"), sonst null.</summary>
     public static string? ProjectNumberOf(string orderFolder) => LeadingNumber().Match(orderFolder) is { Success: true } m ? m.Value : null;
 

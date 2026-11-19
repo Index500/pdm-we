@@ -6,7 +6,7 @@
         xmlns:local="clr-namespace:Pdm.Explorer"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance local:MainViewModel}"
-        Title="PDM W+E" Height="860" Width="1560" MinHeight="600" MinWidth="1100"
+        Title="PDM W+E" Icon="Assets/pdm.ico" Height="860" Width="1560" MinHeight="600" MinWidth="1100"
         Style="{StaticResource AppWindow}" WindowState="Maximized">
     <DockPanel>
         <!-- ============================================================ Kopf: Marke, Suche, Verbindung -->
@@ -18,11 +18,11 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Background="{StaticResource Primary}" CornerRadius="7" Width="36" Height="36">
-                        <TextBlock Text="W+E" Foreground="White" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="12.5"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
-                    <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
+                    <!-- Firmenlogo (0.68.0); es steckt im Programm, damit es ohne Einrichtung da ist -->
+                    <Image Source="Assets/logo.png" Height="34" Stretch="Uniform" VerticalAlignment="Center"
+                           RenderOptions.BitmapScalingMode="HighQuality" />
+                    <Border Width="1" Background="{StaticResource Border}" Margin="14,3,13,3" />
+                    <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="PDM" FontFamily="{StaticResource DisplayFont}" FontSize="17" FontWeight="SemiBold" />
                         <TextBlock Text="Produktdaten · Wagner Engineering" FontSize="11" Foreground="{StaticResource SubtleFg}" />
                     </StackPanel>

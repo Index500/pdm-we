@@ -105,7 +105,9 @@ internal sealed class CopyForm : Form
         {
             var f = _plan.Files[i];
             var inOrder = f.FolderPath.Split('/', 2)[0].Equals(_sourceOrder, StringComparison.OrdinalIgnoreCase);
-            _grid.Rows[i].Cells[0].Value = f.IsRoot || (inOrder && (!f.IsDrawing || _drawings.Checked));
+            // Simulationsdateien (AIP\FEA) rechnet die Kopie neu - sie sind nicht vorgewaehlt (0.68.0)
+            _grid.Rows[i].Cells[0].Value = f.IsRoot
+                || (inOrder && !DocumentCopy.IsSimulationFile(f.FileName) && (!f.IsDrawing || _drawings.Checked));
             _grid.Rows[i].Cells[3].Value = targetOrder is null ? "" : DocumentCopy.SuggestFolder(f.FolderPath, targetOrder);
             _grid.Rows[i].Cells[4].Value = DocumentCopy.SuggestName(f.FileName, sourceNumber, project.Number);
         }

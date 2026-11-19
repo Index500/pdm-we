@@ -143,6 +143,24 @@ public sealed class CopyTests
         Assert.Equal(expected, DocumentCopy.SuggestName(name, from, to));
 
     /// <summary>
+    /// 0.68.0: Die Begleitdateien der Inventor-Simulation (AIP\FEA) sind keine Konstruktion - die Kopie rechnet sie neu.
+    /// Sie sind im Kopierdialog nicht vorgewählt; sonst scheitert die Kopie an Dateien, die im Auftragsordner schon liegen.
+    /// </summary>
+    [Theory]
+    [InlineData("f9zmjbqg1.fmsh", true)]
+    [InlineData("f9zmjbqgw.fres", true)]
+    [InlineData("f9zmjbqg0.fwiz", true)]
+    [InlineData("f9zmjbqf4.fins", true)]
+    [InlineData("f9zmjbqg0.fsat", true)]
+    [InlineData("f9zmjbqg0.ftes", true)]
+    [InlineData("EN-10001.ipt", false)]
+    [InlineData("Kranaufhängung.iam", false)]
+    [InlineData("25033_02.idw", false)]
+    [InlineData("Berechnung.pdf", false)]
+    public void Simulationsdateien_erkennen(string file, bool expected) =>
+        Assert.Equal(expected, DocumentCopy.IsSimulationFile(file));
+
+    /// <summary>
     /// 0.62.0: Die mitkopierte Zeichnung heisst wie das kopierte Modell. Eine Zeichnung ohne mitkopiertes Modell
     /// (hier die alte ZNG-Zeichnung) bekommt eine eigene Nummer aus dem EN-Kreis.
     /// </summary>

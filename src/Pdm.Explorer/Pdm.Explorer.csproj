@@ -7,7 +7,15 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>Pdm.Explorer</RootNamespace>
     <AssemblyName>PdmExplorer</AssemblyName>
+    <!-- Firmenlogo als Programmsymbol: Taskleiste, Titelleiste, Verknuepfung im Startmenue (0.68.0) -->
+    <ApplicationIcon>..\..\assets\pdm.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <!-- Marke an einer Stelle (assets\): Logo im Kopf des Fensters, Symbol fuer Fenster und Taskleiste -->
+  <ItemGroup>
+    <Resource Include="..\..\assets\logo.png" Link="Assets\logo.png" />
+    <Resource Include="..\..\assets\pdm.ico" Link="Assets\pdm.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="ClosedXML" Version="0.104.2" />
