@@ -64,7 +64,7 @@ public partial class CopyDialog : Window
             var inOrder = r.Source.FolderPath.Split('/', 2)[0].Equals(_sourceOrder, StringComparison.OrdinalIgnoreCase);
             r.Copy = r.Source.IsRoot || (inOrder && (!r.Source.IsDrawing || DrawingsBox.IsChecked == true));
             r.Folder = targetOrder is null ? "" : DocumentCopy.SuggestFolder(r.Source.FolderPath, targetOrder);
-            r.Name = DocumentCopy.SuggestName(r.Source.FileName, sourceNumber, project.Number);
+            r.Name = DocumentCopy.SuggestName(r.Source.FileName, sourceNumber, project.Number, ProjectSettings.UsesDrawingNumbers(project.Attributes));
         }
     }
 

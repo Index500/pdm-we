@@ -61,7 +61,7 @@ internal sealed class CopyForm : Form
             MaximumSize = new Size(940, 0),
             ForeColor = Color.DimGray,
             Text = "Kopiert wird der eingecheckte Stand aus dem PDM. Nicht angehakte Dateien bleiben die Originale – die Kopie verwendet sie mit. " +
-                   "Bauteilnummer folgt dem neuen Namen, der Index der Kopien ist leer; Bauteile mit EN-Nummer bekommen beim Kopieren eine frische Nummer. Ordner und Namen lassen sich in der Tabelle ändern.",
+                   "Bauteilnummer folgt dem neuen Namen, der Index der Kopien ist leer; Dateien mit EN- oder ZNG-Nummer bekommen beim Kopieren eine frische Nummer. Ordner und Namen lassen sich in der Tabelle ändern.",
         };
         var ok = new Button { Text = "Kopieren", AutoSize = true };
         var cancel = new Button { Text = "Abbrechen", DialogResult = DialogResult.Cancel, AutoSize = true };
@@ -107,7 +107,7 @@ internal sealed class CopyForm : Form
             var inOrder = f.FolderPath.Split('/', 2)[0].Equals(_sourceOrder, StringComparison.OrdinalIgnoreCase);
             _grid.Rows[i].Cells[0].Value = f.IsRoot || (inOrder && (!f.IsDrawing || _drawings.Checked));
             _grid.Rows[i].Cells[3].Value = targetOrder is null ? "" : DocumentCopy.SuggestFolder(f.FolderPath, targetOrder);
-            _grid.Rows[i].Cells[4].Value = DocumentCopy.SuggestName(f.FileName, sourceNumber, project.Number);
+            _grid.Rows[i].Cells[4].Value = DocumentCopy.SuggestName(f.FileName, sourceNumber, project.Number, ProjectSettings.UsesDrawingNumbers(project.Attributes));
         }
     }
 

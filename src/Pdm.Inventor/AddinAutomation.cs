@@ -116,9 +116,11 @@ public sealed class AddinAutomation : IAddinAutomation
         var skip = (skipFileNames ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var root = plan.Files.First(f => f.IsRoot);
         var sourceOrder = root.FolderPath.Split('/', 2)[0];
+        var target = s.Projects().FirstOrDefault(p => p.Number.Equals(projectNumber, StringComparison.OrdinalIgnoreCase));
+        var drawingNumbers = Pdm.Contracts.ProjectSettings.UsesDrawingNumbers(target?.Attributes);
         var items = plan.Files.Where(f => f.IsRoot || (f.FolderPath.StartsWith(sourceOrder, StringComparison.OrdinalIgnoreCase) && !skip.Contains(f.FileName)))
             .Select(f => new Pdm.Client.Windows.CopyItem(f, Pdm.Client.Windows.DocumentCopy.SuggestFolder(f.FolderPath, System.IO.Path.GetFileName(order)),
-                Pdm.Client.Windows.DocumentCopy.SuggestName(f.FileName, Pdm.Client.Windows.DocumentCopy.ProjectNumberOf(sourceOrder), projectNumber))).ToList();
+                Pdm.Client.Windows.DocumentCopy.SuggestName(f.FileName, Pdm.Client.Windows.DocumentCopy.ProjectNumberOf(sourceOrder), projectNumber, drawingNumbers))).ToList();
         return s.Copy(plan, items, System.IO.Path.GetDirectoryName(order)!, _addin.Thread!, new Progress<string>(_ => { }), open: true).Replace('\n', ' ');
     });
 
