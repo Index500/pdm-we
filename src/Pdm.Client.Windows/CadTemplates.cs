@@ -62,8 +62,12 @@ public static class CadTemplates
     /// eigenen Nummer die des Modells (0.62.0, siehe <see cref="PartNumbers.ForDrawing"/>); der alte Kreis ZNG wird nicht
     /// mehr vergeben, bestehende Zeichnungen behalten ihre Nummer.
     /// </summary>
+    /// <remarks>
+    /// 0.70.0: Der Projektkreis laeuft unter dem Kurzzeichen des Projekts, wenn es eins hat - ein Projekt darf nach
+    /// der Sache heissen („Schallschutzwand“), und „SCHALLSCHUTZWAND_01.sza“ waere kein brauchbarer Dateiname.
+    /// </remarks>
     public static string NumberKey(ProjectInfo project, string fileNameOrPath) =>
-        PartNumbers.IsNumbered(fileNameOrPath) ? PartNumbers.Key : project.Number;
+        PartNumbers.IsNumbered(fileNameOrPath) ? PartNumbers.Key : ProjectSettings.ShortKey(project.Attributes) ?? project.Number;
 
     /// <summary>
     /// Vorschlag fuer den Unterordner im Auftragsordner, nach der Ablage der Auftraege: Zeichnungen nach „06_Zeichnungen“,

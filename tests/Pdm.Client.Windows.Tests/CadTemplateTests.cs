@@ -35,6 +35,24 @@ public sealed class CadTemplateTests : IDisposable
     public void Nummernkreis_haengt_an_Projekt_und_Dateiart(bool drawingNumbers, string file, string expected) =>
         Assert.Equal(expected, CadTemplates.NumberKey(Project(drawingNumbers), file));
 
+    /// <summary>
+    /// 0.70.0 (Entscheidung 19): Heißt das Projekt nach der Sache, wäre „SCHALLSCHUTZWAND_01.sza“ kein brauchbarer
+    /// Dateiname. Der Projektkreis läuft deshalb unter dem Kurzzeichen, wenn eines gepflegt ist.
+    /// </summary>
+    [Fact]
+    public void Projektkreis_laeuft_unter_dem_Kurzzeichen()
+    {
+        var mitKurzzeichen = Project(drawingNumbers: false) with
+        {
+            Number = "SCHALLSCHUTZWAND",
+            Attributes = new Dictionary<string, string> { [ProjectSettings.ShortKeyKey] = " SSW " },
+        };
+
+        Assert.Equal("SSW", CadTemplates.NumberKey(mitKurzzeichen, "Halle.sza"));
+        Assert.Equal("EN", CadTemplates.NumberKey(mitKurzzeichen, "Rahmen.iam"));           // Bauteile bleiben beim EN-Kreis
+        Assert.Equal("25033", CadTemplates.NumberKey(Project(drawingNumbers: false), "Halle.sza"));   // ohne Kurzzeichen wie bisher
+    }
+
     [Theory]
     [InlineData("EN-10001.idw", "EN-10001")]                  // Zeichnung heisst wie ihr Modell
     [InlineData("EN-10001_2.idw", "EN-10001_2")]              // zweite Zeichnung zum selben Modell

@@ -31,6 +31,7 @@ public partial class ProjectDialog : Window
         NameBox.Text = existing?.Name ?? "";
         CustomerBox.Text = existing?.Customer ?? "";
         OrderNumberBox.Text = existing?.Attributes?.GetValueOrDefault(ProjectSettings.OrderNumberKey) ?? "";
+        ShortKeyBox.Text = ProjectSettings.ShortKey(existing?.Attributes) ?? "";
         StatusBox.SelectedIndex = existing?.Status == ProjectStatus.Closed ? 1 : 0;
         ColorPdfBox.IsChecked = ProjectSettings.IsColorPdf(existing?.Attributes);
         var formats = ProjectSettings.ReleaseFormats(existing?.Attributes);
@@ -88,6 +89,7 @@ public partial class ProjectDialog : Window
             else attributes[key] = value;
         }
         Set(ProjectSettings.OrderNumberKey, string.IsNullOrWhiteSpace(OrderNumberBox.Text) ? null : OrderNumberBox.Text.Trim());
+        Set(ProjectSettings.ShortKeyKey, string.IsNullOrWhiteSpace(ShortKeyBox.Text) ? null : ShortKeyBox.Text.Trim());
         Set(ProjectSettings.ColorPdf, ColorPdfBox.IsChecked == true ? "ja" : null);
         var formats = FormatBoxes().Where(f => f.Box.IsChecked == true).Select(f => f.Format).ToList();
         Set(ProjectSettings.ReleaseFormatsKey, formats.Count == 4 ? null : ProjectSettings.FormatList(formats));

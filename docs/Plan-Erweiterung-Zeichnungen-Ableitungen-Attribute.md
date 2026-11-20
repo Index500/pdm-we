@@ -545,9 +545,11 @@ geprüft werden.
 
 ### 10.4 Reibungspunkte, bewusst offen
 
-- **Nummernkreis je Projekt.** Dateien ohne EN-Nummer (HiCAD-Szenen, Listen) heißen heute `25031_01`. Mit einem
-  benannten Projekt würde daraus `SCHALLSCHUTZWAND_01`. Entweder kurze Schlüssel vergeben („SSW“) oder für diese
-  Dateien ein eigenes Muster festlegen.
+- **Nummernkreis je Projekt.** ✔ 0.70.0: Dateien ohne EN-Nummer (HiCAD-Szenen, Listen) heißen `25031_01`; mit einem
+  benannten Projekt wäre daraus `SCHALLSCHUTZWAND_01` geworden. Das Projekt trägt deshalb ein **Kurzzeichen**
+  (`PDM:Kurzzeichen`, im Projektdialog gepflegt), unter dem sein Nummernkreis läuft: `SSW_01.sza`. Ohne Kurzzeichen
+  bleibt es bei der Projektnummer. Das Kurzzeichen gehört beim Anlegen gesetzt – wird es später geändert, beginnt
+  die Zählung unter dem neuen Schlüssel von vorn.
 - **Ein Schriftfeld, mehrere Aufträge.** Ein Teil, das in drei Aufträgen steckt, kann nur **eine** Auftragsnummer
   im Plankopf tragen. Vorschlag: der Auftrag, für den es entstand (oder leer) – die Verbindung zu den anderen
   entsteht über Verwendung und Ausgabe, nicht über den Plankopf.
@@ -566,4 +568,4 @@ geprüft werden.
 | **1. Feld „Auftragsnummer“** ✔ 0.65.0 | Felddefinition per Migration (`20261119214142_Auftragsnummer`), Ziele `Design Tracking Properties\|Project` und `Szene:_SZNATTRS05`, Quelle manuell mit Vorbelegung: erst das Projektattribut `PDM:auftragsnummer` (im Projektdialog pflegbar), sonst die Projektnummer – so bleibt der Plankopf in Altprojekten unverändert. Projektnummer hat kein Ziel mehr im CAD |
 | **2. Ablageregel** ✔ 0.66.0 | „Neu mit PDM-Nummer“ stellt den Auftragsordner zur Wahl: zuerst der, in dem gerade gearbeitet wird (aus dem aktiven bzw. ersten geöffneten Dokument), dann der des Projekts. Im Arbeitsordner ohne „06_Zeichnungen“ liegt die Datei direkt darin, statt eine Ablage zu erfinden |
 | **3. Probelauf** | Erste benannte Einheit anlegen („Schallschutzwand“), ein Bauteil, eine Baugruppe, eine Zeichnung – Plankopf und ERP-Übergabe prüfen |
-| **4. Nachziehen** | Nummernkreis für Dateien ohne EN-Nummer, Drucklisten und ERP auf das neue Feld umstellen |
+| **4. Nachziehen** | Nummernkreis für Dateien ohne EN-Nummer ✔ 0.70.0 (Kurzzeichen je Projekt); **offen:** Drucklisten und ERP-Übergabe auf das Feld „Auftragsnummer“ statt auf den Projektschlüssel |
