@@ -151,8 +151,7 @@ public static class CadTemplates
             list.Add((t.Set, t.Name, value.Trim()));
         }
         // Auftragsnummer (Entscheidung 19): aus dem Projekt vorbelegt - sein Attribut, sonst seine Nummer
-        var order = project.Attributes?.GetValueOrDefault(ProjectSettings.OrderNumberKey);
-        Add(FieldKeys.Auftragsnummer, string.IsNullOrWhiteSpace(order) ? project.Number : order);
+        Add(FieldKeys.Auftragsnummer, ProjectSettings.OrderNumber(project.Attributes, project.Number));
         Add(FieldKeys.Projektnummer, project.Number);       // seit 0.65.0 ohne Ziel im CAD: faellt von selbst weg
         Add(FieldKeys.Kunde, project.Customer);
         Add(FieldKeys.Projektbezeichnung, project.Name);

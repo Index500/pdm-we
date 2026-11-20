@@ -58,8 +58,9 @@ public static class DrawingListExcel
         using var wb = template is null ? Blank() : new XLWorkbook(template);
         var ws = wb.Worksheets.FirstOrDefault(w => w.Name.StartsWith("Status", StringComparison.OrdinalIgnoreCase)) ?? wb.Worksheet(1);
 
-        // Kopf (Positionen wie in der Vorlage)
-        ws.Cell("F1").Value = list.Project.Number;
+        // Kopf (Positionen wie in der Vorlage). 0.70.1: Im Kopf steht die Auftragsnummer - heisst das Projekt nach der
+        // Sache („Schallschutzwand“), gehoert dort trotzdem die Nummer des Auftrags hin (Entscheidung 19).
+        ws.Cell("F1").Value = ProjectSettings.OrderNumber(list.Project.Attributes, list.Project.Number);
         ws.Cell("H1").Value = list.Project.Customer ?? "";
         ws.Cell("F3").Value = list.Project.Name;
         ws.Cell("E4").Value = DateTime.Today;

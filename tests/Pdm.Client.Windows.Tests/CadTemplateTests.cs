@@ -168,9 +168,11 @@ public sealed class CadTemplateTests : IDisposable
 
     private static (string Set, string Name) Benennung => ("Inventor User Defined Properties", "BENENNUNG3");
 
+    /// <summary>Wie der Server sie seit 0.65.0 fuehrt: Im Schriftkopf steht die Auftragsnummer, die Projektnummer hat kein Ziel.</summary>
     private static FieldDefinitionInfo[] ProjectDefinitions =>
     [
-        new("projektnummer", "Projektnummer", FieldLevel.Document, FieldSource.Project, "Number", "Design Tracking Properties|Project", null, 10),
+        new("projektnummer", "Projektnummer", FieldLevel.Project, FieldSource.Project, "Number", null, null, 10),
+        new("auftragsnummer", "Auftragsnummer", FieldLevel.Document, FieldSource.Manual, "Number", "Design Tracking Properties|Project", null, 11),
         new("kunde", "Kunde", FieldLevel.Document, FieldSource.Project, "Customer", "Inventor User Defined Properties|BENENNUNG1", null, 20),
         new("projektbezeichnung", "Projektbezeichnung", FieldLevel.Document, FieldSource.Project, "Name", "Inventor User Defined Properties|BENENNUNG2", null, 30),
     ];
@@ -213,10 +215,29 @@ public sealed class CadTemplateTests : IDisposable
 
         Assert.Equal(
         [
-            ("Design Tracking Properties", "Project", "25033"),
+            ("Design Tracking Properties", "Project", "25033"),      // Auftragsnummer, ohne eigenen Wert die Projektnummer
             ("Inventor User Defined Properties", "BENENNUNG1", "Günster"),
             ("Inventor User Defined Properties", "BENENNUNG2", "Autohaus"),
         ], values);
+    }
+
+    /// <summary>
+    /// 0.70.1: Dieselbe Regel für Schriftkopf, Zeichnungsliste und ERP - die Auftragsnummer kommt aus dem Projekt,
+    /// sein Attribut geht vor, sonst gilt die Projektnummer (Altprojekte bleiben damit unverändert).
+    /// </summary>
+    [Fact]
+    public void Auftragsnummer_kommt_aus_dem_Projekt_sonst_die_Projektnummer()
+    {
+        var alt = Project(drawingNumbers: false);                                 // 25033, kein Attribut
+        var benannt = alt with
+        {
+            Number = "SCHALLSCHUTZWAND",
+            Attributes = new Dictionary<string, string> { [ProjectSettings.OrderNumberKey] = " 26033 " },
+        };
+
+        Assert.Equal("25033", ProjectSettings.OrderNumber(alt.Attributes, alt.Number));
+        Assert.Equal("26033", ProjectSettings.OrderNumber(benannt.Attributes, benannt.Number));
+        Assert.Contains(CadTemplates.ProjectValues(ProjectDefinitions, benannt), v => v is { Name: "Project", Value: "26033" });
     }
 
     [Fact]

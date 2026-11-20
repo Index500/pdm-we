@@ -965,6 +965,16 @@ public static class ProjectSettings
     public static readonly string OrderNumberKey = FieldPresetKey(FieldKeys.Auftragsnummer);
 
     /// <summary>
+    /// Auftragsnummer des Projekts fuer Schriftkopf, Listen und ERP (0.70.1, Entscheidung 19): sein Attribut, sonst
+    /// die Projektnummer. Dieselbe Regel wie beim Feld „Auftragsnummer“ - so steht in Altprojekten weiter die
+    /// Projektnummer, waehrend ein benanntes Projekt („Schallschutzwand“) seine laufende Auftragsnummer zeigt.
+    /// </summary>
+    public static string OrderNumber(IReadOnlyDictionary<string, string>? attributes, string projectNumber) =>
+        attributes is not null && attributes.TryGetValue(OrderNumberKey, out var v) && !string.IsNullOrWhiteSpace(v)
+            ? v.Trim()
+            : projectNumber;
+
+    /// <summary>
     /// Kurzzeichen fuer Dateinamen aus dem Projektkreis (0.70.0, Entscheidung 19): Seit ein Projekt nach der Sache
     /// heissen darf („Schallschutzwand“), waere die naechste Datei ohne EN-Nummer sonst „SCHALLSCHUTZWAND_01.sza“.
     /// Mit Kurzzeichen „SSW“ heisst sie „SSW_01.sza“. Leer = die Projektnummer wie bisher.
