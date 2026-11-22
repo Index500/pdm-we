@@ -14,6 +14,14 @@
                 <ComboBox x:Name="ProjectBox" DisplayMemberPath="Title" SelectionChanged="OnProjectChanged" />
             </DockPanel>
             <TextBlock x:Name="FolderText" Style="{StaticResource Hint}" Margin="0,6,0,0" TextWrapping="Wrap" />
+            <DockPanel Margin="0,8,0,0">
+                <TextBlock Text="Vorauswahl" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <Button DockPanel.Dock="Left" Content="Nur die Baugruppe neu" Click="OnReuse"
+                        ToolTip="Variante: nur das kopierte Element bekommt eine neue Nummer, die unveränderten Teile darunter bleiben die Originale." />
+                <Button DockPanel.Dock="Left" Content="Alles neu nummerieren" Click="OnAllNew"
+                        ToolTip="Alles aus dem Auftragsordner des Originals kopieren – jedes Teil bekommt eine eigene neue Nummer." />
+                <TextBlock x:Name="PreselectText" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
+            </DockPanel>
         </StackPanel>
         <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
@@ -21,7 +29,7 @@
                 <Button Content="Abbrechen" IsCancel="True" Margin="0" />
             </StackPanel>
             <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,14,0"
-                       Text="Kopiert wird der eingecheckte Stand (neueste Version) aus dem Tresor. Nicht angehakte Dateien bleiben die Originale – die Kopie verwendet sie mit. Bauteilnummer folgt dem neuen Namen, der Index der Kopien ist leer; Dateien mit EN- oder ZNG-Nummer bekommen beim Kopieren eine frische Nummer. Ordner und Namen lassen sich in der Tabelle ändern." />
+                       Text="Kopiert wird der eingecheckte Stand (neueste Version) aus dem Tresor. Nicht angehakte Dateien bleiben die Originale – die Kopie verwendet sie mit und sie behalten ihre Nummer. Im selben Auftrag ist deshalb nur das kopierte Element vorgewählt (Variante); in einem anderen Auftrag alles aus dem Auftragsordner. Bauteilnummer folgt dem neuen Namen, der Index der Kopien ist leer; Dateien mit EN- oder ZNG-Nummer bekommen beim Kopieren eine frische Nummer. Ordner und Namen lassen sich in der Tabelle ändern." />
         </DockPanel>
         <DataGrid x:Name="Grid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column"
                   GridLinesVisibility="Horizontal" SelectionMode="Single">

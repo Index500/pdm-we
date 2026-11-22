@@ -8,7 +8,9 @@ namespace Pdm.Inventor;
 
 /// <summary>
 /// Kopieren mit neuer Nummer im Add-in (wie im Explorer): Ziel-Projekt, Zeichnungen mitkopieren, Tabelle mit
-/// „Kopieren“, neuem Ordner und neuem Namen. Vorschlag: alles aus dem Auftragsordner des Originals.
+/// „Kopieren“, neuem Ordner und neuem Namen. Vorschlag (0.71.0): im selben Auftrag nur die Wurzel - die unveraenderten
+/// Teile darunter werden weiterverwendet und behalten ihre Nummer; in einem anderen Auftrag alles aus dem Auftragsordner
+/// des Originals. Umschalten mit den beiden Schaltflaechen über der Tabelle.
 /// </summary>
 internal sealed class CopyForm : Form
 {
@@ -18,6 +20,9 @@ internal sealed class CopyForm : Form
     private readonly CheckBox _drawings = new() { Text = "Zeichnungen mitkopieren", Checked = true, AutoSize = true, Margin = new Padding(16, 6, 0, 0) };
     private readonly CheckBox _open = new() { Text = "Kopie danach öffnen", Checked = true, AutoSize = true, Margin = new Padding(16, 6, 0, 0) };
     private readonly Label _target = new() { AutoSize = true, ForeColor = Color.DimGray, MaximumSize = new Size(940, 0) };
+    private readonly Button _reuseButton = new() { Text = "Nur die Baugruppe neu", AutoSize = true, Margin = new Padding(0, 0, 6, 0) };
+    private readonly Button _allNewButton = new() { Text = "Alles neu nummerieren", AutoSize = true, Margin = new Padding(0, 0, 6, 0) };
+    private readonly Label _preselect = new() { AutoSize = true, ForeColor = Color.DimGray, MaximumSize = new Size(560, 0), Margin = new Padding(4, 7, 0, 0) };
     private readonly DataGridView _grid = new()
     {
         Width = 940,
@@ -29,6 +34,9 @@ internal sealed class CopyForm : Form
         BackgroundColor = Color.White,
         SelectionMode = DataGridViewSelectionMode.CellSelect,
     };
+
+    /// <summary>Unveraenderte Teile weiterverwenden, statt jedem eine neue Nummer zu geben (siehe <see cref="DocumentCopy.Preselect"/>).</summary>
+    private bool _reuse;
 
     private CopyForm(CopyPlan plan, IReadOnlyList<ProjectInfo> projects, ProjectInfo? preselect)
     {
@@ -55,19 +63,22 @@ internal sealed class CopyForm : Form
         var head = new Label { AutoSize = true, Font = new Font("Segoe UI", 10f, FontStyle.Bold), Text = $"{root.Number}  {root.FolderPath}/{root.FileName}" };
         var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 10, 0, 4) };
         row.Controls.AddRange([new Label { AutoSize = true, Text = "Ziel-Projekt", Margin = new Padding(0, 6, 8, 0) }, _project, _drawings, _open]);
+        var choice = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 8, 0, 4) };
+        choice.Controls.AddRange([new Label { AutoSize = true, Text = "Vorauswahl", Margin = new Padding(0, 7, 8, 0) }, _reuseButton, _allNewButton, _preselect]);
         var hint = new Label
         {
             AutoSize = true,
             MaximumSize = new Size(940, 0),
             ForeColor = Color.DimGray,
-            Text = "Kopiert wird der eingecheckte Stand aus dem PDM. Nicht angehakte Dateien bleiben die Originale – die Kopie verwendet sie mit. " +
+            Text = "Kopiert wird der eingecheckte Stand aus dem PDM. Nicht angehakte Dateien bleiben die Originale – die Kopie verwendet sie mit und sie behalten ihre Nummer. " +
+                   "Im selben Auftrag ist deshalb nur das kopierte Element vorgewählt (Variante); in einem anderen Auftrag alles aus dem Auftragsordner. " +
                    "Bauteilnummer folgt dem neuen Namen, der Index der Kopien ist leer; Dateien mit EN- oder ZNG-Nummer bekommen beim Kopieren eine frische Nummer. Ordner und Namen lassen sich in der Tabelle ändern.",
         };
         var ok = new Button { Text = "Kopieren", AutoSize = true };
         var cancel = new Button { Text = "Abbrechen", DialogResult = DialogResult.Cancel, AutoSize = true };
         var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = false, Width = 940, Height = 36, Margin = new Padding(0, 12, 0, 0) };
         buttons.Controls.AddRange([cancel, ok]);
-        layout.Controls.AddRange([head, row, _target, _grid, hint, buttons]);
+        layout.Controls.AddRange([head, row, _target, choice, _grid, hint, buttons]);
         Controls.Add(layout);
         AcceptButton = ok;
         CancelButton = cancel;
@@ -76,10 +87,9 @@ internal sealed class CopyForm : Form
         var choices = projects.Where(p => p.Status == ProjectStatus.Open).OrderByDescending(p => p.Number).Select(p => new ProjectChoice(p)).ToList();
         _project.Items.AddRange(choices.ToArray<object>());
         _project.SelectedIndexChanged += (_, _) => Suggest();
-        _drawings.CheckedChanged += (_, _) =>
-        {
-            for (var i = 0; i < plan.Files.Count; i++) if (plan.Files[i].IsDrawing) _grid.Rows[i].Cells[0].Value = _drawings.Checked;
-        };
+        _drawings.CheckedChanged += (_, _) => Apply(drawingsOnly: true);
+        _reuseButton.Click += (_, _) => { _reuse = true; Apply(); };
+        _allNewButton.Click += (_, _) => { _reuse = false; Apply(); };
         ok.Click += (_, _) => { if (Validate(out _)) DialogResult = DialogResult.OK; };
         _project.SelectedItem = choices.FirstOrDefault(c => c.Project.Id == preselect?.Id) ?? choices.FirstOrDefault();
     }
@@ -104,13 +114,29 @@ internal sealed class CopyForm : Form
         for (var i = 0; i < _plan.Files.Count; i++)
         {
             var f = _plan.Files[i];
-            var inOrder = f.FolderPath.Split('/', 2)[0].Equals(_sourceOrder, StringComparison.OrdinalIgnoreCase);
-            // Simulationsdateien (AIP\FEA) rechnet die Kopie neu - sie sind nicht vorgewaehlt (0.68.0)
-            _grid.Rows[i].Cells[0].Value = f.IsRoot
-                || (inOrder && !DocumentCopy.IsSimulationFile(f.FileName) && (!f.IsDrawing || _drawings.Checked));
             _grid.Rows[i].Cells[3].Value = targetOrder is null ? "" : DocumentCopy.SuggestFolder(f.FolderPath, targetOrder);
             _grid.Rows[i].Cells[4].Value = DocumentCopy.SuggestName(f.FileName, sourceNumber, project.Number);
         }
+        // Derselbe Auftrag: eine Variante der Baugruppe - nur sie bekommt eine neue Nummer. Anderer Auftrag: alles kopieren.
+        _reuse = targetOrder is not null && DocumentCopy.SameOrder(_sourceOrder, targetOrder);
+        Apply();
+    }
+
+    /// <summary>
+    /// Haken nach der Vorauswahl setzen und daneben sagen, was sie bedeutet. <paramref name="drawingsOnly"/>: nur die
+    /// Zeichnungen - der Haken „Zeichnungen mitkopieren“ soll die Teile nicht anfassen, die von Hand gesetzt wurden.
+    /// </summary>
+    private void Apply(bool drawingsOnly = false)
+    {
+        var pre = DocumentCopy.Preselect(_plan, _sourceOrder, _reuse, _drawings.Checked);
+        for (var i = 0; i < _plan.Files.Count; i++)
+        {
+            if (drawingsOnly && !_plan.Files[i].IsDrawing) continue;
+            _grid.Rows[i].Cells[0].Value = pre.Contains(_plan.Files[i].DocumentId);
+        }
+        _preselect.Text = _reuse
+            ? $"Vorschlag: {pre.Count} von {_plan.Files.Count} Datei(en) neu – die übrigen bleiben die Originale."
+            : $"Vorschlag: {pre.Count} von {_plan.Files.Count} Datei(en) kopieren und neu nummerieren.";
     }
 
     private bool Validate(out IReadOnlyList<CopyItem> items)

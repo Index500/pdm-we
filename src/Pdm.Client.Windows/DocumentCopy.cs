@@ -62,6 +62,47 @@ public static partial class DocumentCopy
         Path.GetExtension(fileName).ToLowerInvariant() is ".fmsh" or ".fres" or ".fwiz" or ".fins" or ".fsat" or ".ftes";
 
     /// <summary>
+    /// Derselbe Auftrag? Die Projektnummer vorn entscheidet ("25031 - Autohaus" und "25031 - Autohaus (Halle 2)" sind
+    /// derselbe Auftrag); hat einer der beiden Ordner keine Nummer, zaehlt der Name.
+    /// </summary>
+    public static bool SameOrder(string sourceOrderFolder, string targetOrderFolder) =>
+        ProjectNumberOf(sourceOrderFolder) is { } s && ProjectNumberOf(targetOrderFolder) is { } t
+            ? string.Equals(s, t, StringComparison.OrdinalIgnoreCase)
+            : string.Equals(sourceOrderFolder, targetOrderFolder, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Vorauswahl im Kopierdialog (0.71.0).
+    ///
+    /// <paramref name="reuseUnchanged"/> - Variante im selben Auftrag: Nur die Wurzel wird kopiert und bekommt eine neue
+    /// EN-Nummer. Die Teile darunter sind unveraendert, bleiben dieselben Dokumente und behalten ihre Nummer; die Kopie
+    /// verwendet sie mit. Wird so ein Teil spaeter doch anders, kopiert man es einzeln (frische EN-Nummer) und ersetzt es
+    /// in der Kopie. Vorher bekam auch bei einer Variante jedes Teil eine neue Nummer.
+    ///
+    /// Sonst - anderer Auftrag: alles aus dem Auftragsordner des Originals. Weiterverwenden hiesse hier, dass die
+    /// Baugruppe des neuen Auftrags auf Dateien im alten zeigt - genau die Querverweise, die das PDM aufloesen soll.
+    ///
+    /// Nicht vorgewaehlt sind in beiden Faellen Dateien aus anderen Ordnern (Normteile aus der Bibliothek) und die
+    /// Begleitdateien der Simulation (0.68.0). Eine Zeichnung ist dabei, wenn ihr Modell mitkopiert wird.
+    /// </summary>
+    /// <returns>Die Dokumente aus dem Kopiersatz, die der Dialog ankreuzt.</returns>
+    public static HashSet<Guid> Preselect(CopyPlan plan, string sourceOrderFolder, bool reuseUnchanged, bool includeDrawings)
+    {
+        bool InOrder(CopySource s) => s.FolderPath.Split('/', 2)[0].Equals(sourceOrderFolder, StringComparison.OrdinalIgnoreCase);
+        var copies = plan.Files
+            .Where(f => !f.IsDrawing && (f.IsRoot || (!reuseUnchanged && InOrder(f) && !IsSimulationFile(f.FileName))))
+            .Select(f => f.DocumentId)
+            .ToHashSet();
+        if (!includeDrawings) return copies;
+        foreach (var d in plan.Files.Where(f => f.IsDrawing && InOrder(f) && !IsSimulationFile(f.FileName)))
+        {
+            // Die Zeichnung einer Baugruppe verweist auch auf deren Teile - mitkopiert wird sie, sobald eins ihrer
+            // Modelle kopiert wird; die Zeichnung eines weiterverwendeten Teils bleibt beim Original.
+            if (!reuseUnchanged || d.Children.Any(copies.Contains)) copies.Add(d.DocumentId);
+        }
+        return copies;
+    }
+
+    /// <summary>
     /// Hauptmodell einer Zeichnung unter den mitkopierten Modellen (0.68.1): Die Zeichnung einer Baugruppe verweist auch
     /// auf deren Teile - massgeblich ist das kopierte Wurzelelement, sonst eine Baugruppe, sonst das erste Modell.
     /// Vorher entschied die Reihenfolge der Referenzen, und die Zeichnung bekam die Nummer eines beliebigen Teils.

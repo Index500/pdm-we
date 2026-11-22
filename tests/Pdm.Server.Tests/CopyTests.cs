@@ -255,6 +255,44 @@ public sealed class CopyTests
         Assert.Equal(["EN-10001", "EN-10002"], articles.Select(a => a.PartNumber).Order());
     }
 
+    /// <summary>
+    /// 0.71.0: Vorauswahl im Kopierdialog. Eine Kopie in denselben Auftrag ist eine Variante - nur die Wurzel bekommt
+    /// eine neue Nummer, die unveraenderten Teile darunter bleiben dieselben Dokumente und werden mitverwendet. In einen
+    /// anderen Auftrag wird alles aus dem Auftragsordner kopiert, sonst zeigte die neue Baugruppe auf Dateien des alten.
+    /// Vorher bekam in beiden Faellen jedes Teil eine neue EN-Nummer.
+    /// </summary>
+    [Fact]
+    public void Vorauswahl_verwendet_unveraenderte_Teile_im_selben_Auftrag_weiter()
+    {
+        var blech = Source("25031_01.ipt", DocumentKind.Part, isRoot: false);
+        var winkel = Source("Winkel.ipt", DocumentKind.Part, isRoot: false);
+        var schraube = Source("ISO 4017 M8x20.ipt", DocumentKind.Part, isRoot: false) with { FolderPath = "Bibliothek" };
+        var netz = Source("f9zmjbqg1.fmsh", DocumentKind.Other, isRoot: false);
+        var asm = Source("25031.iam", DocumentKind.Assembly, isRoot: true) with { Children = [blech.DocumentId, winkel.DocumentId, schraube.DocumentId] };
+        var asmDrawing = Source("25031.idw", DocumentKind.Drawing, isRoot: false) with { IsDrawing = true, Children = [asm.DocumentId, blech.DocumentId] };
+        var winkelDrawing = Source("Winkel.idw", DocumentKind.Drawing, isRoot: false) with { IsDrawing = true, Children = [winkel.DocumentId] };
+        var plan = new CopyPlan([asm, blech, winkel, schraube, netz, asmDrawing, winkelDrawing]);
+
+        // Variante im selben Auftrag: nur die Baugruppe und ihre Zeichnung - die Zeichnung des Winkels bleibt beim Original
+        var variant = DocumentCopy.Preselect(plan, "25031 - Autohaus", reuseUnchanged: true, includeDrawings: true);
+        Assert.Equal(new[] { asm.DocumentId, asmDrawing.DocumentId }.Order(), variant.Order());
+
+        // Anderer Auftrag: alles aus dem Auftragsordner - ohne Normteil aus der Bibliothek und ohne Simulationsdatei
+        var full = DocumentCopy.Preselect(plan, "25031 - Autohaus", reuseUnchanged: false, includeDrawings: true);
+        Assert.Equal(new[] { asm.DocumentId, blech.DocumentId, winkel.DocumentId, asmDrawing.DocumentId, winkelDrawing.DocumentId }.Order(), full.Order());
+
+        // Zeichnungen abgewaehlt: nur Modelle
+        Assert.Equal(new[] { asm.DocumentId }, DocumentCopy.Preselect(plan, "25031 - Autohaus", reuseUnchanged: true, includeDrawings: false).ToArray());
+        Assert.Equal(new[] { asm.DocumentId, blech.DocumentId, winkel.DocumentId }.Order(),
+            DocumentCopy.Preselect(plan, "25031 - Autohaus", reuseUnchanged: false, includeDrawings: false).Order());
+
+        // Derselbe Auftrag: die Projektnummer vorn entscheidet, nicht der ganze Ordnername
+        Assert.True(DocumentCopy.SameOrder("25031 - Autohaus", "25031 - Autohaus (Halle 2)"));
+        Assert.False(DocumentCopy.SameOrder("25031 - Autohaus", "26012 - Neubau"));
+        Assert.True(DocumentCopy.SameOrder("Bibliothek", "Bibliothek"));
+        Assert.False(DocumentCopy.SameOrder("Bibliothek", "25031 - Autohaus"));
+    }
+
     [Fact]
     public void Ordnervorschlag_und_Projektnummer()
     {
