@@ -619,7 +619,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var keepId = Selected?.Id;
         var filter = new DocumentFilter(Query, SelectedProject?.Project?.Id, StateFilter?.Value as LifecycleState?, KindFilter?.Value as DocumentKind?,
-            (ClassFilter?.Value as ClassInfo)?.Id, SidebarTab == 2 ? SelectedCollection?.Id : null, LockedOnly, Advanced: Advanced);
+            (ClassFilter?.Value as ClassInfo)?.Id, SidebarTab == 2 ? SelectedCollection?.Id : null, LockedOnly, Advanced: Advanced,
+            Folder: SelectedProject?.Repeat == true ? RepeatParts.FolderName : null);
         var result = await _client.SearchAsync(filter);
         var articles = await _client.SearchArticlesAsync(Query, SelectedProject?.Project?.Id);
         Articles.Clear();
@@ -629,6 +630,7 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var d in result) Documents.Add(new DocumentRow(d));
         Selected = Documents.FirstOrDefault(d => d.Id == keepId) ?? Documents.FirstOrDefault();
         Status = $"{result.Count} Dokument(e) gefunden" + (SelectedProject?.Project is { } p ? $" in Projekt {p.Number}" : "")
+                 + (SelectedProject?.Repeat == true ? " unter den Wiederholteilen" : "")
                  + (filter.CollectionId is not null ? $" in Mappe „{SelectedCollection?.Name}“" : "")
                  + (SelectedView?.Value is ViewInfo v ? $" · Ansicht „{v.Name}“." : ".");
         _ = LoadThumbnailsAsync(Documents.ToList());
@@ -873,10 +875,13 @@ public sealed partial class MainViewModel : ObservableObject
         _suppressProjectSearch = true;   // Liste neu aufbauen, ohne dabei jedes Mal zu suchen
         try
         {
+            var repeat = SelectedProject?.Repeat == true;
             Projects.Clear();
             Projects.Add(new ProjectItem(null));
+            Projects.Add(new ProjectItem(null, Repeat: true));                                  // Wiederholteile (0.72.0)
             foreach (var p in projects) Projects.Add(new ProjectItem(p));
-            SelectedProject = Projects.FirstOrDefault(p => p.Project?.Id == keep) ?? Projects[0];
+            SelectedProject = (keep is null && repeat ? Projects[1] : null)
+                              ?? Projects.FirstOrDefault(p => p.Project?.Id == keep) ?? Projects[0];
         }
         finally
         {
@@ -973,7 +978,32 @@ public sealed partial class MainViewModel : ObservableObject
     // ------------------------------------------------------------------ Sperren
 
     [RelayCommand(CanExecute = nameof(CanLock))]
-    private Task LockAsync() => ForEachSelectedAsync("Ausgecheckt", d => _client.LockAsync(d.Id));
+    private async Task LockAsync()
+    {
+        if (!await ConfirmRepeatPartsAsync()) { Status = "Abgebrochen."; return; }
+        await ForEachSelectedAsync("Ausgecheckt", d => _client.LockAsync(d.Id));
+    }
+
+    /// <summary>
+    /// Wiederholteile (0.72.0) gehoeren keinem Auftrag, sondern werden von mehreren verwendet: Vor dem Auschecken die
+    /// betroffenen Auftraege zeigen und bestaetigen lassen - sonst aendert jemand unbemerkt fuer alle mit.
+    /// </summary>
+    /// <returns>false = der Anwender hat abgebrochen.</returns>
+    private async Task<bool> ConfirmRepeatPartsAsync()
+    {
+        var parts = _selection.Where(d => RepeatParts.Contains(d.FolderPath)).ToList();
+        if (parts.Count == 0) return true;
+        var lines = new List<string>();
+        foreach (var d in parts)
+        {
+            var orders = RepeatParts.Orders((await _client.GetWhereUsedAsync(d.Id)).Select(w => w.FolderPath));
+            lines.Add($"{d.Number} {d.FileName}: " + (orders.Count == 0 ? "zurzeit in keiner Baugruppe" : string.Join(", ", orders)));
+        }
+        return MessageBox.Show(
+            "Wiederholteil: Die Änderung wirkt in allen Aufträgen, die es verwenden.\n\n" + string.Join("\n", lines)
+            + "\n\nSoll der bisherige Stand dort bleiben, stattdessen „Neuer Index“.\n\nTrotzdem auschecken?",
+            "PDM W+E – Wiederholteil", MessageBoxButton.OKCancel, MessageBoxImage.Warning) == MessageBoxResult.OK;
+    }
 
     [RelayCommand(CanExecute = nameof(CanUnlock))]
     private Task UnlockAsync() => ForEachSelectedAsync("Sperre aufgehoben", d => _client.UnlockAsync(d.Id));

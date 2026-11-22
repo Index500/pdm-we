@@ -18,7 +18,8 @@ internal sealed record DocumentStatus(
     string? CurrentUser = null,
     int FieldsToTransfer = 0,
     IReadOnlyList<DerivativeInfo>? Derivatives = null,
-    int OpenJobs = 0)
+    int OpenJobs = 0,
+    IReadOnlyList<string>? RepeatPartOrders = null)
 {
     /// <summary>Vom angemeldeten Benutzer ausgecheckt.</summary>
     public bool LockedByMe => Entry?.LockedBy is { } by && string.Equals(by, CurrentUser, StringComparison.OrdinalIgnoreCase);
@@ -101,7 +102,14 @@ internal sealed class AddinSession(Inv.Application app, PdmClient client)
             }
             catch (PdmClientException ex) { AddinLog.Info("Ableitungen nicht gelesen: " + ex.Problem.Message); }
         }
-        return new DocumentStatus(path, location, entry, latest, dirty, null, me, fields, derivatives, openJobs);
+        // Wiederholteil (0.72.0): Welche Auftraege haengen daran? Das gehoert in die Leiste, bevor jemand es aendert.
+        IReadOnlyList<string>? orders = null;
+        if (entry is not null && location.IsRepeatPart)
+        {
+            try { orders = RepeatParts.Orders((await Client.GetWhereUsedAsync(entry.DocumentId).ConfigureAwait(false)).Select(w => w.FolderPath)); }
+            catch (PdmClientException ex) { AddinLog.Info("Verwendung nicht gelesen: " + ex.Problem.Message); }
+        }
+        return new DocumentStatus(path, location, entry, latest, dirty, null, me, fields, derivatives, openJobs, orders);
     }
 
     // ------------------------------------------------------------------ Einchecken
@@ -143,7 +151,30 @@ internal sealed class AddinSession(Inv.Application app, PdmClient client)
         var doc = Wait(() => Client.LockAsync(entry.DocumentId));
         Forget(entry);
         AddinLog.Info("Ausgecheckt: " + doc.Number);
-        return $"{doc.Number} ist für dich ausgecheckt. Andere können es jetzt nicht einchecken.";
+        return $"{doc.Number} ist für dich ausgecheckt. Andere können es jetzt nicht einchecken." + RepeatPartNote(entry);
+    }
+
+    /// <summary>
+    /// Hinweis beim Auschecken eines Wiederholteils (0.72.0): Es gehoert keinem Auftrag, sondern wird von mehreren
+    /// verwendet - eine Aenderung trifft sie alle. Scheitert die Abfrage, bleibt der Hinweis ohne Auftragsliste.
+    /// </summary>
+    private string RepeatPartNote(WorkspaceEntry entry)
+    {
+        if (!RepeatParts.Contains(entry.FolderPath)) return "";
+        const string head = "\n\nWiederholteil: Es gehört keinem Auftrag. ";
+        try
+        {
+            var orders = RepeatParts.Orders(Wait(() => Client.GetWhereUsedAsync(entry.DocumentId)).Select(w => w.FolderPath));
+            return orders.Count == 0
+                ? head + "Zurzeit verwendet es keine Baugruppe."
+                : head + $"Eine Änderung wirkt in diesen Aufträgen: {string.Join(", ", orders)}. "
+                       + "Soll der bisherige Stand dort bleiben, zuerst im Explorer „Neuer Index“.";
+        }
+        catch (Exception ex)
+        {
+            AddinLog.Info("Verwendung nicht gelesen: " + ex.Message);
+            return head + "Eine Änderung wirkt in allen Aufträgen, die es verwenden.";
+        }
     }
 
     public string Unlock()
@@ -650,7 +681,8 @@ internal sealed class AddinSession(Inv.Application app, PdmClient client)
 
     public const string NotInOrderFolder =
         "Die Datei liegt in keinem Auftragsordner. Das PDM erkennt das Projekt am Ordnernamen, der mit der Projektnummer beginnt " +
-        "(z. B. „25007“ oder „26012 - Kunde“).";
+        "(z. B. „25007“ oder „26012 - Kunde“). Teile, die in mehreren Aufträgen verwendet werden, gehören in den Ordner " +
+        "„" + RepeatParts.FolderName + "“ neben die Auftragsordner.";
 
     private (Inv.Document Doc, string Path, WorkspaceLocation Location) Active()
     {

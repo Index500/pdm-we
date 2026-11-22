@@ -11,7 +11,7 @@
             <TextBlock x:Name="ExtensionText" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="6,0,0,0" Style="{StaticResource Hint}" />
             <TextBox x:Name="NameBox" MaxLength="250" />
         </DockPanel>
-        <TextBlock Text="Ordner (im Auftragsordner)" Margin="0,12,0,4" />
+        <TextBlock Text="Ordner (im Auftragsordner oder „Wiederholteile“)" Margin="0,12,0,4" />
         <ComboBox x:Name="FolderBox" IsEditable="True" IsTextSearchEnabled="False" />
         <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,12,0,0"
                    Text="Die Nummer, alle Versionen, Felder und Beziehungen bleiben. Der neue Name gilt ab einer neuen Version; alte Stände behalten ihren Namen. Baugruppen und Zeichnungen, die die Datei verwenden, bekommen die Referenz nachgezogen und werden neu eingecheckt – die Dateien dafür bitte in Inventor schließen." />

@@ -262,14 +262,14 @@ public sealed partial class DocumentRow(DocumentSummary summary) : ObservableObj
 }
 
 /// <summary>Eintrag der Projektliste ("Alle Dokumente" hat kein Projekt).</summary>
-public sealed record ProjectItem(ProjectInfo? Project)
+public sealed record ProjectItem(ProjectInfo? Project, bool Repeat = false)
 {
-    public string Title => Project is null ? "Alle Dokumente" : $"{Project.Number}  {Project.Name}";
+    public string Title => Repeat ? Pdm.Contracts.RepeatParts.FolderName : Project is null ? "Alle Dokumente" : $"{Project.Number}  {Project.Name}";
 
     /// <summary>Auswahlfelder (z. B. Ziel-Projekt beim Kopieren) zeigen im geschlossenen Feld diesen Text.</summary>
     public override string ToString() => Title;
 
-    public string Subtitle => Project is null ? "" : $"{Project.Customer}{(Project.Customer is null ? "" : " · ")}{Project.DocumentCount} Dok.{(Project.Status == ProjectStatus.Closed ? " · abgeschlossen" : "")}{(Project.Team is { Count: > 0 } t ? " · Team: " + string.Join(", ", t.Select(Texts.ShortUser)) : "")}";
+    public string Subtitle => Repeat ? "Teile für alle Aufträge · ohne Auftrag geführt" : Project is null ? "" : $"{Project.Customer}{(Project.Customer is null ? "" : " · ")}{Project.DocumentCount} Dok.{(Project.Status == ProjectStatus.Closed ? " · abgeschlossen" : "")}{(Project.Team is { Count: > 0 } t ? " · Team: " + string.Join(", ", t.Select(Texts.ShortUser)) : "")}";
 }
 
 /// <summary>Feldzeile im Reiter "PDM-Felder": Vorgabe, Herkunft, Wert in der Datei, Uebereinstimmung.</summary>

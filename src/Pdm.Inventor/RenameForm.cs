@@ -4,7 +4,10 @@ using System.Windows.Forms;
 
 namespace Pdm.Inventor;
 
-/// <summary>Umbenennen / Verschieben im Add-in: neuer Dateiname (Endung bleibt) und Ordner im selben Auftragsordner.</summary>
+/// <summary>
+/// Umbenennen / Verschieben im Add-in: neuer Dateiname (Endung bleibt) und Ordner im selben Auftragsordner - oder im
+/// Wiederholteil-Ordner (0.72.0), womit das Teil auftragsübergreifend weiterverwendet wird.
+/// </summary>
 internal static class RenameForm
 {
     /// <returns>null = abgebrochen, sonst (Ordner, Dateiname).</returns>
@@ -31,10 +34,11 @@ internal static class RenameForm
         var nameRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
         var name = new TextBox { Width = 420, Text = Path.GetFileNameWithoutExtension(fileName) };
         nameRow.Controls.AddRange([name, new Label { AutoSize = true, Text = extension, Margin = new Padding(4, 6, 0, 0) }]);
-        var folderLabel = new Label { AutoSize = true, Text = "Ordner (im Auftragsordner)", Margin = new Padding(0, 10, 0, 2) };
+        var folderLabel = new Label { AutoSize = true, Text = "Ordner (im Auftragsordner oder „Wiederholteile“)", Margin = new Padding(0, 10, 0, 2) };
+        bool Allowed(string first) => first.Equals(order, StringComparison.OrdinalIgnoreCase) || Pdm.Contracts.RepeatParts.IsFolder(first);
         var folder = new ComboBox { Width = 480, DropDownStyle = ComboBoxStyle.DropDown };
-        folder.Items.AddRange(knownFolders.Append(folderPath).Distinct(StringComparer.OrdinalIgnoreCase)
-            .Where(f => f.Split('/', 2)[0].Equals(order, StringComparison.OrdinalIgnoreCase)).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToArray<object>());
+        folder.Items.AddRange(knownFolders.Append(folderPath).Append(Pdm.Contracts.RepeatParts.FolderName).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(f => Allowed(f.Split('/', 2)[0])).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToArray<object>());
         folder.Text = folderPath;
         var hint = new Label
         {
@@ -59,9 +63,18 @@ internal static class RenameForm
         {
             var newFolder = folder.Text.Trim().Replace('\\', '/').Trim('/');
             if (name.Text.Trim().Length == 0) continue;
-            if (!newFolder.Split('/', 2)[0].Equals(order, StringComparison.OrdinalIgnoreCase))
+            if (!Allowed(newFolder.Split('/', 2)[0]))
             {
-                MessageBox.Show(form, $"Der Ordner muss im Auftragsordner „{order}“ liegen.", "PDM W+E", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(form, $"Der Ordner muss im Auftragsordner „{order}“ oder im Wiederholteil-Ordner "
+                                      + $"„{Pdm.Contracts.RepeatParts.FolderName}“ liegen.", "PDM W+E", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                continue;
+            }
+            // Aus einem Auftragsteil wird ein Teil fuer alle Auftraege: Das ist eine Entscheidung, keine Ablage - deshalb nachfragen.
+            if (!Pdm.Contracts.RepeatParts.IsFolder(order) && Pdm.Contracts.RepeatParts.Contains(newFolder)
+                && MessageBox.Show(form, $"„{name.Text.Trim() + extension}“ wird ein Wiederholteil: Es gehört dann keinem Auftrag mehr "
+                                         + "und alle Aufträge verwenden dieselbe Datei. Eine spätere Änderung wirkt überall.\n\nVerschieben?",
+                        "PDM W+E – Wiederholteil", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+            {
                 continue;
             }
             return (newFolder, name.Text.Trim() + extension);

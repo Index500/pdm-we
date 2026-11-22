@@ -196,4 +196,42 @@ public sealed class RenameTests
         Assert.True(File.Exists(partPath));
     }
 
+
+    /// <summary>
+    /// 0.72.0: Aus einem Auftragsteil wird ein Wiederholteil, indem es in den Ordner „Wiederholteile“ wandert - mit
+    /// Nummer, Versionen und Verwendern. Dort gehoert es keinem Auftrag mehr; zurueck im Auftrag bekommt es dessen
+    /// Projekt wieder. In einen fremden Auftrag bleibt Verschieben verboten.
+    /// </summary>
+    [Fact]
+    public async Task Verschieben_in_die_Wiederholteile_loest_das_Teil_vom_Auftrag()
+    {
+        using var server = new PdmTestServer();
+        using var ws = new TestWorkspace();
+        var client = server.ClientFor(Alice);
+        await client.CreateProjectAsync(new ProjectSaveRequest("25031", "Hubjoch", "Autohaus"));
+        var (asm, part) = await CheckInAsync(client, ws);
+        var before = await client.GetDocumentAsync(part);
+        Assert.Equal("25031", before.Summary.ProjectNumber);
+
+        var moved = await client.RenameAsync(new RenameRequest(part, "Wiederholteile", "Fussplatte.ipt"));
+        Assert.Equal(2, moved.NewVersion);
+        var detail = await client.GetDocumentAsync(part);
+        Assert.Equal("Wiederholteile", detail.Summary.FolderPath);
+        Assert.Equal(before.Summary.Number, detail.Summary.Number);          // dieselbe Nummer, derselbe Artikel
+        Assert.Equal(before.Summary.ArticleNumber, detail.Summary.ArticleNumber);
+        Assert.Null(detail.Summary.ProjectId);
+        Assert.Null(detail.Summary.ProjectNumber);
+
+        // Die Baugruppe des Auftrags haengt weiter daran - ueber den Auftrag hinweg
+        Assert.Contains(await client.GetWhereUsedAsync(part), w => w.DocumentId == asm);
+        Assert.Single(await client.SearchAsync(new DocumentFilter(Folder: "Wiederholteile")));
+
+        // zurueck in den Auftrag: Projekt wieder da
+        await client.RenameAsync(new RenameRequest(part, "25031/02_Bauteile", "Fussplatte.ipt"));
+        Assert.Equal("25031", (await client.GetDocumentAsync(part)).Summary.ProjectNumber);
+
+        // in einen fremden Auftrag bleibt es verboten
+        var bad = await Assert.ThrowsAsync<PdmClientException>(() => client.RenameAsync(new RenameRequest(part, "26012/02_Bauteile", "Fussplatte.ipt")));
+        Assert.Contains("Auftragsordner", bad.Problem.Message);
+    }
 }

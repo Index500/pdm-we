@@ -33,9 +33,14 @@ public sealed class RenameService(PdmDbContext db, TimeProvider time)
         {
             throw PdmException.BadRequest($"Die Dateiendung muss bleiben ({Path.GetExtension(doc.FileName)}) – sonst öffnet das CAD die Datei nicht mehr.");
         }
-        if (!string.Equals(First(folder), First(doc.FolderPath), StringComparison.OrdinalIgnoreCase))
+        // Wiederholteile (0.72.0): Ein Teil darf aus seinem Auftrag in den Wiederholteil-Ordner wandern und zurueck -
+        // genau so wird aus einem Auftragsteil ein Teil fuer alle Auftraege. Sonst bleibt es beim Auftragsordner.
+        var toRepeat = RepeatParts.IsFolder(First(folder));
+        var fromRepeat = RepeatParts.IsFolder(First(doc.FolderPath));
+        if (!string.Equals(First(folder), First(doc.FolderPath), StringComparison.OrdinalIgnoreCase) && !toRepeat && !fromRepeat)
         {
-            throw PdmException.BadRequest($"Verschieben geht nur innerhalb des Auftragsordners „{First(doc.FolderPath)}“.");
+            throw PdmException.BadRequest($"Verschieben geht nur innerhalb des Auftragsordners „{First(doc.FolderPath)}“ "
+                                          + $"oder in den Wiederholteil-Ordner „{RepeatParts.FolderName}“ und zurück.");
         }
         if (folder == doc.FolderPath && fileName == doc.FileName) throw PdmException.BadRequest("Name und Ordner sind unverändert.");
 
@@ -127,6 +132,14 @@ public sealed class RenameService(PdmDbContext db, TimeProvider time)
         doc.FolderPath = folder;
         doc.FileName = fileName;
         doc.PathKey = key;
+        if (toRepeat || fromRepeat)
+        {
+            // Im Wiederholteil-Ordner gehoert das Dokument keinem Auftrag mehr; zurueck im Auftrag bekommt es dessen
+            // Projekt. Der Artikel folgt dem Hauptdokument, damit die Artikelliste dasselbe zeigt.
+            doc.ProjectId = toRepeat ? null : await ProjectIdForAsync(folder, ct);
+            var article = doc.ArticleId is {} aid ? await db.Articles.FirstOrDefaultAsync(a => a.Id == aid, ct) : null;
+            if (article?.MainDocumentId == doc.Id) article.ProjectId = doc.ProjectId;
+        }
         doc.LatestVersion = version.VersionNumber;
         db.AuditEntries.Add(new AuditEntry { TimestampUtc = now, User = user, Action = "Rename", DocumentId = doc.Id, Details = $"{doc.Number} Version {version.VersionNumber}: {comment}" });
 
@@ -136,6 +149,13 @@ public sealed class RenameService(PdmDbContext db, TimeProvider time)
     }
 
     private static string First(string folder) => folder.Split('/', 2)[0];
+
+    /// <summary>Projekt zum Auftragsordner eines Tresorpfads (null, wenn es dazu keins gibt).</summary>
+    private async Task<Guid?> ProjectIdForAsync(string folder, CancellationToken ct)
+    {
+        if (ProjectService.NumberFromFolder(folder) is not {} number) return null;
+        return (await db.Projects.FirstOrDefaultAsync(p => p.Number == number, ct))?.Id;
+    }
 
     private static string CheckName(string? name, string what)
     {

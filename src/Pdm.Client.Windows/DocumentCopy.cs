@@ -81,15 +81,19 @@ public static partial class DocumentCopy
     /// Sonst - anderer Auftrag: alles aus dem Auftragsordner des Originals. Weiterverwenden hiesse hier, dass die
     /// Baugruppe des neuen Auftrags auf Dateien im alten zeigt - genau die Querverweise, die das PDM aufloesen soll.
     ///
-    /// Nicht vorgewaehlt sind in beiden Faellen Dateien aus anderen Ordnern (Normteile aus der Bibliothek) und die
-    /// Begleitdateien der Simulation (0.68.0). Eine Zeichnung ist dabei, wenn ihr Modell mitkopiert wird.
+    /// Nicht vorgewaehlt sind in beiden Faellen Dateien aus anderen Ordnern (Normteile aus der Bibliothek), Wiederholteile
+    /// (0.72.0 - sie werden ueberall weiterverwendet und nie kopiert, ausser man kopiert genau sie) und die Begleitdateien
+    /// der Simulation (0.68.0). Eine Zeichnung ist dabei, wenn ihr Modell mitkopiert wird.
     /// </summary>
     /// <returns>Die Dokumente aus dem Kopiersatz, die der Dialog ankreuzt.</returns>
     public static HashSet<Guid> Preselect(CopyPlan plan, string sourceOrderFolder, bool reuseUnchanged, bool includeDrawings)
     {
         bool InOrder(CopySource s) => s.FolderPath.Split('/', 2)[0].Equals(sourceOrderFolder, StringComparison.OrdinalIgnoreCase);
+        // Ein Wiederholteil unter der Wurzel bleibt dasselbe Dokument - auch wenn man eine Variante aus dem
+        // Wiederholteil-Ordner selbst kopiert. Nur die Wurzel bekommt eine neue Nummer.
+        bool Reused(CopySource s) => !s.IsRoot && RepeatParts.Contains(s.FolderPath);
         var copies = plan.Files
-            .Where(f => !f.IsDrawing && (f.IsRoot || (!reuseUnchanged && InOrder(f) && !IsSimulationFile(f.FileName))))
+            .Where(f => !f.IsDrawing && (f.IsRoot || (!reuseUnchanged && InOrder(f) && !Reused(f) && !IsSimulationFile(f.FileName))))
             .Select(f => f.DocumentId)
             .ToHashSet();
         if (!includeDrawings) return copies;
@@ -97,7 +101,7 @@ public static partial class DocumentCopy
         {
             // Die Zeichnung einer Baugruppe verweist auch auf deren Teile - mitkopiert wird sie, sobald eins ihrer
             // Modelle kopiert wird; die Zeichnung eines weiterverwendeten Teils bleibt beim Original.
-            if (!reuseUnchanged || d.Children.Any(copies.Contains)) copies.Add(d.DocumentId);
+            if ((!reuseUnchanged && !Reused(d)) || d.Children.Any(copies.Contains)) copies.Add(d.DocumentId);
         }
         return copies;
     }

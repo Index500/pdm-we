@@ -18,11 +18,14 @@ public sealed partial class ProjectService(PdmDbContext db, TimeProvider time)
     [GeneratedRegex(@"^([A-Za-z0-9]+)(?:$|[\s_\-])")]
     private static partial Regex LeadingToken();
 
-    /// <summary>Projektnummer aus dem ersten Ordner eines Tresorpfads (null, wenn keine erkennbar).</summary>
+    /// <summary>
+    /// Projektnummer aus dem ersten Ordner eines Tresorpfads (null, wenn keine erkennbar). Wiederholteile gehoeren
+    /// keinem Auftrag (0.72.0): Ihr Ordner ergibt nie eine Projektnummer, auch wenn es ein gleichnamiges Projekt gaebe.
+    /// </summary>
     public static string? NumberFromFolder(string folderPath)
     {
         var first = Document.NormalizeFolder(folderPath).Split('/').FirstOrDefault();
-        if (string.IsNullOrEmpty(first)) return null;
+        if (string.IsNullOrEmpty(first) || RepeatParts.IsFolder(first)) return null;
         var m = LeadingToken().Match(first);
         return m.Success ? m.Groups[1].Value.ToUpperInvariant() : null;
     }

@@ -301,4 +301,27 @@ public sealed class CopyTests
         Assert.Equal("25031", DocumentCopy.ProjectNumberOf("25031 - Autohaus"));
         Assert.Null(DocumentCopy.ProjectNumberOf("Bibliothek"));
     }
+
+    /// <summary>
+    /// 0.72.0: Wiederholteile werden nie mitkopiert - die Kopie verwendet dasselbe Dokument mit derselben Nummer weiter,
+    /// auch beim Kopieren in einen anderen Auftrag und auch, wenn man eine Variante im Wiederholteil-Ordner selbst macht.
+    /// </summary>
+    [Fact]
+    public void Vorauswahl_laesst_Wiederholteile_in_Ruhe()
+    {
+        var blech = Source("25031_01.ipt", DocumentKind.Part, isRoot: false);
+        var fuss = Source("Fussplatte.ipt", DocumentKind.Part, isRoot: false) with { FolderPath = "Wiederholteile" };
+        var fussDrawing = Source("Fussplatte.idw", DocumentKind.Drawing, isRoot: false)
+            with { FolderPath = "Wiederholteile", IsDrawing = true, Children = [fuss.DocumentId] };
+        var asm = Source("25031.iam", DocumentKind.Assembly, isRoot: true) with { Children = [blech.DocumentId, fuss.DocumentId] };
+
+        // Anderer Auftrag: alles aus dem Auftragsordner, aber nicht die Fussplatte aus den Wiederholteilen
+        var full = DocumentCopy.Preselect(new CopyPlan([asm, blech, fuss, fussDrawing]), "25031 - Autohaus", reuseUnchanged: false, includeDrawings: true);
+        Assert.Equal(new[] { asm.DocumentId, blech.DocumentId }.Order(), full.Order());
+
+        // Variante eines Wiederholteils: nur die Wurzel bekommt eine neue Nummer, die Teile darunter bleiben
+        var konsole = Source("Konsole.iam", DocumentKind.Assembly, isRoot: true) with { FolderPath = "Wiederholteile", Children = [fuss.DocumentId] };
+        var variant = DocumentCopy.Preselect(new CopyPlan([konsole, fuss, fussDrawing]), "Wiederholteile", reuseUnchanged: false, includeDrawings: true);
+        Assert.Equal(new[] { konsole.DocumentId }, variant.ToArray());
+    }
 }

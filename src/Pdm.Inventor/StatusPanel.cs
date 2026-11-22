@@ -131,7 +131,16 @@ internal sealed class StatusPanel : UserControl
             return;
         }
 
-        _project.Text = "Projektordner " + status.Location!.OrderFolder + " · " + status.Location.FolderPath;
+        // Wiederholteile (0.72.0) gehoeren keinem Auftrag: statt des Projektordners die Auftraege, die daran haengen
+        _project.Text = status.Location!.IsRepeatPart
+            ? "Wiederholteil · " + status.Location.FolderPath
+              + status.RepeatPartOrders switch
+              {
+                  { Count: > 0 } o => " · verwendet in " + string.Join(", ", o),
+                  { } => " · zurzeit in keiner Baugruppe",
+                  null => "",
+              }
+            : "Projektordner " + status.Location.OrderFolder + " · " + status.Location.FolderPath;
         if (status.Entry is not { } e)
         {
             _state.Text = "Noch nicht im PDM";

@@ -8,7 +8,11 @@ namespace Pdm.Client.Windows;
 public sealed record WorkspaceCheckInPlan(CheckInBuilder Builder, IReadOnlyList<string> Warnings);
 
 /// <summary>Lage einer Datei im PDM (siehe <see cref="WorkspaceCheckIn.Locate"/>).</summary>
-public sealed record WorkspaceLocation(string Root, string FolderPath, string OrderFolder, string FileName);
+public sealed record WorkspaceLocation(string Root, string FolderPath, string OrderFolder, string FileName)
+{
+    /// <summary>Die Datei liegt im Wiederholteil-Ordner, gehoert also keinem Auftrag (siehe <see cref="RepeatParts"/>).</summary>
+    public bool IsRepeatPart => RepeatParts.IsFolder(OrderFolder);
+}
 
 /// <summary>
 /// Stellt einen Check-in aus ausgewaehlten Dateien im Arbeitsordner zusammen (Uebergangsloesung bis zu den Add-ins):
@@ -25,20 +29,27 @@ public static partial class WorkspaceCheckIn
     /// <summary>
     /// Arbeitsbereich zu einer Datei: das Verzeichnis UEBER dem Auftragsordner ("25031 - Autohaus Günster ...").
     /// So entsteht im Tresor "25031 - .../06_Zeichnungen/01_Baugruppe" und das Projekt wird automatisch zugeordnet.
+    /// Ebenso zaehlt der Wiederholteil-Ordner ("Wiederholteile", 0.72.0): Was darin liegt, gehoert keinem Auftrag und
+    /// wird von allen verwendet (siehe <see cref="RepeatParts"/>).
     /// </summary>
     public static string? FindWorkspaceRoot(string filePath)
     {
         var dir = new DirectoryInfo(Path.GetDirectoryName(Path.GetFullPath(filePath))!);
+        DirectoryInfo? repeat = null;
         for (var d = dir; d?.Parent is not null; d = d.Parent)
         {
             if (ProjectFolder().IsMatch(d.Name)) return d.Parent.FullName;
+            // Der Wiederholteil-Ordner zaehlt nur, wenn er nicht selbst in einem Auftrag liegt: deshalb erst merken
+            // und weiter nach oben suchen. So bleibt "25007\Wiederholteile" ein Unterordner des Auftrags 25007.
+            repeat ??= RepeatParts.IsFolder(d.Name) ? d : null;
         }
-        return null;
+        return repeat?.Parent?.FullName;
     }
 
     /// <summary>
     /// Lage einer Datei im PDM: Arbeitsbereich (wie <see cref="FindWorkspaceRoot"/>), Tresorordner ("25007/01_Baugruppe")
-    /// und Auftragsordner ("25007"). null, wenn die Datei in keinem Auftragsordner liegt.
+    /// und Auftragsordner ("25007"; bei Wiederholteilen "Wiederholteile"). null, wenn die Datei weder in einem
+    /// Auftragsordner noch im Wiederholteil-Ordner liegt.
     /// </summary>
     public static WorkspaceLocation? Locate(string filePath)
     {
